@@ -1,12 +1,13 @@
 # Kerosene on a Mac
 
-This fork follows Kerosene's upstream (`main` is upstream's, unchanged) and adds
-this note on its `macos` branch. Kerosene's own source needs no change for a
-Mac. What does need one is ViceHook, the script hook Kerosene runs on: under
-Wine on macOS the released `ViceHook.dll` leaves the game black, and its menu
-overlay cannot draw. The fixed hook is the `mac-wine` branch of
-https://github.com/baghdady92usa/vicehook-macos (its `MACOS.md` says what was
-wrong and how to build it on a Mac).
+Kerosene runs on a Mac where the game runs under larp through Wine (CrossOver's
+Wine with Apple's D3DMetal). Kerosene's own source needs no change for that.
+ViceHook, the script hook it runs on, does: under Wine on macOS the released
+`ViceHook.dll` leaves the game black, and its menu overlay cannot draw. Both
+fixes are proposed in https://github.com/ACDevkit/vicehook/pull/1. Until a
+release of ViceHook has them, the `mac-wine` branch of
+https://github.com/baghdady92usa/vicehook-macos builds a hook that does (its
+`MACOS.md` says what was wrong and how to build it on a Mac).
 
 ## What you need
 
@@ -14,8 +15,9 @@ wrong and how to build it on a Mac).
   https://github.com/baghdady92usa/larp-macos
 - Kerosene's release for larp, `Kerosene-<version>-larp.zip`, from upstream's
   releases: https://github.com/ACDevkit/Kerosene/releases
-- `ViceHook.dll` built from `vicehook-macos` (`sh build-mac.sh` there), in place
-  of the one in the zip.
+- A `ViceHook.dll` with the two fixes, in place of the one in the zip: built
+  from `vicehook-macos` (`sh build-mac.sh` there) for as long as no release
+  has them.
 
 ## Where the files go
 
@@ -60,7 +62,7 @@ A and B.
 
 ## Tested
 
-Kerosene 0.10.0-alpha with the `mac-wine` hook, larp-macos, on a MacBook Pro
-M4 Max, macOS 27.2.1, CrossOver Wine 11: the menu opens and can be used,
-teleports, the clock and weather, and native calls work. 0.10.1-alpha has not
-been tried here yet.
+Kerosene 0.10.0-alpha and 0.10.1-alpha with the `mac-wine` hook, larp-macos, on
+a MacBook Pro M4 Max, macOS 27.2.1, CrossOver Wine 11: the menu opens and can
+be used with keyboard and pad, teleports, the clock and weather, and native
+calls work.
