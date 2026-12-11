@@ -13,6 +13,7 @@ namespace {
 State S;
 double g_nextSlow = 0;
 double g_lastTick = 0;  // Run Speed frame time
+double g_nextAutoHeal = 0;
 int g_savedMaxWanted = -1;
 
 void heal() {
@@ -537,6 +538,9 @@ int buildMenu() {
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
         .action("Heal & Restore Vitals", "Full health and all six vitals.", [] { heal(); util::notify("Healed"); })
+        .toggle("Auto Heal", &S.autoHeal, "Your health goes back to full whenever it falls under the level below. Unlike God Mode you can still be hurt and "
+                "you still see the damage, you just recover at once. It never revives a dead character.")
+        .integer("Auto Heal Below", &S.autoHealBelow, 10, 90, 10, "%d%%", "The health level, as a percentage of your maximum, under which Auto Heal steps in.")
         .toggle("Never Wanted", &S.neverWanted, "Keeps your wanted level at zero and the cap at 0 stars.", changed(&State::neverWanted))
         .link("Wanted Level", wantedM, "Clear it, set it from 0 to 6 stars, or lock it.")
         .val(wantedText)
@@ -684,6 +688,12 @@ void tick(double now) {
         }
         holdUp(p);  // every frame: see holdUp
         recoverStuckFall(p, now);
+    }
+    if (S.autoHeal && now >= g_nextAutoHeal) {  // five checks a second: two cheap reads, a write only when it's needed
+        g_nextAutoHeal = now + 0.2;
+        const int hp = ENTITY::GET_ENTITY_HEALTH(p), mx = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+        // hp > 0: a dead character stays dead, this is not a revive.
+        if (hp > 0 && mx > 0 && hp * 100 < mx * S.autoHealBelow) ENTITY::SET_ENTITY_HEALTH(p, mx, Entity{}, FALSE, FALSE);
     }
     if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
         g_nextFocus = now + 0.25;

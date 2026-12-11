@@ -141,6 +141,8 @@ namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
+    bool autoHeal = false;  // Auto Heal: health back to full whenever it falls under autoHealBelow percent
+    int autoHealBelow = 50;
     float runSpeed = 1.0f;
     int wanted = 0;
 };

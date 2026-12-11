@@ -9,6 +9,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <unordered_map>
 
 #include "models_default.inc"
 
@@ -16,6 +17,10 @@ namespace models {
 namespace {
 std::vector<Model> g_list[2];
 std::vector<Category> g_cats[2];
+// Model key -> positions in g_list[k], in list order. A key can appear more than once (a model listed under several
+// categories or set-ups), so it holds every position. It makes the duplicate check while loading, the verdict sharing
+// in validateSome and find() constant-time instead of a walk over the whole list (thousands of models).
+std::unordered_map<uint64_t, std::vector<size_t>> g_index[2];
 size_t g_next[2] = {0, 0};
 int g_checked[2] = {0, 0}, g_accepted[2] = {0, 0};
 bool g_calibrated[2] = {false, false};
@@ -48,9 +53,14 @@ void addLine(Kind k, const std::string& raw) {
     if (parts.size() >= 4) m.setup = util::trim(parts[3]);
     // A model may be listed under several categories (polmav: Helicopters and Emergency), and captured several times
     // in different versions (a police and a plain Lowline).
-    for (const Model& o : g_list[k])
-        if (o.key == m.key && o.category == m.category && o.setup == m.setup) return;
+    const auto same = g_index[k].find(m.key);
+    if (same != g_index[k].end())
+        for (size_t i : same->second) {
+            const Model& o = g_list[k][i];
+            if (o.category == m.category && o.setup == m.setup) return;
+        }
     g_list[k].push_back(m);
+    g_index[k][m.key].push_back(g_list[k].size() - 1);
     g_cats[k][size_t(categoryIndex(k, m.category))].items.push_back(int(g_list[k].size() - 1));
 }
 
@@ -58,6 +68,7 @@ template <size_t N>
 void loadKind(Kind k, const wchar_t* file, const char* const (&fallback)[N]) {
     g_list[k].clear();
     g_cats[k].clear();
+    g_index[k].clear();
     std::wstring path = util::dataDir() + file;
     std::vector<std::string> lines = util::readLines(path);
     if (k == PEDS && !lines.empty()) {
@@ -108,9 +119,8 @@ int accepted(Kind k) { return g_accepted[k]; }
 bool validationDone() { return g_next[VEHICLES] >= g_list[VEHICLES].size() && g_next[PEDS] >= g_list[PEDS].size(); }
 
 const Model* find(Kind k, uint64_t key) {
-    for (const Model& m : g_list[k])
-        if (m.key == key) return &m;
-    return nullptr;
+    const auto it = g_index[k].find(key);
+    return it == g_index[k].end() || it->second.empty() ? nullptr : &g_list[k][it->second.front()];
 }
 
 void validateSome(int budget) {
@@ -130,8 +140,7 @@ void validateSome(int budget) {
             if (m.state != 0) continue;
             bool ok = kind == VEHICLES ? game::modelIsVehicle(m.key) : game::modelIsPed(m.key);
             // Duplicates (same model in two categories) share the verdict.
-            for (Model& o : lst)
-                if (o.key == m.key) o.state = ok ? 1 : -1;
+            for (size_t i : g_index[k][m.key]) lst[i].state = ok ? 1 : -1;
             ++g_checked[k];
             if (ok) ++g_accepted[k];
             if (ok && kind == VEHICLES && m.category != "Boats" && game::modelIsBoat(m.key)) {
@@ -139,6 +148,7 @@ void validateSome(int budget) {
                 Model copy = m;
                 copy.category = "Boats";
                 lst.push_back(copy);
+                g_index[k][copy.key].push_back(lst.size() - 1);
                 g_cats[k][size_t(categoryIndex(kind, "Boats"))].items.push_back(int(lst.size() - 1));
             }
         }

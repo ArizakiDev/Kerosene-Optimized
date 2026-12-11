@@ -140,6 +140,9 @@ std::vector<std::string> languages() { return {"English (US)", "简体中文"}; 
 
 std::string tr(std::string_view source) {
     if (source.empty()) return {};
+    // English (no entries loaded): nothing to look up. This runs for every label, description and footer the menu
+    // draws each frame, so skipping the hash, the key string and the map search is a saving on every one of them.
+    if (g_active.empty()) return std::string(source);
     return lookup(textKey(source), source);
 }
 
