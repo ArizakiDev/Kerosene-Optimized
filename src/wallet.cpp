@@ -95,6 +95,41 @@ using PedEntityFn = uint64_t(__fastcall*)(const Ped* ref);
 using InventoryCashFn = int64_t(__fastcall*)(uint64_t inventory);
 using PayFn = void(__fastcall*)(uint64_t query, uint32_t* transaction, uint32_t item, int64_t amount, uint32_t reason, const uint8_t* flags);
 
+// Real Bank (BuckMe) transaction helpers (decompiled from kPayRva body at 0x02EC47E0):
+// kPayRva passes nullptr for PlanAdd's pathsetDef (defaulting to Wallet). Passing
+// kCurrencyDefRva(0x545AA73A) instead commits a real Bank transaction across the chapter's
+// BuckMe stacks so deposits, purchases, and Family Fund transfers recognize the funds.
+constexpr uint64_t kBeginTxRva = 0x02EC2410;
+constexpr uint64_t kPlanAddRva = 0x008F8C70;
+constexpr uint64_t kBuildOpRva = 0x02EBA520;
+constexpr uint64_t kAppendOpRva = 0x015A4F20;
+constexpr uint64_t kDestroyOpRva = 0x00BFE920;
+constexpr uint64_t kCommitTxRva = 0x00DAABA0;
+constexpr uint64_t kFreeRva = 0x04D9C130;
+constexpr uint64_t kGuidZeroRva = 0x0ABB6900;
+const Sig kBankPaySigs[] = {
+    {uint32_t(kBeginTxRva), {0x48, 0x83, 0xEC, 0x28, 0x89, 0xD0, 0x48, 0x8D, 0x54, 0x24, 0x27, 0x44}},
+    {uint32_t(kPlanAddRva), {0x41, 0x57, 0x41, 0x56, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81}},
+    {uint32_t(kBuildOpRva), {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x55, 0x53, 0x48, 0x81, 0xEC, 0x48}},
+    {uint32_t(kAppendOpRva), {0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x81, 0xEC, 0x18, 0x02, 0x00, 0x00}},
+    {uint32_t(kDestroyOpRva), {0x41, 0x57, 0x41, 0x56, 0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48}},
+    {uint32_t(kCommitTxRva), {0x56, 0x57, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xD6, 0x49, 0x8B}},
+    {uint32_t(kFreeRva), {0xE9, 0x1B, 0x00, 0x00, 0x00, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC, 0xCC}},
+};
+struct alignas(16) PlanVec {
+    uint32_t capacity;
+    uint32_t count;
+    uint8_t* data;
+    uint8_t inlineBuf[4 * 0x38];
+};
+using BeginTxFn = void*(__fastcall*)(uint64_t query, uint32_t reason, uint8_t flag, uint32_t zero);
+using PlanAddFn = uint8_t(__fastcall*)(uint64_t query, uint32_t item, int64_t amount, PlanVec* out, void* pathsetDef, void* zero);
+using BuildOpFn = void(__fastcall*)(void* opBuf, uint32_t item, int64_t amount, const void* planEntry, uint32_t slotHash, uint8_t zero1, uint32_t reason, const void* guid16, uint64_t zero2, uint8_t one);
+using AppendOpFn = void(__fastcall*)(void* tx, void* opBuf, uint8_t flag);
+using DestroyOpFn = void(__fastcall*)(void* opBuf);
+using CommitTxFn = void(__fastcall*)(uint64_t query, uint32_t* outTxId, void** txPtr);
+using FreeFn = void(__fastcall*)(void* p);
+
 // A character's own inventory, as the game files it.
 struct Purse {
     uint64_t inventory = 0, storage = 0, query = 0;
@@ -299,6 +334,56 @@ int guardedPay(const Purse& p, int64_t amount) {
     }
 }
 
+// 0 taken, 1 inventory not ready, 2 refused (no transaction made), 3 fault.
+int guardedPayBank(const Purse& p, int64_t amount, uint32_t* planCountOut) {
+    if (planCountOut) *planCountOut = 0;
+    __try {
+        if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
+        void* pathsetDef = reinterpret_cast<CurrencyDefFn>(g_base + kCurrencyDefRva)(kBucketHash[int(Bucket::Bank)]);
+        if (!pathsetDef) return 2;
+        const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
+        uint32_t transaction = none;
+        void* tx = reinterpret_cast<BeginTxFn>(g_base + kBeginTxRva)(p.query, kPayReason, 0, 0);
+        if (!tx) return 2;
+        PlanVec plan{};
+        plan.capacity = 4;
+        plan.count = 0;
+        plan.data = plan.inlineBuf;
+        const uint8_t ok = reinterpret_cast<PlanAddFn>(g_base + kPlanAddRva)(p.query, kMoneyItem, amount, &plan, pathsetDef, nullptr);
+        if (planCountOut) *planCountOut = plan.count;
+        if (ok == 1 && plan.count > 0 && plan.data) {
+            alignas(16) uint8_t guid[16];
+            std::memcpy(guid, reinterpret_cast<const void*>(g_base + kGuidZeroRva), 16);
+            for (uint32_t i = 0; i < plan.count; ++i) {
+                const uint8_t* entry = plan.data + size_t(i) * 0x38;
+                const uint32_t slotHash = *reinterpret_cast<const uint32_t*>(entry + 0x30);
+                const uint64_t f0 = *reinterpret_cast<const uint64_t*>(entry + 0x00);
+                const uint64_t f8 = *reinterpret_cast<const uint64_t*>(entry + 0x08);
+                const int64_t partAmt = *reinterpret_cast<const int64_t*>(entry + 0x20);
+                if (!slotHash || !f0 || !f8 || partAmt <= 0) continue;
+                alignas(16) uint8_t opBuf[0x200] = {};
+                reinterpret_cast<BuildOpFn>(g_base + kBuildOpRva)(opBuf, kMoneyItem, partAmt, entry, slotHash, 0, kPayReason, guid, 0, 1);
+                reinterpret_cast<AppendOpFn>(g_base + kAppendOpRva)(tx, opBuf, 0);
+                reinterpret_cast<DestroyOpFn>(g_base + kDestroyOpRva)(opBuf);
+            }
+        }
+        const uint32_t opCount = *reinterpret_cast<const uint32_t*>(static_cast<const uint8_t*>(tx) + 0x16C);
+        if (opCount != 0) {
+            reinterpret_cast<CommitTxFn>(g_base + kCommitTxRva)(p.query, &transaction, &tx);
+        } else {
+            using DtorFn = void(__fastcall*)(void*, int);
+            auto** vt = *reinterpret_cast<void***>(tx);
+            reinterpret_cast<DtorFn>(vt[3])(tx, 1);
+        }
+        if (plan.data && plan.data != plan.inlineBuf) {
+            reinterpret_cast<FreeFn>(g_base + kFreeRva)(plan.data);
+        }
+        return transaction != none ? 0 : 2;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 3;
+    }
+}
+
 Result faulted(const char* where) {
     g_faulted = true;
     util::log("wallet: %s faulted; cash editing is off for this session", where);
@@ -350,14 +435,17 @@ Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_
     if (!absolute && now >= limit) return Result::AtLimit;
     int64_t target = absolute ? v : now + v;
     if (target > limit) target = limit;
-    // Change the first stack by the difference. Bank (BuckMe plus any savings stack): when "set" is below what the other stacks
-    // hold, they are lowered too (each keeps at least 1) so the total the game shows is the amount.
+    // For Bank (BuckMe), GTA VI splits chapter account tiers across multiple stacks
+    // (e.g. $15k Tier 1, $85k Tier 2, remaining balance in the highest unlocked tier stack).
+    // Adding into stack[0] overflows the $15k Tier 1 stack cap and causes deposits, purchases,
+    // and Family Fund transfers to fail. Add into the last (highest-tier) stack instead.
     int64_t nq[8] = {};
     for (uint32_t k = 0; k < scan.count; ++k) nq[k] = q[k];
     int64_t delta = target - now;
+    const uint32_t dst = isWallet ? 0u : (scan.count - 1u);
     if (delta >= 0 || isWallet) {
-        nq[0] = qty + delta;
-        if (nq[0] < 1) return Result::Invalid;  // would empty the stack (the game may delete it) or take away more than it holds
+        nq[dst] = q[dst] + delta;
+        if (nq[dst] < 1) return Result::Invalid;  // would empty the stack (the game may delete it) or take away more than it holds
     } else {
         int64_t cut = -delta;
         for (int k = int(scan.count) - 1; k >= 0 && cut > 0; --k) {
@@ -370,7 +458,7 @@ Result apply(Bucket bucket, bool absolute, int64_t v, int64_t* beforeOut, int64_
         if (nq[k] == q[k]) continue;
         if (!writable(scan.items[k] + kQtyOff, 8) || !guardedWrite64(scan.items[k] + kQtyOff, nq[k])) return faulted("the balance write");
     }
-    const int64_t newQty = nq[0];
+    const int64_t newQty = nq[dst];
 
     int64_t after = newQty, cash = -1, bank = 0, stash = 0, total = 0;
     bool hud = false;
@@ -545,6 +633,63 @@ Result credit(const Ped& who, int64_t amount, int64_t* beforeOut, int64_t* after
     return Result::Unconfirmed;
 }
 
+namespace {
+int g_bankPayState = 0;  // 0 not checked, 1 usable, -1 not usable
+}
+
+bool creditBankSupported(std::string* why) {
+    if (!creditSupported(why)) return false;
+    if (!g_bankPayState) {
+        g_bankPayState = 1;
+        for (const Sig& s : kBankPaySigs) {
+            uint8_t now[12] = {};
+            if (!peek(g_base + s.rva, now, 12) || memcmp(now, s.b, 12) != 0) {
+                util::log("wallet: bank credit is off: the bytes at RVA %08X don't match", s.rva);
+                g_bankPayState = -1;
+                break;
+            }
+        }
+    }
+    if (g_bankPayState < 0 && why) *why = "the game's bank transaction code isn't the expected one";
+    return g_bankPayState > 0;
+}
+
+Result creditBank(const Ped& who, int64_t amount, int64_t* beforeOut, int64_t* afterOut) {
+    if (g_faulted) return Result::Faulted;
+    if (!creditBankSupported()) return Result::Unsupported;
+    if (amount < 1) return Result::Invalid;
+    Purse p;
+    Result r = ownPurse(who, &p);
+    if (r != Result::Ok) return r;
+    int64_t before = 0;
+    if (!guardedBalance(kBankRva, &before)) return faulted("the bank balance getter");
+    if (beforeOut) *beforeOut = before;
+    if (afterOut) *afterOut = before;
+    if (before >= kBuckMeCap) return Result::AtLimit;
+    const int64_t pay = std::min(amount, kBuckMeCap - before);
+    uint32_t planCount = 0;
+    const int paid = guardedPayBank(p, pay, &planCount);
+    if (paid == 3) return faulted("the bank payment call");
+    if (paid == 1) return Result::NotReady;
+    if (paid == 2) {
+        util::log("wallet: bank-pay %lld refused (planCount=%u, before=%lld)", static_cast<long long>(pay), planCount, static_cast<long long>(before));
+        return Result::Refused;
+    }
+    for (int i = 0; i < 15; ++i) {
+        WAIT(100);
+        int64_t v = 0;
+        if (!guardedBalance(kBankRva, &v)) return faulted("the bank balance getter");
+        if (v > before) {
+            if (afterOut) *afterOut = v;
+            util::log("wallet: bank-paid %lld (planCount=%u): %lld -> %lld after %d ms",
+                      static_cast<long long>(pay), planCount, static_cast<long long>(before), static_cast<long long>(v), (i + 1) * 100);
+            return Result::Ok;
+        }
+    }
+    util::log("wallet: bank-paid %lld (planCount=%u), but bank stayed at %lld", static_cast<long long>(pay), planCount, static_cast<long long>(before));
+    return Result::Unconfirmed;
+}
+
 #else  // the simulator, and builds that aren't MSVC: nothing to call
 bool supported(std::string* why) {
     if (why) *why = "needs the MSVC build on Windows";
@@ -558,6 +703,8 @@ Result set(int64_t, int64_t*, int64_t*, Bucket) { return Result::Unsupported; }
 bool creditSupported(std::string* why) { return supported(why); }
 Result cashOf(const Ped&, int64_t*) { return Result::Unsupported; }
 Result credit(const Ped&, int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
+bool creditBankSupported(std::string* why) { return supported(why); }
+Result creditBank(const Ped&, int64_t, int64_t*, int64_t*) { return Result::Unsupported; }
 #endif
 
 }  // namespace wallet

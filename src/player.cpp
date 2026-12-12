@@ -375,6 +375,22 @@ std::string buckText() {
 }
 void buckChange(bool absolute) {
     const int64_t amount = kBuckSteps[std::max(0, std::min(g_buckIdx, int(sizeof kBuckSteps / sizeof *kBuckSteps) - 1))];
+    if (!absolute && wallet::creditBankSupported()) {
+        const Ped who = game::me();
+        jobs::post("Adding BuckMe", [who, amount] {
+            int64_t before = 0, after = 0;
+            const wallet::Result r = wallet::creditBank(who, amount, &before, &after);
+            if (r == wallet::Result::Ok) {
+                if (g_lockBuck) g_lockedBuck = std::max(g_lockedBuck, after);
+                util::notify("BuckMe %s -> %s", money(before).c_str(), money(after).c_str());
+            } else if (r == wallet::Result::AtLimit) {
+                util::notify("BuckMe is already at %s", money(wallet::kBuckMeCap).c_str());
+            } else {
+                util::notify("BuckMe not changed: %s", wallet::text(r));
+            }
+        });
+        return;
+    }
     int64_t before = 0, after = 0;
     const wallet::Result r = absolute ? wallet::set(amount, &before, &after, wallet::Bucket::Bank)
                                       : wallet::add(amount, &before, &after, wallet::Bucket::Bank);
