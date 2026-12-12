@@ -2,6 +2,8 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include <filesystem>
+#include <fstream>
 
 extern bool g_unloaded;  // main.cpp
 
@@ -247,6 +249,15 @@ bool hotkeyUsesPad(int combo, std::string* who) {
 }
 
 void load() {
+    {  // Factory Reset asked for in the last session: set the old settings aside before anything reads them
+        std::error_code ec;
+        const std::filesystem::path mark(util::dataDir() + L"settings.reset");
+        if (std::filesystem::exists(mark, ec)) {
+            std::filesystem::rename(std::filesystem::path(path()), std::filesystem::path(util::dataDir() + L"settings.backup.ini"), ec);
+            util::log("settings: factory reset (%s)", ec ? ec.message().c_str() : "settings.ini kept as settings.backup.ini");
+            std::filesystem::remove(mark, ec);
+        }
+    }
     util::Ini ini;
     ini.load(path());
     i18n::setLanguage(ini.get("language", "en-US"));
@@ -309,6 +320,7 @@ void load() {
                   ui::keyName(ui::hotkey(h)).c_str());
         util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
+    aimbot::readSettings(ini);
     addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
@@ -338,6 +350,7 @@ void save() {
             ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyName(s.keys[i]) : std::string(s.keys[i] < 0 ? "none" : "auto"));
         ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] ? ui::padComboName(s.pads[i], true) : std::string(i ? "none" : "auto"));
     }
+    aimbot::writeSettings(ini);
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
@@ -407,15 +420,22 @@ int buildMenu() {
             util::notify("Menu UI reset");
         });
     ui::get(advancedM)
-        .toggle("Check for Updates", &updates::enabled(), "A few seconds after the game starts, Kerosene asks git.kerosene.gg "
-                "(or GitHub) for the latest release: up to date, the version in the banner turns green; an update is out, it "
+        .action("Factory Reset", "Puts every Kerosene setting back to its default at the next start (restart the game, or reload the "
+                "plugins): menu, hotkeys, Key Bindings, Favorites, remembered options. settings.ini is kept as settings.backup.ini. "
+                "Outfits, bookmarks and loadouts stay. For your character, use Restore Original Character.", [] {
+            std::ofstream mark(std::filesystem::path(util::dataDir() + L"settings.reset"));
+            util::notify(mark ? "Factory reset: restart the game to apply it" : "Factory reset: the Kerosene folder can't be written");
+        })
+        .markNew("0.12.0")
+        .toggle("Check for Updates", &updates::enabled(), "A few seconds after the game starts, Kerosene asks this fork's "
+                "GitHub page for the latest release: up to date, the version in the banner turns green; an update is out, it "
                 "turns red and a notification says which. Only the release's version number is read; nothing is downloaded "
                 "or sent.", [] {
             save();
             if (updates::enabled()) updates::checkNow();
         })
         .markNew("0.11.0")
-        .action("Latest Release", "The latest release, as git.kerosene.gg or GitHub said at this start. Press to check "
+        .action("Latest Release", "The latest release, as GitHub said at this start. Press to check "
                 "again.", [] {
             if (!updates::enabled()) return util::notify("Check for Updates is off");
             updates::checkNow();
@@ -435,10 +455,13 @@ int buildMenu() {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            spooner::off();
             firstperson::off();
             player::reset();
             world::reset();
             visuals::reset();
+            mapesp::reset();
+            aimbot::reset();
             npc::reset();
             vautodrive::reset();
             bodyshape::off();
@@ -493,11 +516,14 @@ int buildMenu() {
         .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", [] {
             freecam::ghost(false);
             freecam::setActive(false);
+            spooner::off();
             noclip::off();
             firstperson::off();
             player::reset();
             world::reset();
             visuals::reset();
+            mapesp::reset();
+            aimbot::reset();
             npc::reset();
             vautodrive::reset();
             util::notify("All Kerosene effects off");
@@ -543,9 +569,10 @@ int buildMenu() {
                 for (int& k : ui::settings.keys) k = 0;
                 for (int& k : ui::settings.pads) k = 0;
                 save();
-                util::notify("Hotkeys reset: %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
+                util::notify("Hotkeys reset: %s / %s / %s / %s / %s / %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                              ui::keyName(ui::hotkey(ui::Hotkey::CleanMode)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::Ghost)).c_str(),
-                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str());
+                             ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str(), ui::keyName(ui::hotkey(ui::Hotkey::FirstPerson)).c_str(),
+                             ui::keyName(ui::hotkey(ui::Hotkey::Spooner)).c_str());
                 ui::refresh();
             })
             .info("Pad", "Every hotkey can have a pad combo: on its row, hold one pad button and press another (Xbox, PlayStation "
@@ -620,6 +647,8 @@ int buildMenu() {
         .info("Reveal Map", "The game's one fog map, found in the running game: Kyuhl (github.com/Kyuhl), pull request #48.")
         .info("Add Cash from $0", "Paying the character you control through the game's own transaction: the method from worldsmith by "
               "worldsmithh and the worldsmith contributors (GPL-3.0-or-later), the 1.0.2.1 addresses found by woxa99. Kerosene's code is its own.")
+        .info("Fitness", "Which of the game's stats are muscle and weight, and its body type table: the method from worldsmith by "
+              "worldsmithh and the worldsmith contributors (GPL-3.0-or-later). Kerosene's code is its own.")
         .info("Body Shape", "Body sliders, size, face, fit and bounce: the Modmee Character Editor by Modmee (github.com/Modmee), built on the research of KLVS and Z-ROX; body control names from SixNG by holdmysocks.")
         .info("Hotkeys under larp", "The menu off larp's F5 and F8, and keys of their own for Nerr and MiniXS: Marek-Codex (github.com/Marek-Codex), pull request #49.")
         .info("Vehicle Mods", "Live custom paint from the game's own paint catalog, and nitrous: Marek-Codex, pull request #23, after VISE by letilav0 (MIT).")
@@ -648,6 +677,7 @@ int buildMenu() {
         .info("Reload Plugins Key", "ViceHook's plugin reload on a key of your choice, or none (OptiScaler's overlay is on Insert "
               "too): asked for by a user in the Fluxer community.")
         .info("SDL 3", "In the larp zip, for larp builds without one: the official SDL3.dll (zlib licence), libsdl.org.")
+        .info("Map ESP markers", "Open GTA 6 Map (fbritoferreira, https://fbritoferreira.github.io/gta6/) — data CC BY 4.0; underlying landmark data gtadb.org and contributors, CC BY 4.0.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");
     return id;
 }

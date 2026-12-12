@@ -22,6 +22,9 @@
 #include "core.h"
 #include "engine.h"
 
+#include <cmath>
+#include <cstring>
+
 namespace bodyguards {
 namespace {
 using engine::Handle;
@@ -32,9 +35,29 @@ namespace wd = engine::world;
 namespace cb = engine::combat;
 
 constexpr int kMax = 7;  // one per formation slot; the game's group took 12 in a test, so this is our limit
+constexpr int kDefaultWeaponSet = 1;
+constexpr int kWeaponNone = -1;   // own weapons: no loadout issued; never a set index
+constexpr int kWeaponMelee = 100; // item-only melee loadout; never an index into the four game sets
 constexpr float kCatchUp = 30.f, kThreatRadius = 70.f;
 constexpr float kLineClear = 0.9f, kStep = 2.2f;  // you within 0.9 m of a guard's shot: it steps 2.2 m aside
 constexpr int kTurnsToBanish = 3;                  // turned on you this often in 30 s: sent away
+constexpr int kGangCombatRange = 20;               // close enough to stop chasing and stand-and-fight
+constexpr double kPursueTimeout = 30.0, kPursueStall = 6.0, kPursueLogGap = 5.0;
+constexpr double kPursueRetryAfter = 2.0, kPursueNoCombatAfter = 6.0;
+constexpr double kPursueCooldown = 30.0;  // first failure; repeated failures on one target escalate
+constexpr double kPursueCooldown2 = 90.0, kPursueCooldown3 = 300.0;
+constexpr int kPursueMemo = 32, kProvokeMemo = 8, kPursueKindGang = 1, kPursueKindHostile = 2;
+// When You Go Inside: 4 Hz sampling, 40 samples (10 s). Interior probes are noisy at a doorway, so entering
+// needs three consecutive positives with the same id twice, and leaving needs five negatives (or the player
+// stepping back to the door outdoors). A single big position jump is a teleport, not a walk through a door.
+constexpr double kStationSampleGap = 0.25;
+constexpr int kStationSamples = 40, kStationEnterHits = 3, kStationLeaveHits = 5;
+constexpr float kStationDoorRange = 3.f, kStationRoofClearance = 2.5f;
+constexpr float kStationJumpDist = 40.f, kStationJumpDz = 6.f;
+constexpr float kPatrolSpeed = 2.5f, kPatrolPointTol = 1.5f, kPatrolStuckSpeed = 0.3f;
+constexpr double kPatrolStuckAfter = 2.0, kPatrolTimeout = 8.0, kStationTaskGap = 1.0;
+constexpr float kStationLeashScale = 1.5f;
+const char* const kStationModes[] = {"off", "wait", "patrol"};
 
 // Stand and shoot: no flee decision, no cover, no charge, no chase, no backing off, no flinching.
 // The security models use the game's GUARD combat profiles, which can be overwhelmed and have a 30%
@@ -71,6 +94,26 @@ const cb::Style& standAndFight() {
     return s;
 }
 
+// Pursuit targets start neutral: a stationary combat task is ignored once they walk away. Keep the same
+// no-flee/no-cover discipline but allow advancing and chasing on foot until one of ours actually engages.
+const cb::Style& chaseFight() {
+    static const cb::Style s = [] {
+        using F = cb::Flag;
+        using V = cb::Float;
+        cb::Style st = standAndFight();
+        st.movement = cb::Movement::WillAdvance;
+        st.off.erase(std::remove(st.off.begin(), st.off.end(), F::CanChaseTargetOnFoot), st.off.end());
+        st.on.push_back(F::CanChaseTargetOnFoot);
+        for (auto& fv : st.floats) {
+            if (fv.first == V::StartStandAndFireDistance) fv.second = 20.f;
+            if (fv.first == V::MinimumDistanceToTarget) fv.second = 2.f;
+            if (fv.first == V::MaxShootingDistance) fv.second = 80.f;
+        }
+        return st;
+    }();
+    return s;
+}
+
 struct Preset { const char* label; const char* models[3]; };
 const Preset kPresets[] = {
     {"Private Security", {"s_m_x_aa_privatesecurityhighend_00", "s_m_x_aa_privatesecurityhigh_00", nullptr}},
@@ -83,9 +126,23 @@ const Preset kPresets[] = {
     {"Female Security", {"s_f_x_aa_privatesecurityhighend_00", "s_f_x_di_privatesecurity_00", "s_f_x_aa_securityguard_00"}},
 };
 const char* const kHealthNames[] = {"Normal", "Tough (2x)", "Tank (4x)", "Invincible"};
+const char* const kSpacingNames[] = {"Tight", "Normal", "Loose", "Wide"};
+const float kSpacingScales[] = {0.6f, 1.f, 1.6f, 2.4f};
+int g_spacing = 1;  // Formation Spacing: 1 Normal reproduces the old offsets and thresholds exactly
+float spacingScale() { return kSpacingScales[g_spacing < 0 ? 0 : g_spacing > 3 ? 3 : g_spacing]; }
+float spaced(float d) { return d * spacingScale(); }  // distance thresholds that follow the formation size
 // Formation slots around the leader: x right, y forward (metres).
 const float kSlots[kMax][2] = {{-1.4f, -1.2f}, {1.4f, -1.2f}, {-2.4f, -2.6f}, {2.4f, -2.6f}, {0.f, -3.0f}, {-3.4f, -0.2f}, {3.4f, -0.2f}};
-Vec3 slotOffset(int slot) { return Vec3{kSlots[slot % kMax][0], kSlots[slot % kMax][1], 0.f}; }
+Vec3 slotOffset(int slot) {
+    const float s = spacingScale();
+    float x = kSlots[slot % kMax][0] * s, y = kSlots[slot % kMax][1] * s;
+    const float len = std::sqrt(x * x + y * y);
+    if (len < 1.2f) {  // at Tight, keep guards out of the player's personal space
+        if (len < 0.001f) y = -1.2f;
+        else { x *= 1.2f / len; y *= 1.2f / len; }
+    }
+    return Vec3{x, y, 0.f};
+}
 
 struct Guard {
     Handle ped;
@@ -107,6 +164,43 @@ struct Guard {
     std::vector<double> turns;  // when it turned on you, the last 30 s
     bool banished = false;      // turned on you too often: removed after this tick
     int firingAtYou = 0;        // ticks in a row it fired with you in front of it and no foe there
+    int afterYou = 0;           // ticks in a row it fired while the game reported you as its target
+    double clearedTraceAt = 0;  // last "target cleared, following" trace line, at most one per 5 s
+    double armAt = 0;           // last weapon check, so a lost gun is replaced without probing every regroup
+    double unarmedLogAt = 0;    // last "no gun, not chasing" line, once per guard per 30 s
+    // Gang pursuit is separate from g_foes: no foe cap, cleanup, forget timer or order timeout applies to it.
+    Handle pursue;                 // gang or hostile ped this guard is chasing or fighting
+    int pursueKind = 0;            // 1 gang, 2 hostile; hostiles are assigned first
+    int pursuePhase = 0;           // 1 chase, 2 fight (combat task issued)
+    double pursueAt = 0;           // startedAt: assigned here; chase timeout only
+    double pursueProgressAt = 0;   // last time the guard got closer (chase only)
+    double pursueLogAt = 0;        // one start/end line per guard per 5 s
+    double pursueFightAt = 0;      // when the combat task was issued, for the 2 s retry / 6 s no-combat check
+    bool pursueRetried = false;    // one retry only
+    bool pursueProvoked = false;   // target was made to fight back (for bg trace)
+    float pursueLastDist = 0;      // guard-to-target distance at pursueProgressAt
+    int pursueHp = 0;              // target health at the last pursuit tick, for engagement proof
+    double pursueHurtAt = 0;       // last time that health dropped (keeps a shooting fight from ending "no combat")
+    enum class Station { None, Wait, Patrol };
+    Station station = Station::None;  // what it does while you are inside
+    Vec3 post;                        // entrance (wait) or current patrol point; also the leash centre
+    int wp = 0;                       // current patrol point, 0..3
+    float wpDist = 0;                 // distance to that point when it was assigned, to spot progress
+    double wpAt = 0;                  // last time it made progress towards the point
+    double stationAt = 0;             // last station task (also throttles re-issuing it)
+    double stationLogAt = 0;          // one post/wp line per guard per 5 s
+    // Climb / vault stall fallback. Episode = one stuck episode; it resets when the guard moves or reaches its goal.
+    double climbAt = 0;               // last climb/straight attempt
+    double climbEpisodeAt = 0;        // first attempt in this episode
+    double climbLogAt = 0;            // one bg path line per guard per 5 s
+    double climbApplyAt = 0;          // last capability re-apply in regroup
+    int climbTries = 0;               // attempts in this episode
+    bool climbGivenUp = false;        // this episode has used its tries/time
+    bool climbGiveupPending = false;  // a give-up line waiting for the 5 s log gap
+    Vec3 climbFrom;                   // guard position when the episode started
+    float climbGoalDist = 0;          // distance to its goal when the episode started
+    wd::ShapeResult climbProbe;       // last raw LOS probe, for lab bg path
+    double climbProbeAt = 0;
 };
 std::vector<Guard> g_guards;
 
@@ -115,18 +209,64 @@ std::vector<Guard> g_guards;
 struct Foe {
     Handle ped;
     double seen = 0;
-    bool ordered = false;  // Attack Aimed Target: everyone's priority until it's dead
+    bool ordered = false;  // Attack Aimed Target: everyone's priority until it ages out
+    double orderedAt = 0;  // when that order was given
+    bool direct = false;   // attacking or hurting you/your guards: preempts any pursuit of a different ped
 };
 std::vector<Foe> g_foes;
 constexpr double kForget = 8.0;
-int g_preset = 0, g_weapon = 1, g_health = 1, g_count = 2;  // weapon: a weapon-set index, or the last entry for none
+// An order must not pin the squad forever: after this long, even a priority target is dropped.
+constexpr double kOrderTimeout = 45.0;
+int g_preset = 0, g_weapon = kDefaultWeaponSet, g_weaponChoice = kDefaultWeaponSet, g_health = 1, g_count = 2;  // weapon: set index, or kWeaponNone
 bool g_defend = true, g_assist = true, g_rideAlong = true, g_keepUp = true, g_hold = false;
+bool g_espAssault = false;  // Auto-attack Ped ESP Hostiles; off unless the menu turns it on
+bool g_gangPursue = false;    // Pursue Gang Peds: off unless the menu turns it on
+bool g_hostilePursue = false; // Pursue Hostiles: off unless the menu turns it on
+int g_gangTargets = 0;      // 0: all gang peds, 1: hostile/shooting/fighting a guard only
+int g_gangPoint = kMax;     // how many guards may chase gang peds; real threats always win
+int g_gangRadius = 80;      // clamped to 25 .. visuals::pedEspRange() when used
 Handle g_leader;
 double g_nextThink = 0, g_nextRegroup = 0, g_nextRegister = 0;
 bool g_loaded = false, g_dirty = false;  // dirty: the guard list changed, refresh the open menu (UI fiber)
 int g_pending = 0;  // hires queued on the worker fiber, not created yet
 bool g_trace = false;     // lab bg trace on: what each guard does in a fight, in ViceHook.log every 2 s
 double g_nextTrace = 0;
+double g_nextEspLog = 0;  // Ped ESP assault engagement log: at most once per 10 s
+bool g_espWasOn = false;  // rising edge of the option/feed, for the first engagement line
+
+int g_climb = 0;              // Climb & Vault: 0 off (default), 1 on
+int g_drop = 0;               // deliberate drop height, 0..3 m; 0 never drops
+bool g_avoidWater = true;     // refuse climb attempts near or into water
+int g_climbGiveup = 4;        // seconds before a stuck episode gives up, 2..10
+int g_station = 0;            // When You Go Inside: 0 off, 1 wait outside, 2 patrol
+int g_stationMode = 0;        // mode the current stationing was applied with; a real change re-applies posts
+int g_stationPatrol = 2;      // how many of the squad walk the ring; 0: everybody waits
+int g_stationRadius = 6;      // patrol ring radius, 2..15 m
+int g_stationLeash = 25;      // defended radius around a post, 10..60 m
+bool g_stationed = false;     // any guard is currently stationed (all exemptions use this)
+bool g_stationVisit = false;  // you are inside and this visit is eligible for stationing
+bool g_stationSkipVisit = false;  // teleported in: no entrance, skip this visit
+Vec3 g_entrance;              // last outdoor sample, ground-projected (heading kept in the ring sample)
+float g_entranceHeading = 0.f;
+bool g_haveEntrance = false;
+Vec3 g_patrol[4];
+bool g_patrolOk[4] = {};
+bool g_inside = false, g_insideJump = false;  // hysteresis verdict and the teleport tick
+Handle g_stationPlayer;                        // the ped stationing was started for
+int g_insidePos = 0, g_insideNeg = 0, g_insideId = 0, g_insideIdStreak = 0, g_insideIdActive = 0;
+Vec3 g_lastPos;
+bool g_haveLastPos = false;
+double g_nextInsideSample = 0, g_nextInsideLog = 0, g_stationClearAt = 0, g_nextRingLog = 0;  // clearAt gates Keep Up after exiting
+struct InsideSample {
+    Vec3 p;
+    bool in = false;
+    float heading = 0.f;
+    double t = 0;
+};
+std::vector<InsideSample> g_insideSamples;
+
+int clampi(int v, int lo, int hi) { return std::max(lo, std::min(v, hi)); }
+int gangRadius() { return clampi(g_gangRadius, 25, std::max(25, visuals::pedEspRange())); }
 
 // The game's police relationship group (GTA V's name, the same hash in this game). A ped made in it is a police
 // model, and a police model can't be a bodyguard (research/bodyguards/POLICE.md): the game won't let it fight
@@ -139,18 +279,104 @@ uint32_t copSide() {
 
 std::string ref(const Handle& e) { return util::fmt("%016llX:%016llX", (unsigned long long)e.a, (unsigned long long)e.b); }
 
+// Recent pursuit refusals. Each target keeps one entry with a failure count shared by the squad: the first failure
+// cools that guard for 30 s, the second makes it squad-wide for 90 s, the third and later for 300 s.
+struct PursueMemo {
+    Handle target;
+    Handle guard;       // the guard that first failed; ignored once squad is set
+    double until = 0;
+    double lastFailure = 0;  // the last failure in this episode; close failures are one episode, not seven
+    int failures = 0;
+    int kind = 0;
+    bool squad = false;
+    bool logged = false;  // the one skip line for this cooldown was already written
+};
+PursueMemo g_pursueMemo[kPursueMemo];
+
+void clearPursueMemo() {
+    for (PursueMemo& m : g_pursueMemo) m = PursueMemo{};
+}
+
+PursueMemo* coolingMemo(const Handle& target, const Handle& guard, double now) {
+    PursueMemo* best = nullptr;
+    for (PursueMemo& m : g_pursueMemo)
+        if (m.until > now && m.target == target && (m.squad || m.guard == guard))
+            if (!best || m.until > best->until) best = &m;
+    return best;
+}
+
+void rememberPursuit(const Handle& target, const Handle& guard, double now, bool squadWide, int kind) {
+    PursueMemo* carry = nullptr;
+    for (PursueMemo& m : g_pursueMemo)
+        if (m.target == target && (!carry || m.until > carry->until)) carry = &m;
+    PursueMemo* slot = carry;
+    if (!slot) {
+        slot = &g_pursueMemo[0];
+        for (PursueMemo& m : g_pursueMemo) {
+            if (m.until <= now) { slot = &m; break; }
+            if (m.until < slot->until) slot = &m;
+        }
+    }
+    // Seven guards can all fail the same target within a few seconds. That is one bad episode, not seven.
+    const bool burst = carry && now - carry->lastFailure <= 15.0;
+    int failures = carry ? carry->failures : 0;
+    if (!burst) {
+        // A target retried much later starts fresh at 30 s instead of inheriting a stale 300 s blackout.
+        if (carry && carry->until < now - 60.0) failures = 0;
+        ++failures;
+    }
+    const bool squad = squadWide || failures >= 2;
+    double cooldown = failures >= 3 ? kPursueCooldown3 : failures == 2 ? kPursueCooldown2 : kPursueCooldown;
+    if (kind == kPursueKindGang && squad) cooldown = std::min(cooldown, 90.0);  // gangs never get the 300 s tier
+    slot->target = target;
+    slot->guard = guard;
+    slot->until = now + cooldown;
+    slot->lastFailure = now;
+    slot->failures = failures;
+    slot->kind = kind;
+    slot->squad = squad;
+    slot->logged = false;
+}
+
 void save() {
     g_dirty = true;
     std::string v;
-    for (const Guard& g : g_guards) v += (v.empty() ? "" : ",") + ref(g.ped);
+    for (const Guard& g : g_guards) {
+        if (g.deadAt != 0) continue;  // a body waiting for cleanup is not a squad member on reload
+        v += (v.empty() ? "" : ",") + ref(g.ped);
+    }
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
     ini.set("bodyguards", v);
+    ini.set("bg_esp_hostiles", g_espAssault ? "1" : "0");
+    ini.set("bg_gang_pursue", g_gangPursue ? "1" : "0");
+    ini.set("bg_hostile_pursue", g_hostilePursue ? "1" : "0");
+    ini.set("bg_gang_targets", util::fmt("%d", g_gangTargets));
+    ini.set("bg_gang_point", util::fmt("%d", g_gangPoint));
+    ini.set("bg_gang_radius", util::fmt("%d", g_gangRadius));
+    ini.set("bg_spacing", util::fmt("%d", g_spacing));
+    ini.set("bg_weapon", util::fmt("%d", g_weapon));
+    ini.set("bg_climb", util::fmt("%d", g_climb));
+    ini.set("bg_drop", util::fmt("%d", g_drop));
+    ini.set("bg_avoid_water", util::fmt("%d", g_avoidWater ? 1 : 0));
+    ini.set("bg_climb_giveup", util::fmt("%d", g_climbGiveup));
+    ini.set("bg_station", util::fmt("%d", g_station));
+    ini.set("bg_station_patrol", util::fmt("%d", g_stationPatrol));
+    ini.set("bg_station_radius", util::fmt("%d", g_stationRadius));
+    ini.set("bg_station_leash", util::fmt("%d", g_stationLeash));
     ini.save(util::dataDir() + L"state.ini", "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 
 bool isGuard(const Handle& e) {
     for (const Guard& g : g_guards) if (g.ped == e) return true;
+    return false;
+}
+
+// A foe still assigned to a live guard. Keeps an ordered target in the list while that guard is
+// actually after it, even if the game stops reporting it as hostile for a moment.
+bool isSquadTarget(const Handle& p) {
+    for (const Guard& g : g_guards)
+        if (g.deadAt == 0 && g.target == p) return true;
     return false;
 }
 
@@ -205,7 +431,239 @@ void makeOurs(const Handle& p, uint32_t side) {
 }
 
 // Everything that makes a ped one of yours. No waits: callable from either fiber.
-void enlist(const Handle& p, bool arm) {
+void applyClimb(const Handle& p) {
+    if (!ent::exists(p)) return;
+    ent::setCanClimb(p, g_climb != 0);
+    ent::setCanAutoVault(p, g_climb != 0);
+}
+
+void applyClimbAll() {
+    for (const Guard& g : g_guards)
+        if (g.deadAt == 0 && ent::exists(g.ped)) applyClimb(g.ped);
+}
+
+// Explicit loadouts per menu set. All hashes come from src/weapons_default.inc (the same table weapons.cpp uses),
+// so names and assets are known to exist in this game build; line numbers are for the report, not runtime.
+struct SetWeapon {
+    uint32_t hash;
+    const char* name;
+    int sourceLine;
+};
+constexpr SetWeapon kSetWeapons[4][3] = {
+    {{0x5875B5DCu, "Klose K17", 166}, {0xF802B279u, "Pump Action Shotgun", 211}, {0, nullptr, 0}},
+    {{0x58A6DAA2u, "Klose K17 MCD", 167}, {0x98FD64C0u, "Duke Mustang .357 Revolver", 93}, {0x5C8D3FBBu, "Combat SMG", 68}},
+    {{0xE1697765u, "KZ-59 Assault Rifle", 163}, {0xF83634D3u, "Combat Shotgun", 69}, {0xBD56DB74u, "Heavy Sniper Rifle", 153}},
+    {{0xB6617F6Eu, "Automatic Pistol", 38}, {0x5C8D3FBBu, "Combat SMG", 68}, {0x88996B66u, "Compact Assault Rifle", 71}},
+};
+
+// Melee has no game collection. These are item-only gives from weapons_default.inc; the alt hash is only
+// tried when the primary is not held after the item give. Hashes and names are not yet verified in game.
+struct MeleeWeapon {
+    uint32_t hash;
+    uint32_t alt;
+    const char* name;
+};
+constexpr MeleeWeapon kMeleeWeapons[] = {
+    {0xED6E6008u, 0, "Machete"},
+    {0x185AE7B8u, 0x29E48687u, "Baseball Bat"},
+    {0x4969611Cu, 0, "Combat Knife"},
+    {0xD39BACD9u, 0, "Crowbar"},
+    {0xE9578D10u, 0, "Brass Knuckles"},
+};
+constexpr int kMeleeCount = int(sizeof(kMeleeWeapons) / sizeof(kMeleeWeapons[0]));
+
+int weaponSet() {
+    const int sets = pd::weaponSetCount();
+    if (g_weapon == kWeaponMelee) return kWeaponMelee;
+    if (g_weapon == kWeaponNone || sets <= 0) return kWeaponNone;
+    return (g_weapon >= 0 && g_weapon < sets) ? g_weapon : std::min(kDefaultWeaponSet, sets - 1);
+}
+
+int setWeapons(int set, uint32_t* first) {
+    int n = 0;
+    *first = 0;
+    if (set < 0 || set >= 4) return 0;
+    for (const SetWeapon& w : kSetWeapons[set]) {
+        if (!w.hash) continue;
+        if (!*first) *first = w.hash;
+        ++n;
+    }
+    return n;
+}
+
+// Count the guns of this set the ped actually has, and the first one it can hold.
+int gunsHeld(const Handle& p, int set, uint32_t* first) {
+    int n = 0;
+    *first = 0;
+    if (set < 0 || set >= 4) return 0;
+    for (const SetWeapon& w : kSetWeapons[set]) {
+        if (w.hash && pd::hasWeapon(p, w.hash)) {
+            if (!*first) *first = w.hash;
+            ++n;
+        }
+    }
+    return n;
+}
+
+// Count distinct melee weapons the ped actually has, preferring the primary hash but accepting the alt.
+int meleeHeld(const Handle& p, uint32_t* first) {
+    int n = 0;
+    *first = 0;
+    for (const MeleeWeapon& w : kMeleeWeapons) {
+        uint32_t have = 0;
+        if (pd::hasWeapon(p, w.hash)) have = w.hash;
+        else if (w.alt && pd::hasWeapon(p, w.alt)) have = w.alt;
+        if (!have) continue;
+        ++n;
+        if (!*first) *first = have;
+    }
+    return n;
+}
+
+bool isMeleeHash(uint32_t h) {
+    if (!h) return false;
+    for (const MeleeWeapon& w : kMeleeWeapons)
+        if (h == w.hash || (w.alt && h == w.alt)) return true;
+    return false;
+}
+
+// A ped holding melee is armed for pursuit even though it has no gun.
+bool hasWeaponForFight(const Handle& p) {
+    if (pd::heldWeapon(p) != 0) return true;
+    for (const auto& row : kSetWeapons)
+        for (const SetWeapon& w : row)
+            if (w.hash && pd::hasWeapon(p, w.hash)) return true;
+    for (const MeleeWeapon& w : kMeleeWeapons)
+        if (pd::hasWeapon(p, w.hash) || (w.alt && pd::hasWeapon(p, w.alt))) return true;
+    return false;
+}
+
+// True when the ped is actually holding a melee weapon (not merely carrying one while holding a gun).
+bool meleeFighter(const Handle& p) { return isMeleeHash(pd::heldWeapon(p)); }
+
+// Melee is item-only: there is no game collection for it. Item gives wait, so the main thread queues this.
+void armNowMelee(const Handle& p, bool allowItems) {
+    if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
+    uint32_t first = 0;
+    int have = meleeHeld(p, &first);
+    if (have < kMeleeCount && !allowItems) {
+        if (have > 0) {
+            pd::setCurrentWeapon(p, first);
+            pd::setCombatAbility(p, 2);
+            pd::setCombatRange(p, 0);
+        }
+        util::log("bodyguards: %s melee %d/%d held; missing items queued", ref(p).c_str(), have, kMeleeCount);
+        if (!jobs::post("Arming a bodyguard", [p] { armNowMelee(p, true); }))
+            util::log("bodyguards: %s melee fallback not queued: job queue full", ref(p).c_str());
+        return;
+    }
+    for (const MeleeWeapon& w : kMeleeWeapons) {
+        if (pd::hasWeapon(p, w.hash) || (w.alt && pd::hasWeapon(p, w.alt))) continue;
+        if (pd::giveWeaponItem(p, w.hash) && pd::hasWeapon(p, w.hash)) continue;
+        if (w.alt && pd::giveWeaponItem(p, w.alt) && pd::hasWeapon(p, w.alt)) {
+            util::log("bodyguards: %s melee alt %08X used for %s (main %08X failed)", ref(p).c_str(), w.alt, w.name,
+                      w.hash);
+            continue;
+        }
+        util::log("bodyguards: %s melee item %s (%08X) failed", ref(p).c_str(), w.name, w.hash);
+    }
+    have = meleeHeld(p, &first);
+    if (have > 0) {
+        // Prefer the machete, then the bat, then whatever melee item was actually obtained.
+        uint32_t pick = first;
+        if (pd::hasWeapon(p, kMeleeWeapons[0].hash)) pick = kMeleeWeapons[0].hash;
+        else if (pd::hasWeapon(p, kMeleeWeapons[1].hash)) pick = kMeleeWeapons[1].hash;
+        else if (kMeleeWeapons[1].alt && pd::hasWeapon(p, kMeleeWeapons[1].alt)) pick = kMeleeWeapons[1].alt;
+        pd::setCurrentWeapon(p, pick);
+        pd::setCombatAbility(p, 2);
+        pd::setCombatRange(p, 0);
+        util::log("bodyguards: %s armed: melee (%d/%d, holding %08X)", ref(p).c_str(), have, kMeleeCount,
+                  pd::heldWeapon(p));
+    } else {
+        util::log("bodyguards: %s STILL UNARMED after melee item gives", ref(p).c_str());
+    }
+}
+
+// Arm one guard with one resolved game set. Collection give is safe on either fiber; item gives wait, so only
+// the worker calls allowItems. A main-thread caller leaves the fallback to a worker job instead of stalling.
+void armNowSet(const Handle& p, int set, bool allowItems) {
+    if (set == kWeaponMelee) return;  // never index the four game-set tables with the melee sentinel
+    if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
+    uint32_t first = 0;
+    const int wanted = setWeapons(set, &first);
+    if (wanted <= 0) return;
+    pd::giveWeaponSet(p, set);
+    uint32_t haveFirst = 0;
+    int have = gunsHeld(p, set, &haveFirst);
+    if (have >= wanted) {
+        pd::setCurrentWeapon(p, haveFirst);
+        pd::setCombatAbility(p, 2);
+        pd::setCombatRange(p, 2);
+        util::log("bodyguards: %s armed: set %d (%d/%d weapons, holding %08X)", ref(p).c_str(), set, have, wanted,
+                  pd::heldWeapon(p));
+        return;
+    }
+    const uint32_t held = pd::heldWeapon(p);
+    util::log("bodyguards: %s set %d gave %d/%d guns (held %08X); %s", ref(p).c_str(), set, have, wanted, held,
+              allowItems ? "giving missing items" : "fallback queued");
+    if (!allowItems) {
+        if (!jobs::post("Arming a bodyguard", [p, set] { armNowSet(p, set, true); }))
+            util::log("bodyguards: %s fallback not queued: job queue full", ref(p).c_str());
+        return;
+    }
+    int given = 0;
+    for (const SetWeapon& w : kSetWeapons[set]) {
+        if (!w.hash || pd::hasWeapon(p, w.hash)) continue;
+        if (pd::giveWeaponItem(p, w.hash)) ++given;
+        else util::log("bodyguards: %s item %s (%08X) failed", ref(p).c_str(), w.name, w.hash);
+    }
+    have = gunsHeld(p, set, &haveFirst);
+    if (have > 0) {
+        pd::setCurrentWeapon(p, haveFirst);
+        pd::setCombatAbility(p, 2);
+        pd::setCombatRange(p, 2);
+        util::log("bodyguards: %s armed after item fallback: set %d (%d/%d, gave %d, holding %08X)", ref(p).c_str(),
+                  set, have, wanted, given, pd::heldWeapon(p));
+    } else {
+        util::log("bodyguards: %s STILL UNARMED after set %d and %d item gives", ref(p).c_str(), set, given);
+    }
+}
+
+void armNow(const Handle& p, bool allowItems) {
+    if (!p.valid() || !ent::exists(p) || pd::isDown(p)) return;
+    int set = weaponSet();
+    if (set == kWeaponMelee) {
+        armNowMelee(p, allowItems);
+        return;
+    }
+    if (set == kWeaponNone) {
+        if (hasWeaponForFight(p)) {
+            util::log("bodyguards: %s armed: own weapons (no loadout), holding %08X", ref(p).c_str(),
+                      pd::heldWeapon(p));
+            return;
+        }
+        const int sets = pd::weaponSetCount();
+        if (sets <= 0) return;
+        set = std::min(kDefaultWeaponSet, sets - 1);
+        const char* name = set < sets ? pd::weaponSetNames()[set] : "default";
+        util::log("bodyguards: %s own weapons: none held, giving %s", ref(p).c_str(), name);
+    }
+    armNowSet(p, set, allowItems);
+}
+
+void armAllAsync(const char* label) {
+    if (g_guards.empty()) return;
+    if (g_weapon == kWeaponNone)
+        util::log("bodyguards: Own Weapons selected; unarmed guards get the default loadout, armed guards keep their guns");
+    if (!jobs::post(label, [] {
+            for (Guard& g : g_guards)
+                if (g.deadAt == 0 && ent::exists(g.ped)) armNow(g.ped, true);
+        })) {
+        util::log("bodyguards: re-arm not queued: job queue full");
+    }
+}
+
+void enlist(const Handle& p, bool arm, bool allowItems = false) {
     ent::keep(p);
     const Handle m = wd::player();
     makeOurs(p, pd::side(m));
@@ -216,6 +674,9 @@ void enlist(const Handle& p, bool arm) {
         pd::joinGroup(p, group);
         // The game's own "catch up to the leader" teleport is the pop that looks like a respawn.
         pd::setGroupTeleport(p, group, false);
+    } else {
+        util::log("bodyguards: %s not put in the player's group: %s", ref(p).c_str(),
+                  g_hold ? "hold position is on" : "no player ped group");
     }
     harden(p);
     ent::setHealth(p, maxHealth());
@@ -223,7 +684,8 @@ void enlist(const Handle& p, bool arm) {
     // A ped created into gunfire is already fleeing by the time we get the handle. Drop that task
     // before the watchdog gives them a real one, or the first thing they do is run.
     pd::clearTasks(p, true);
-    if (arm && g_weapon < pd::weaponSetCount()) pd::giveWeaponSet(p, g_weapon);
+    applyClimb(p);
+    if (arm) armNow(p, allowItems);
 }
 
 void applyHealth() {
@@ -263,7 +725,7 @@ bool seat(Guard& g, const Handle& v) {
     return true;
 }
 
-void fight(Guard& g, const Handle& t, double now, bool clear) {
+void fight(Guard& g, const Handle& t, double now, bool clear, bool pursuing = false) {
     // Clearing every tick, which a stuck flee flag used to do under heavy fire, snaps the ped to idle
     // and back: they stand in place and twitch. Clear only on a direct order.
     if (clear) pd::clearTasks(g.ped, true);
@@ -272,19 +734,34 @@ void fight(Guard& g, const Handle& t, double now, bool clear) {
     g.taskedAt = now;
     g.regrouping = false;
     pd::fight(g.ped, t);
-    cb::apply(g.ped, standAndFight());  // the task loads the profile's own settings; put "stand here, never flee" back
+    cb::apply(g.ped, pursuing ? chaseFight() : standAndFight());  // task loads its own profile; put ours back
 }
 
 // refresh: this ped is hostile right now, so the forget-timer starts over. A ped only "in combat" because
 // our guards are shooting them is recorded once and then ages out, so a downed body doesn't pin the squad.
-void markFoe(const Handle& p, double now, bool ordered = false, bool refresh = true) {
+void markFoe(const Handle& p, double now, bool ordered = false, bool refresh = true, bool direct = false) {
     for (Foe& f : g_foes)
         if (f.ped == p) {
             if (refresh) f.seen = now;
-            f.ordered = f.ordered || ordered;
+            if (ordered) {
+                if (!f.ordered || refresh) f.orderedAt = now;
+                f.ordered = true;
+            }
+            if (direct) f.direct = true;  // never downgrade an actual attack to a mere pursuit target
             return;
         }
-    g_foes.push_back({p, now, ordered});
+    g_foes.push_back({p, now, ordered, ordered ? now : 0.0, direct});
+}
+
+bool isDirectFoe(const Handle& p) {
+    for (const Foe& f : g_foes)
+        if (f.ped == p) return f.direct;
+    return false;
+}
+
+bool isFoe(const Handle& p) {
+    for (const Foe& f : g_foes) if (f.ped == p) return true;
+    return false;
 }
 
 // Who is with you. Someone in your ped group (another script's bodyguards, a second copy of Kerosene's squad) is
@@ -297,6 +774,736 @@ struct YourSide {
     bool inGroup(const Handle& p) const { return group.valid() && pd::inGroup(p, group); }
     bool with(const Handle& p) const { return (side != 0 && pd::side(p) == side) || inGroup(p); }
 };
+
+// A ped fighting one of ours is a target even if the ESP's "fighting you" test never fired: in this build the
+// same relationship side can be reported for both, so side is deliberately not used as an ally filter here.
+bool inCombatWithSquad(const Handle& p) {
+    for (const Guard& g : g_guards) {
+        if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+        if (pd::inCombatWith(p, g.ped)) return true;  // at most one call per live guard, stop on the first hit
+    }
+    return false;
+}
+
+// Order up to 12 new foes from the ESP snapshot. No direct fight(): the existing cands/fight path hands ordered
+// targets out first. refresh=false keeps orderedAt at the first order, so the 45 s timeout still applies instead
+// of being reset every 4 Hz. Counts are logged even when the per-tick caps stop new orders.
+void markEspHostiles(double now) {
+    YourSide yours;
+    int peds = 0, eligible = 0, hostile = 0, shooting = 0, squad = 0;
+    int foeSkips = 0, groupSkips = 0, downSkips = 0, added = 0;
+    visuals::forPeds([&](const visuals::PedFlags& h) {
+        ++peds;
+        Handle p = h.h;
+        if (!p.valid() || !ent::exists(p) || p == wd::player() || pd::isDown(p) || h.dead) {
+            ++downSkips;
+            return;
+        }
+        if (isFoe(p)) {
+            ++foeSkips;
+            return;
+        }
+        if (isGuard(p) || yours.inGroup(p)) {
+            ++groupSkips;
+            return;
+        }
+        const bool byHostile = h.hostile;
+        const bool byShooting = h.shooting;
+        const bool bySquad = !byHostile && !byShooting && inCombatWithSquad(p);
+        if (!byHostile && !byShooting && !bySquad) return;
+        ++eligible;
+        if (byHostile) ++hostile;
+        if (byShooting) ++shooting;
+        if (bySquad) ++squad;
+        if (added >= 12 || g_foes.size() >= 24) return;
+        markFoe(p, now, true, false);
+        ++added;
+    });
+    if ((added > 0 || !g_espWasOn) && now >= g_nextEspLog) {
+        util::log("bodyguards: esp hostiles: peds %d eligible %d (hostile %d, shooting %d, squad %d) skip: foe %d inGroup %d down %d added %d (range %d m)",
+                  peds, eligible, hostile, shooting, squad, foeSkips, groupSkips, downSkips, added, visuals::pedEspRange());
+        g_nextEspLog = now + 10.0;
+    }
+    g_espWasOn = true;
+}
+
+// Pursuit reads the same ESP snapshot as the ESP hostiles option, but its targets have their own per-guard
+// state and give-up rules: no 105 m foe cleanup, 8/45 s expiry, 24-foe cap or stand-still combat profile applies.
+struct PursuitCand { Handle ped; float d; int kind; };
+const char* pursueKindName(int kind) { return kind == kPursueKindHostile ? "hostile" : "gang"; }
+const char* pursuePhaseName(int phase) { return phase == 2 ? "fight" : "chase"; }
+
+void collectPursuitCands(std::vector<PursuitCand>& out) {
+    out.clear();
+    if ((!g_gangPursue && !g_hostilePursue) || g_hold || g_stationed || wd::wantedLevel() >= 3 ||
+        !visuals::pedEspOn()) return;
+    const Handle me = wd::player();
+    const Handle group = pd::groupOf(me);
+    const Vec3 here = ent::position(me);
+    const bool squadOnFoot = !wd::playerVehicle().valid();
+    const int radius = gangRadius();
+    const auto add = [&](const Handle& p, float d, int kind) {
+        if (int(out.size()) >= kMax || d > float(radius)) return;
+        if (!p.valid() || !ent::exists(p) || p == me || isGuard(p) || pd::isDown(p)) return;
+        if (group.valid() && pd::inGroup(p, group)) return;
+        if (squadOnFoot && pd::inAnyVehicle(p)) return;  // a guard on foot cannot chase a car
+        for (PursuitCand& c : out)
+            if (c.ped == p) { c.kind = std::max(c.kind, kind); return; }
+        out.push_back({p, d, kind});
+    };
+    if (g_hostilePursue) {
+        visuals::forPeds([&](const visuals::PedFlags& f) {
+            if (f.dead) return;
+            Handle p = f.h;
+            if (f.hostile || f.shooting || inCombatWithSquad(p)) add(p, f.d, kPursueKindHostile);
+        });
+        for (const Foe& f : g_foes)
+            add(f.ped, engine::dist(ent::position(f.ped), here), kPursueKindHostile);
+    }
+    if (g_gangPursue) {
+        visuals::forPeds([&](const visuals::PedFlags& f) {
+            if (f.dead || f.cat != visuals::kPedCatGang) return;
+            Handle p = f.h;
+            if (g_gangTargets == 1 && !(f.hostile || f.shooting || inCombatWithSquad(p))) return;
+            add(p, f.d, kPursueKindGang);
+        });
+    }
+    // Hostiles first: a hostile or an existing foe is a better pursuit than a peaceful gang member.
+    std::sort(out.begin(), out.end(), [](const PursuitCand& a, const PursuitCand& b) {
+        if (a.kind != b.kind) return a.kind > b.kind;
+        return a.d < b.d;
+    });
+}
+
+// Fixed memo: make one neutral target fight back per 5 s, no matter how many guards surround it.
+Handle g_provokeTargets[kProvokeMemo];
+double g_provokeAt[kProvokeMemo] = {};
+
+bool provokeTarget(const Handle& p, const Handle& guard, double now) {
+    int slot = -1, oldest = 0;
+    for (int i = 0; i < kProvokeMemo; ++i) {
+        if (g_provokeTargets[i] == p) { slot = i; break; }
+        if (g_provokeAt[i] < g_provokeAt[oldest]) oldest = i;
+    }
+    if (slot < 0) { slot = oldest; g_provokeTargets[slot] = p; g_provokeAt[slot] = 0; }
+    if (now - g_provokeAt[slot] < 5.0) return false;
+    pd::registerTarget(guard, p);
+    pd::fight(p, guard);  // existing wrapper: TASK_COMBAT_PED on the target, toward the nearest guard
+    g_provokeAt[slot] = now;
+    return true;
+}
+
+void endPursuit(Guard& g, const char* reason, double now, bool keepTarget = false) {
+    if (!g.pursue.valid()) return;
+    bool logEnd = now - g.pursueLogAt >= kPursueLogGap;
+    if (std::strcmp(reason, "target down") == 0) {
+        // One target going down ends every pursuing guard's episode in the same tick; log it once per target.
+        static Handle lastTarget;
+        static double lastAt = 0;
+        if (lastTarget == g.pursue && now - lastAt < 1.0) logEnd = false;
+        else { lastTarget = g.pursue; lastAt = now; }
+    }
+    if (logEnd) {
+        util::log("bodyguards: pursue end %s: %s", g.name.c_str(), reason);
+        g.pursueLogAt = now;
+    }
+    if (std::strcmp(reason, "no combat") == 0 || std::strcmp(reason, "stalled") == 0)
+        rememberPursuit(g.pursue, g.ped, now, false, g.pursueKind);  // guard first, squad after a second failure
+    else if (std::strcmp(reason, "vehicle") == 0 || std::strcmp(reason, "range") == 0 ||
+             std::strcmp(reason, "timeout") == 0)
+        rememberPursuit(g.pursue, g.ped, now, true, g.pursueKind);  // no guard should try a car, a far target or a timed-out chase
+    g.pursue = Handle{};
+    if (!keepTarget) g.target = Handle{};  // a real threat keeps its own combat target below
+    g.taskedAt = 0;
+    g.followPace = 0;
+    g.pursueKind = 0;
+    g.pursuePhase = 0;
+    g.pursueFightAt = 0;
+    g.pursueRetried = false;
+    g.pursueProvoked = false;
+    g.pursueLastDist = 0;
+    g.pursueHp = 0;
+    g.pursueHurtAt = 0;
+}
+
+bool beginPursuit(Guard& g, const PursuitCand& c, double now) {
+    if (PursueMemo* m = coolingMemo(c.ped, g.ped, now)) {
+        if (!m->logged) {  // one line per target per cooldown, not per guard per tick
+            util::log("bodyguards: pursue skip %s: cooldown %ds (%d failures, %s)", ref(c.ped).c_str(),
+                      int(m->until - now + 0.5), m->failures, m->squad ? "squad" : "guard");
+            m->logged = true;
+        }
+        return false;
+    }
+    g.pursue = c.ped;
+    g.target = Handle{};
+    g.pursueKind = c.kind;
+    g.pursuePhase = 1;
+    g.pursueAt = now;
+    g.pursueProgressAt = now;
+    g.pursueFightAt = 0;
+    g.pursueRetried = false;
+    g.pursueProvoked = false;
+    g.pursueLastDist = engine::dist(ent::position(c.ped), ent::position(g.ped));
+    g.pursueHp = ent::exists(c.ped) ? ent::health(c.ped) : 0;
+    g.pursueHurtAt = 0;
+    g.taskedAt = 0;
+    g.followPace = 0;
+    // A guard can be re-begun in the same tick (end -> begin), and two guards can share a display name.
+    // Remember the actual guard handle + target briefly so one episode writes one start line.
+    struct Echo { Handle guard, target; double at; };
+    static Echo echoes[8];
+    static int nextEcho = 0;
+    bool echo = false;
+    for (const Echo& e : echoes)
+        if (e.guard == g.ped && e.target == c.ped && now - e.at < 0.05) { echo = true; break; }
+    if (!echo && now - g.pursueLogAt >= kPursueLogGap) {
+        util::log("bodyguards: pursue %s (%s) -> %s (%s, %.0f m)", g.name.c_str(), ref(g.ped).c_str(),
+                  ref(c.ped).c_str(), pursueKindName(c.kind), c.d);
+        echoes[nextEcho] = Echo{g.ped, c.ped, now};
+        nextEcho = (nextEcho + 1) % 8;
+    }
+    g.pursueLogAt = now;  // also stops a second start line for the same attempt
+    return true;
+}
+
+// One guarded attempt to get a stalled guard over/around what is blocking it. Returns true when it issued a
+// climb or a straight go-to task, so the caller must not overwrite it with the normal follow refresh.
+bool tryClimb(Guard& g, const Vec3& at, double now, const Vec3& goal, float goalDist, float pace,
+              const Handle& gv) {
+    if (g_climb == 0) return false;
+    if (g_stationed || g.station != Guard::Station::None) return false;  // station has its own patrol
+    if (gv.valid() || g.ride.valid() || pd::inAnyVehicle(g.ped)) return false;
+    if (pd::isRagdoll(g.ped) || pd::isFalling(g.ped) || pd::isDown(g.ped)) return false;
+    if (goalDist <= 0.1f) return false;
+
+    // Water/drop guard: the ground probe is false over water, and groundZ always probes from z=1000.
+    float gz = 0.f;
+    if (!wd::groundZ(at, &gz)) return false;
+    const float drop = at.z - gz;
+    if (drop > float(g_drop) + 0.05f) return false;
+    const bool water = pd::inWater(g.ped) || pd::isSwimming(g.ped);
+    if (g_avoidWater && water) return false;
+    const float h = pd::heightAboveGround(g.ped);
+    if (h < 0.f || h >= 1.2f) return false;
+
+    // Episode: starts on the first attempt, restarts after the guard actually moves >1 m or reaches spaced(3)
+    // of its goal. A guard that never moves keeps the same tries/give-up clock.
+    const bool moved = g.climbEpisodeAt > 0 && engine::dist(at, g.climbFrom) > 1.0f;
+    const bool reached = g.climbEpisodeAt > 0 && goalDist <= spaced(3.f);
+    if (g.climbEpisodeAt == 0 || moved || reached) {
+        g.climbEpisodeAt = now;
+        g.climbTries = 0;
+        g.climbGivenUp = false;
+        g.climbGiveupPending = false;
+        g.climbFrom = at;
+        g.climbGoalDist = goalDist;
+    }
+    if (g.climbGivenUp) {
+        if (g.climbGiveupPending && now - g.climbLogAt >= 5.0) {
+            util::log("bg path: %s give up after %d tries (%.1f s) obstacle none", g.name.c_str(), g.climbTries,
+                      now - g.climbEpisodeAt);
+            g.climbLogAt = now;
+            g.climbGiveupPending = false;
+        }
+        return false;
+    }
+    if (g.climbTries >= 3 || now - g.climbEpisodeAt >= double(g_climbGiveup)) {
+        g.climbGivenUp = true;
+        if (now - g.climbLogAt >= 5.0) {
+            util::log("bg path: %s give up after %d tries (%.1f s) obstacle none", g.name.c_str(), g.climbTries,
+                      now - g.climbEpisodeAt);
+            g.climbLogAt = now;
+        } else {
+            g.climbGiveupPending = true;
+        }
+        return false;
+    }
+    if (g.climbAt > 0 && now - g.climbAt < 2.5) return false;
+
+    // Chest-high LOS probe: only "hit within 2.5 m" is interpreted; the raw cells are kept for lab bg path.
+    const Vec3 from{at.x, at.y, at.z + 1.0f}, to{goal.x, goal.y, goal.z + 1.0f};
+    wd::ShapeResult probe;
+    const bool answered = wd::losProbe(from, to, &probe, g.ped);
+    g.climbProbe = probe;
+    g.climbProbeAt = now;
+    const bool obstacle = answered && probe.hit && probe.distance >= 0.f && probe.distance <= 2.5f;
+
+    ++g.climbTries;
+    g.climbAt = now;
+    g.followPace = 0;
+    g.taskedAt = now;
+    bool issued = false;
+    if (obstacle) {
+        pd::faceCoord(g.ped, probe.point, 0);
+        issued = pd::taskClimb(g.ped, false);
+    }
+    if (!issued) pd::goToCoord(g.ped, goal, pace, Handle{}, false, 0, 0.f);
+
+    if (now - g.climbLogAt >= 5.0) {
+        const std::string obs = obstacle ? util::fmt("%.1f", probe.distance) : "none";
+        util::log("bg path: %s %s tries %d obstacle %s drop %.1f water %d", g.name.c_str(),
+                  obstacle ? "climb" : "straight", g.climbTries, obs.c_str(), drop, water ? 1 : 0);
+        g.climbLogAt = now;
+    }
+    return true;
+}
+
+// Chase until the target is close or shoots, then use a chase-capable combat profile. A neutral target is made
+// to fight back once; the 2 s retry and 6 s no-combat check prove the task actually took.
+void updatePursuit(Guard& g, bool preempting, double now, const Vec3& here, int radius, bool riding, const Handle& gv) {
+    if (!g.pursue.valid()) return;
+    const Handle p = g.pursue;
+    const bool active = g.pursueKind == kPursueKindHostile ? g_hostilePursue : g_gangPursue;
+    if (!active) return endPursuit(g, "off", now);
+    if (g_hold) return endPursuit(g, "hold", now);
+    if (g_stationed) return endPursuit(g, "station", now);
+    if (wd::wantedLevel() >= 3) return endPursuit(g, "wanted", now);
+    if (preempting) return endPursuit(g, "threat", now, true);
+    if (!ent::exists(p)) return endPursuit(g, "gone", now);
+    if (pd::isDown(p)) return endPursuit(g, "target down", now);
+    const Handle group = pd::groupOf(wd::player());
+    if (p == wd::player() || isGuard(p) || (group.valid() && pd::inGroup(p, group))) return endPursuit(g, "ally", now);
+    const Vec3 tp = ent::position(p), at = ent::position(g.ped);
+    const float pdist = engine::dist(tp, here);
+    const float gd = engine::dist(at, tp);
+    if (pdist > float(radius) * 1.5f) return endPursuit(g, "range", now);
+    if (riding || (!gv.valid() && pd::inAnyVehicle(p))) return endPursuit(g, "vehicle", now);
+    const bool squadEngaged = inCombatWithSquad(p);
+    const int hp = ent::exists(p) ? ent::health(p) : 0;
+    if (g.pursueHp > 0 && hp < g.pursueHp) {
+        g.pursueHp = hp;
+        g.pursueHurtAt = now;  // losing health proves the fight even when IS_PED_IN_COMBAT reads 0
+    } else if (hp > g.pursueHp) g.pursueHp = hp;
+    const bool targetHurt = g.pursueHurtAt != 0 && now - g.pursueHurtAt <= kPursueNoCombatAfter;
+    const bool melee = meleeFighter(g.ped);
+    const float engageRange = melee ? 2.5f : float(kGangCombatRange);
+    if (gd <= engageRange || pd::isShooting(p)) {
+        g.pursuePhase = 2;
+        const bool engaged = pd::inCombatWith(g.ped, p) || pd::isShooting(g.ped) || targetHurt;
+        const bool quiet = g.target == p && now - g.taskedAt >= 6.0 && !engaged;
+        const bool retry = !g.pursueRetried && g.pursueFightAt > 0 &&
+                           now - g.pursueFightAt >= kPursueRetryAfter && !engaged;
+        if (g.target != p || quiet || retry) {
+            fight(g, p, now, false, true);  // chase-capable profile, not standAndFight()
+            if (g.pursueFightAt == 0) g.pursueFightAt = now;
+            if (retry) g.pursueRetried = true;
+            if (!squadEngaged) g.pursueProvoked = provokeTarget(p, g.ped, now);
+        }
+        g.followPace = 0;
+        // Once a combat task was issued, chase timeout/stall no longer apply: only the checks above and below.
+        if (!engaged && g.pursueFightAt > 0 && now - g.pursueFightAt >= kPursueNoCombatAfter)
+            return endPursuit(g, "no combat", now);
+        return;
+    }
+    g.pursuePhase = 1;
+    if (gd < g.pursueLastDist - 0.5f) {
+        g.pursueLastDist = gd;
+        g.pursueProgressAt = now;
+    }
+    if (now - g.pursueAt > kPursueTimeout) return endPursuit(g, "timeout", now);
+    if (now - g.pursueProgressAt > kPursueStall) {
+        const Vec3 pt = ent::position(p);
+        if (tryClimb(g, ent::position(g.ped), now, pt, engine::dist(ent::position(g.ped), pt), 3.f, gv)) {
+            g.pursueProgressAt = now;  // the climb/straight attempt is a new progress window
+            return;
+        }
+        return endPursuit(g, "stalled", now);
+    }
+    // A zero offset settles at the task's stop distance beside the target; aim just in front so it closes in.
+    // Melee must actually reach the target, so it stops much closer than a ranged guard.
+    if (g.followPace != 3 || now - g.taskedAt > 1.0) {
+        pd::follow(g.ped, p, Vec3{0.f, melee ? 0.5f : 1.5f, 0.f}, melee ? 0.8f : 3.f);
+        g.followPace = 3;
+        g.taskedAt = now;
+    }
+    g.target = Handle{};  // the chase task is not a combat target; g_foes.empty() handoff must not clear pursuit
+}
+
+int pursuingCount() {
+    int n = 0;
+    for (const Guard& g : g_guards) if (g.deadAt == 0 && g.pursue.valid()) ++n;
+    return n;
+}
+
+// ---- When You Go Inside ---------------------------------------------------------------------------------
+// Stationed guards have left the player's group, so none of the follow / regroup / Keep Up logic may touch them.
+const char* stationName(Guard::Station s) {
+    return s == Guard::Station::Patrol ? "patrol" : s == Guard::Station::Wait ? "wait" : "none";
+}
+int patrolCount() { return clampi(g_stationPatrol, 0, std::min(g_count, alive())); }
+
+bool foeNearStation(const Handle& p) {
+    if (!p.valid() || !ent::exists(p)) return false;
+    const Vec3 at = ent::position(p);
+    for (const Guard& g : g_guards)
+        if (g.deadAt == 0 && g.station != Guard::Station::None &&
+            engine::dist(at, g.post) <= float(g_stationLeash) * kStationLeashScale)
+            return true;
+    return false;
+}
+
+void buildPatrolRing(const Vec3& entrance, double now) {
+    int dropped[4], nd = 0;
+    float droppedZ[4] = {};
+    for (int i = 0; i < 4; ++i) {
+        // 0/90/180/270 around the door, in the player's frame as they walked in.
+        const float a = g_entranceHeading + float(i) * 3.14159265358979323846f / 2.f;
+        const Vec3 p{entrance.x + std::cos(a) * float(g_stationRadius),
+                     entrance.y + std::sin(a) * float(g_stationRadius), entrance.z};
+        float gz = 0.f;
+        if (wd::groundZ(p, &gz) && std::fabs(gz - entrance.z) <= 3.f) {
+            g_patrol[i] = Vec3{p.x, p.y, gz};
+            g_patrolOk[i] = true;
+        } else {
+            g_patrolOk[i] = false;
+            dropped[nd] = i;
+            droppedZ[nd++] = gz;
+        }
+    }
+    if (nd && now - g_nextRingLog >= 5.0) {
+        util::log("bg station: patrol point %d dropped (ground %.1f vs door %.1f) at %.1f %.1f", dropped[0],
+                  droppedZ[0], entrance.z, entrance.x, entrance.y);
+        g_nextRingLog = now;
+    }
+}
+int nextPatrolPoint(int from) {
+    for (int k = 1; k <= 4; ++k) {
+        const int i = (from + k) % 4;
+        if (g_patrolOk[i]) return i;
+    }
+    return -1;
+}
+
+void issueStationTask(Guard& g, double now) {
+    if (g.deadAt != 0 || !ent::exists(g.ped)) return;
+    if (g.station == Guard::Station::Wait) {
+        pd::standStill(g.ped);
+        if (g_haveEntrance) pd::faceCoord(g.ped, g_entrance, 0);
+    } else if (g.station == Guard::Station::Patrol) {
+        if (!g_patrolOk[g.wp]) {
+            const int next = nextPatrolPoint(g.wp);
+            if (next >= 0) {
+                g.wp = next;
+                g.post = g_patrol[next];
+                g.wpAt = now;
+                g.wpDist = engine::dist(ent::position(g.ped), g.post);
+            }
+        }
+        if (g_patrolOk[g.wp]) {
+            if (!pd::goToCoord(g.ped, g.post, kPatrolSpeed, Handle{}, false, 0, 0.f)) pd::standStill(g.ped);
+            g.wpAt = now;
+            g.wpDist = engine::dist(ent::position(g.ped), g.post);
+        } else {
+            pd::standStill(g.ped);  // no usable ground at any patrol point: hold the door instead
+            if (g_haveEntrance) pd::faceCoord(g.ped, g_entrance, 0);
+        }
+    }
+    g.stationAt = now;
+}
+
+void captureEntrance(const Vec3& here, float heading, double now, bool jump) {
+    g_stationVisit = true;
+    if (jump) {
+        // Teleport in: the last outdoor sample is wherever the game dropped us, not a door.
+        g_stationSkipVisit = true;
+        util::log("bg station: teleport in, no entrance (mode skipped)");
+        return;
+    }
+    Vec3 p = here;
+    bool found = false;
+    for (int i = int(g_insideSamples.size()) - 1; i >= 0; --i) {
+        if (!g_insideSamples[size_t(i)].in) {
+            p = g_insideSamples[size_t(i)].p;
+            heading = g_insideSamples[size_t(i)].heading;  // you walked in facing this way
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        g_stationSkipVisit = true;
+        util::log("bg station: no outdoor sample, mode skipped");
+        return;
+    }
+    float gz = 0.f;
+    if (wd::groundZ(p, &gz) && std::fabs(gz - p.z) < kStationRoofClearance) p.z = gz;  // reject a roof
+    g_entrance = p;
+    g_entranceHeading = heading;
+    g_haveEntrance = true;
+    g_stationSkipVisit = false;
+}
+
+bool stationGates(const Handle& veh, bool grounded) {
+    return g_station != 0 && !veh.valid() && grounded && wd::wantedLevel() < 3 && g_haveEntrance &&
+           !g_stationSkipVisit;
+}
+
+void enterStation(const Vec3& here, double now) {
+    if (g_stationed || !stationGates(Handle{}, true)) return;
+    g_stationMode = g_station;
+    buildPatrolRing(g_entrance, now);
+    const int limit = patrolCount();
+    int slot = 0, nWait = 0, nPatrol = 0;
+    for (Guard& g : g_guards) {
+        if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+        endPursuit(g, "station", now);
+        pd::leaveGroup(g.ped);
+        pd::clearTasks(g.ped, true);
+        g.target = Handle{};
+        g.followPace = 0;
+        g.regrouping = g.stepping = false;
+        g.lastDist = engine::dist(ent::position(g.ped), here);
+        if (slot < limit) {
+            g.station = Guard::Station::Patrol;
+            int best = -1;
+            float bestD = 0.f;
+            for (int i = 0; i < 4; ++i) {
+                if (!g_patrolOk[i]) continue;
+                const float d = engine::dist2d(ent::position(g.ped), g_patrol[i]);
+                if (best < 0 || d < bestD) { best = i; bestD = d; }
+            }
+            if (best >= 0) {
+                g.wp = best;
+                g.post = g_patrol[best];
+                ++nPatrol;
+            } else {
+                g.station = Guard::Station::Wait;  // no ground for a ring: wait at the door
+                g.post = g_entrance;
+                ++nWait;
+            }
+        } else {
+            g.station = Guard::Station::Wait;
+            g.post = g_entrance;
+            ++nWait;
+        }
+        issueStationTask(g, now);
+        ++slot;
+    }
+    g_stationed = slot > 0;
+    util::log("bg station: entrance %.1f %.1f %.1f, %d wait, %d patrol r %d", g_entrance.x, g_entrance.y,
+              g_entrance.z, nWait, nPatrol, g_stationRadius);
+}
+
+// The user changed When You Go Inside while guards were posted. Keep the posts and the entrance: only the
+// wait/patrol mix changes, so a mode flip never cancels a visit (and the entrance is not lost with it).
+void reapplyStationMode(double now) {
+    if (!g_stationed) return;
+    buildPatrolRing(g_entrance, now);
+    const int limit = g_station == 2 ? patrolCount() : 0;
+    int slot = 0, n = 0;
+    for (Guard& g : g_guards) {
+        if (g.station == Guard::Station::None) continue;
+        endPursuit(g, "station mode", now);
+        if (slot < limit) {
+            g.station = Guard::Station::Patrol;
+            int best = -1;
+            float bestD = 0.f;
+            for (int i = 0; i < 4; ++i) {
+                if (!g_patrolOk[i]) continue;
+                const float d = engine::dist2d(ent::position(g.ped), g_patrol[i]);
+                if (best < 0 || d < bestD) { best = i; bestD = d; }
+            }
+            if (best >= 0) {
+                g.wp = best;
+                g.post = g_patrol[best];
+            } else {
+                g.station = Guard::Station::Wait;  // no ground for a ring: wait at the door
+                g.post = g_entrance;
+            }
+        } else {
+            g.station = Guard::Station::Wait;
+            g.post = g_entrance;
+        }
+        issueStationTask(g, now);
+        ++n;
+        ++slot;
+    }
+    g_stationMode = g_station;
+    util::log("bg station: mode %s, %d posts re-applied", kStationModes[clampi(g_station, 0, 2)], n);
+}
+
+void exitStation(const char* why, double now) {
+    if (!g_stationed) {
+        g_stationVisit = false;
+        return;
+    }
+    g_stationMode = 0;
+    const Handle m = wd::player();
+    int slot = 0, n = 0;
+    for (Guard& g : g_guards) {
+        if (g.station != Guard::Station::None) {
+            endPursuit(g, "station exit", now);
+            g.station = Guard::Station::None;
+            g.post = Vec3{};
+            g.wp = 0;
+            g.wpDist = 0.f;
+            g.wpAt = g.stationAt = g.stationLogAt = 0;
+            g.target = Handle{};
+            g.followPace = 0;
+            g.regrouping = g.stepping = false;
+            if (g.deadAt == 0 && ent::exists(g.ped) && m.valid() && !pd::vehicleUsing(g.ped).valid()) {
+                pd::clearTasks(g.ped, false);
+                pd::follow(g.ped, m, slotOffset(slot), 2.f);  // one follow task; Keep Up catches up later
+                g.followPace = 2;
+                g.taskedAt = now;
+                g.leashAt = now;
+            } else {
+                g.taskedAt = 0;
+            }
+            ++n;
+        }
+        ++slot;
+    }
+    g_stationed = false;
+    g_stationVisit = false;
+    g_stationSkipVisit = false;
+    g_haveEntrance = false;
+    g_stationClearAt = now + 2.0;  // don't teleport a guard that was just outside at you
+    util::log("bg station: exit (%s): %d guards following", why, n);
+}
+
+bool foeWithinPostLeash(const Guard& g, const Handle& p) {
+    return g.station == Guard::Station::None || engine::dist(ent::position(p), g.post) <= float(g_stationLeash);
+}
+
+void stationGuardTick(Guard& g, const Vec3& at, double now) {
+    if (g.station == Guard::Station::None || g.deadAt != 0 || !ent::exists(g.ped)) return;
+    if (g.station == Guard::Station::Patrol) {
+        const Vec3 wp = g_patrol[g.wp];
+        const float d = engine::dist2d(at, wp);
+        if (d < g.wpDist - 0.3f) { g.wpDist = d; g.wpAt = now; }  // still making progress
+        const bool stuck = ent::speed(g.ped) < kPatrolStuckSpeed && now - g.wpAt > kPatrolStuckAfter;
+        if (d < kPatrolPointTol || stuck || now - g.stationAt > kPatrolTimeout) {
+            const int old = g.wp, next = nextPatrolPoint(g.wp);
+            if (next >= 0) {
+                g.wp = next;
+                g.post = g_patrol[next];
+                issueStationTask(g, now);
+                if (now - g.stationLogAt >= 5.0) {
+                    util::log("bg station: %s wp %d -> %d (%.1f %.1f %.1f, dist %.1f)", g.name.c_str(), old, next,
+                              g.post.x, g.post.y, g.post.z, engine::dist(at, g.post));
+                    g.stationLogAt = now;
+                }
+            }
+        }
+    } else if (now - g.stationAt > 5.0) {
+        issueStationTask(g, now);  // re-face the door after the game turned it
+    }
+    if (now - g.stationLogAt >= 5.0) {
+        util::log("bg station: %s %s post %.1f %.1f %.1f dist %.1f wp %d", g.name.c_str(), stationName(g.station),
+                  g.post.x, g.post.y, g.post.z, engine::dist(at, g.post), g.wp);
+        g.stationLogAt = now;
+    }
+}
+
+void stationThink(const Handle& m, const Vec3& here, const Handle& veh, bool grounded, double now) {
+    if (g_station == 0) {
+        // Off is exactly the old behaviour: no probes, no logs, no task changes.
+        if (g_stationed) exitStation("mode off", now);
+        g_inside = false;
+        g_insidePos = g_insideNeg = g_insideId = g_insideIdStreak = g_insideIdActive = 0;
+        g_insideJump = false;
+        g_stationVisit = g_stationSkipVisit = g_haveEntrance = g_haveLastPos = false;
+        g_insideSamples.clear();
+        return;
+    }
+    if (g_stationPlayer.valid() && g_stationPlayer != m && g_stationed) exitStation("player changed", now);
+    g_stationPlayer = m;
+    if (g_stationed && g_station != g_stationMode) {  // a real bg_station change, never menu noise
+        util::log("bg station: mode changed %d -> %d", g_stationMode, g_station);
+        reapplyStationMode(now);
+    }
+    wd::Inside in{};
+    wd::inside(&in);
+    const bool jump = g_haveLastPos && grounded &&
+                      (engine::dist(here, g_lastPos) > kStationJumpDist ||
+                       std::fabs(here.z - g_lastPos.z) > kStationJumpDz);
+    g_insideJump = jump;
+    g_lastPos = here;
+    g_haveLastPos = true;
+    const bool answered = in.nativeAnswered || in.roofKnown;
+    const bool outdoors = answered && !in.positive && !in.roof && !jump;
+    const bool verdict = in.positive || jump;
+    const bool was = g_inside;
+
+    if (jump) {
+        if (!was) {
+            g_inside = true;
+            captureEntrance(here, ent::heading(m), now, true);
+        } else {
+            exitStation("teleport out", now);
+            g_inside = false;
+            g_insidePos = 0;
+            g_insideId = 0;
+            g_insideIdStreak = 0;
+            g_stationSkipVisit = true;  // the way back is a teleport too, never capture its landing spot
+        }
+    } else if (answered && verdict) {
+        g_insideNeg = 0;
+        if (in.id == g_insideId) ++g_insideIdStreak;
+        else { g_insideId = in.id; g_insideIdStreak = 1; }
+        ++g_insidePos;
+        if (!was && g_insidePos >= kStationEnterHits && g_insideIdStreak >= 2) {
+            g_inside = true;
+            g_insideIdActive = in.id;
+            // A teleport inside is not a door: keep the skip until a real outdoor verdict clears it.
+            if (!g_stationSkipVisit) captureEntrance(here, ent::heading(m), now, false);
+            else g_stationVisit = false;
+        } else if (was && !g_stationSkipVisit && (in.id != 0 || g_insideIdActive != 0) &&
+                   in.id != g_insideIdActive && g_insideIdStreak >= 2) {
+            // A different interior while still inside: new premises, new door, new posts.
+            util::log("bg station: interior id %d -> %d, new premises", g_insideIdActive, in.id);
+            g_insideIdActive = in.id;
+            if (g_stationed) exitStation("new premises", now);  // clears the old entrance
+            captureEntrance(here, ent::heading(m), now, false);
+            g_stationVisit = !g_stationSkipVisit;
+        }
+    } else if (outdoors) {
+        g_insidePos = 0;
+        g_insideId = 0;
+        g_insideIdStreak = 0;
+        ++g_insideNeg;
+        if (was && (g_insideNeg >= kStationLeaveHits ||
+                    (g_insideNeg >= 2 && g_haveEntrance && engine::dist(here, g_entrance) < kStationDoorRange))) {
+            g_inside = false;
+            g_insideIdActive = 0;
+        }
+        if (!g_inside) g_stationSkipVisit = false;  // really outside again: the next door is a real one
+    } else {
+        // No probe answered (or a positive lost its streak): not a consecutive positive, so don't enter on it.
+        g_insidePos = 0;
+        g_insideId = 0;
+        g_insideIdStreak = 0;
+    }
+    // A positive needs three consecutive ticks with the id stable twice; a negative needs five.
+    const bool rising = !was && g_inside, falling = was && !g_inside;
+    if (falling) {
+        exitStation("indoors -> outside", now);
+        g_insideIdActive = 0;
+    }
+    if (!g_inside) {
+        g_stationVisit = false;
+    } else if (g_station == 0 || g_hold || veh.valid() || wd::wantedLevel() >= 3) {
+        if (g_stationed)
+            exitStation(g_station == 0 ? "mode off" : g_hold ? "hold position" : veh.valid() ? "in vehicle" : "wanted 3+", now);
+        g_stationVisit = false;
+    }
+    if (g_inside && g_stationVisit && !g_stationSkipVisit && !g_stationed &&
+        stationGates(veh, grounded))
+        enterStation(here, now);
+
+    if (rising || falling || now >= g_nextInsideLog) {
+        util::log("bg station: inside %d id %d room %08llX roof %d (gz %.1f, z %.1f) fallback %d verdict %d pos %d neg %d jump %d",
+                  g_inside ? 1 : 0, in.id, (unsigned long long)in.room, in.roof ? 1 : 0, in.roofZ, here.z,
+                  in.fallback ? 1 : 0, verdict ? 1 : 0, g_insidePos, g_insideNeg, jump ? 1 : 0);
+        g_nextInsideLog = now + 5.0;
+    }
+    if (now >= g_nextInsideSample) {
+        g_insideSamples.push_back({here, g_inside, ent::heading(m), now});
+        if (int(g_insideSamples.size()) > kStationSamples) g_insideSamples.erase(g_insideSamples.begin());
+        g_nextInsideSample = now + kStationSampleGap;
+    }
+}
 
 // You stand in the shot from `from` to `to`: within kLineClear of the line, between the two.
 bool inLineOfFire(const Vec3& from, const Vec3& to, const Vec3& you) {
@@ -330,6 +1537,7 @@ void stepAside(Guard& g, const Handle& m, const Vec3& at, const Vec3& to, const 
 // The game turned this guard on you: drop that fight and put it back on your side. False once it has turned
 // kTurnsToBanish times in 30 s (a police or guard model the game keeps sending after you): it goes.
 bool reclaim(Guard& g, const Handle& m, double now, const char* why) {
+    if (g_stationed) exitStation(why, now);  // a turned guard is never left outside
     g.turns.erase(std::remove_if(g.turns.begin(), g.turns.end(), [now](double t) { return now - t > 30.0; }), g.turns.end());
     g.turns.push_back(now);
     util::log("bodyguards: %s turned on you (%s; our target %s, side %08X, yours %08X): %s", g.name.c_str(), why,
@@ -342,6 +1550,14 @@ bool reclaim(Guard& g, const Handle& m, double now, const char* why) {
     ent::clearDamage(g.ped);  // forget who hurt it, or it picks you again
     harden(g.ped);
     brace(g.ped);
+    applyClimb(g.ped);
+    g.climbAt = 0;
+    g.climbEpisodeAt = 0;
+    g.climbTries = 0;
+    g.climbGivenUp = false;
+    g.climbGiveupPending = false;
+    armNow(g.ped, false);  // a reclaimed guard keeps a gun: put the selected set back if it lost it
+    g.armAt = now;
     g.target = Handle{};
     g.followPace = 0;
     g.regrouping = g.stepping = false;
@@ -355,6 +1571,7 @@ bool reclaim(Guard& g, const Handle& m, double now, const char* why) {
 void regroup() {
     const Handle m = wd::player();
     const uint32_t side = pd::side(m);
+    const double now = util::now();
     if (g_guards.empty()) return;
     const Handle group = pd::groupOf(m);
     for (Guard& g : g_guards) {
@@ -362,8 +1579,21 @@ void regroup() {
         // Resetting combat style in the middle of a firefight restarts the shooting animation.
         if (g_foes.empty()) harden(g.ped);
         makeOurs(g.ped, side);
+        if (now - g.climbApplyAt > 0.5) {  // cheap, but no need to re-apply every regroup
+            applyClimb(g.ped);
+            g.climbApplyAt = now;
+        }
+        if (now - g.armAt > 5.0) {
+            g.armAt = now;
+            const int set = weaponSet();
+            uint32_t first = 0;
+            if (set != kWeaponNone && gunsHeld(g.ped, set, &first) == 0) {
+                util::log("bodyguards: %s lost its weapon set %d, re-arming", ref(g.ped).c_str(), set);
+                armNow(g.ped, false);
+            }
+        }
         // In a fight the group follow task cancels combat, so they only rejoin the group once it's over.
-        if (g_hold || !group.valid() || !g_foes.empty()) continue;
+        if (g_hold || g_stationed || !group.valid() || !g_foes.empty()) continue;
         if (!pd::inGroup(g.ped, group)) pd::joinGroup(g.ped, group);
         pd::setGroupTeleport(g.ped, group, false);
     }
@@ -373,6 +1603,46 @@ void loadSaved() {
     g_loaded = true;
     util::Ini ini;
     ini.load(util::dataDir() + L"state.ini");
+    g_espAssault = ini.get("bg_esp_hostiles") == "1";
+    g_gangPursue = ini.get("bg_gang_pursue") == "1";
+    g_hostilePursue = ini.get("bg_hostile_pursue") == "1";
+    g_gangTargets = clampi(atoi(ini.get("bg_gang_targets").c_str()), 0, 1);
+    // Missing keys keep the defaults (all guards, 80 m) instead of clamping atoi("")=0 up to the minimum.
+    const std::string gp = ini.get("bg_gang_point"), gr = ini.get("bg_gang_radius");
+    if (!gp.empty()) g_gangPoint = clampi(atoi(gp.c_str()), 1, kMax);
+    if (!gr.empty()) g_gangRadius = clampi(atoi(gr.c_str()), 25, 500);  // ESP range caps it at use (gangRadius())
+    const std::string spacing = ini.get("bg_spacing");
+    if (!spacing.empty()) g_spacing = clampi(atoi(spacing.c_str()), 0, 3);  // missing: keep Normal
+    // Weapon: 0..count-1 are real sets; -1 is Own Weapons (no loadout); 100 is Melee. A stale/out-of-range
+    // value falls back to the default set instead of silently leaving every new guard unarmed.
+    const std::string wp = ini.get("bg_weapon");
+    if (!wp.empty()) {
+        const int sets = pd::weaponSetCount(), v = atoi(wp.c_str());
+        if (v == kWeaponNone) {
+            g_weapon = kWeaponNone;  // explicit Own Weapons (no loadout)
+        } else if (v == kWeaponMelee) {
+            g_weapon = kWeaponMelee;  // explicit Melee (item-only loadout)
+        } else if (v >= 0 && v < sets) {
+            g_weapon = v;
+        } else {
+            g_weapon = std::min(kDefaultWeaponSet, std::max(0, sets - 1));
+            util::log("bodyguards: bg_weapon %d is out of range (0..%d), using %d", v, sets - 1, g_weapon);
+        }
+    }
+    // Missing keys keep the climb defaults: off, no deliberate drop, avoid water, 4 s give-up.
+    const std::string cl = ini.get("bg_climb"), dr = ini.get("bg_drop");
+    const std::string aw = ini.get("bg_avoid_water"), cg = ini.get("bg_climb_giveup");
+    if (!cl.empty()) g_climb = clampi(atoi(cl.c_str()), 0, 1);
+    if (!dr.empty()) g_drop = clampi(atoi(dr.c_str()), 0, 3);
+    if (!aw.empty()) g_avoidWater = clampi(atoi(aw.c_str()), 0, 1) != 0;
+    if (!cg.empty()) g_climbGiveup = clampi(atoi(cg.c_str()), 2, 10);
+    // Missing keys keep the defaults: off, two patrollers, 6 m ring, 25 m defend radius.
+    const std::string st = ini.get("bg_station"), sp = ini.get("bg_station_patrol");
+    const std::string sr = ini.get("bg_station_radius"), sl = ini.get("bg_station_leash");
+    if (!st.empty()) g_station = clampi(atoi(st.c_str()), 0, 2);
+    if (!sp.empty()) g_stationPatrol = clampi(atoi(sp.c_str()), 0, kMax);
+    if (!sr.empty()) g_stationRadius = clampi(atoi(sr.c_str()), 2, 15);
+    if (!sl.empty()) g_stationLeash = clampi(atoi(sl.c_str()), 10, 60);
     for (const std::string& s : util::split(ini.get("bodyguards"), ',')) {
         if (s.size() < 33 || s[16] != ':') continue;  // 34 with a P: a police guard saved by a 0.9.1 test build
         Handle p;
@@ -386,6 +1656,7 @@ void loadSaved() {
         Guard g;
         g.ped = p;
         g.name = models::prettyName(peds::nameOf(ent::model(p)));
+        g.armAt = util::now();  // armAllAsync below does the one check after the reload
         harden(p);
         makeOurs(p, pd::side(wd::player()));
         g_guards.push_back(g);
@@ -393,6 +1664,7 @@ void loadSaved() {
     if (!g_guards.empty()) {
         util::log("bodyguards: %zu taken back after a reload", g_guards.size());
         regroup();
+        armAllAsync("Arming bodyguards");
     }
     save();
 }
@@ -424,20 +1696,25 @@ void scanFoes(double now) {
             bool attacks = pd::inCombatWith(p, m);
             for (size_t i = 0; i < hurt.size() && !attacks; ++i) attacks = ent::damagedBy(hurt[i], p);
             if (attacks) {
-                if (!yours.inGroup(p)) markFoe(p, now);
+                if (!yours.inGroup(p)) markFoe(p, now, false, true, true);
                 continue;
             }
             bool fights = pd::isShooting(p);
             for (size_t i = 1; i < side.size() && !fights; ++i) fights = pd::inCombatWith(p, side[i]);
-            if (fights && !yours.with(p)) markFoe(p, now, false, pd::isShooting(p));
+            // Shooting at you specifically (not just at a guard) is also a direct threat.
+            const bool atYou = fights && pd::isShooting(p) && pd::currentTarget(p) == m;
+            if (fights && !yours.with(p)) markFoe(p, now, false, pd::isShooting(p), atYou);
         }
     }
     for (const Handle& e : hurt) ent::clearDamage(e);  // the flags stay set otherwise
     const Vec3 here = ent::position(m);
     g_foes.erase(std::remove_if(g_foes.begin(), g_foes.end(), [&](const Foe& f) {
         if (!ent::exists(f.ped) || pd::isDown(f.ped) || isGuard(f.ped)) return true;  // a recruited foe is one of yours now
-        if (f.ordered) return false;
-        return now - f.seen > kForget || engine::dist(ent::position(f.ped), here) > kThreatRadius * 1.5f;
+        // A stationed guard defends its post, not the player's current position: keep a foe that threatens it.
+        if (engine::dist(ent::position(f.ped), here) > kThreatRadius * 1.5f && !foeNearStation(f.ped)) return true;
+        if (!f.ordered) return now - f.seen > kForget;
+        if (now - f.orderedAt > kOrderTimeout) return true;
+        return now - f.seen > kForget && !isSquadTarget(f.ped);
     }), g_foes.end());
 }
 
@@ -445,7 +1722,7 @@ void scanFoes(double now) {
 int followPace(const Handle& m, float behind) {
     const float v = ent::speed(m);
     int pace = v < 2.2f ? 1 : v < 5.f ? 2 : 3;
-    if (behind > 7.f) pace = std::min(3, pace + 1);
+    if (behind > spaced(7.f)) pace = std::min(3, pace + 1);
     return pace;
 }
 
@@ -469,6 +1746,11 @@ void think(double now) {
         }
         if (g.deadAt == 0 && ent::isDead(g.ped)) {
             g.deadAt = now;
+            endPursuit(g, "guard down", now);
+            g.target = Handle{};
+            g.pursueHp = 0;
+            g.pursueHurtAt = 0;
+            changed = true;
             g_dirty = true;
             util::notify("Bodyguard down (%d left)", alive());
         }
@@ -482,12 +1764,34 @@ void think(double now) {
         ++i;
     }
     if (changed) save();
-    if (g_guards.empty()) return;
+    if (g_guards.empty()) {
+        if (g_stationed) exitStation("no guards", now);
+        return;
+    }
 
     const Handle veh = wd::playerVehicle();
     const Vec3 here = ent::position(m);
     const bool grounded = !ent::inAir(m) && !pd::isFalling(m);  // no catching up mid-air
+    stationThink(m, here, veh, grounded, now);
     scanFoes(now);
+    if (!g_espAssault) {
+        g_espWasOn = false;  // the option was turned off: the next feed gets a fresh first line
+    } else if (!visuals::pedEspOn()) {
+        if (now >= g_nextEspLog) {
+            util::log("bodyguards: esp hostiles: Ped ESP is off");
+            g_nextEspLog = now + 10.0;
+        }
+        g_espWasOn = false;
+    } else {
+        markEspHostiles(now);
+    }
+    std::vector<PursuitCand> pursuitCands;
+    collectPursuitCands(pursuitCands);
+    const int gangR = gangRadius();
+    const bool pursuitCanStart = (g_gangPursue || g_hostilePursue) && !g_hold &&
+                                 wd::wantedLevel() < 3 && visuals::pedEspOn();
+    const bool hostilePursuit = g_hostilePursue && !g_hold && wd::wantedLevel() < 3 &&
+                                visuals::pedEspOn();
     const bool tell = now >= g_nextRegister;
     // Ordered targets first, then whoever is closest to you. Stable enough that the squad does not
     // reshuffle every shot. Each guard keeps one until that ped is down, then takes the next free one.
@@ -508,7 +1812,7 @@ void think(double now) {
     std::vector<Handle> taken;
     int slot = 0;
     // lab bg trace on: what each guard does in a fight, as the game reports it, every 2 s.
-    const bool trace = g_trace && !g_foes.empty() && now >= g_nextTrace;
+    const bool trace = g_trace && (!g_foes.empty() || pursuingCount() > 0) && now >= g_nextTrace;
     if (trace) {
         g_nextTrace = now + 2.0;
         std::string fs;
@@ -518,15 +1822,28 @@ void think(double now) {
     }
     for (Guard& g : g_guards) {
         if (g.deadAt != 0) continue;
+        const bool hadTarget = g.target.valid();  // for the target-cleared/following trace below
         if (trace && ent::exists(g.ped)) {
             const Handle cur = pd::currentTarget(g.ped);
             const char* whose = !cur.valid() ? "nobody" : cur == m ? "YOU" : cur == g.target ? "ours" : isGuard(cur) ? "a guard" : "another";
-            util::log("bg fight:   %s %s: ours %s, game's %s (%s), firing %d, in that fight %d, sees it %d, group %08X home %08X%s%s",
+            util::log("bg fight:   %s %s: ours %s, game's %s (%s), firing %d, in that fight %d, sees it %d, group %08X home %08X pursue %s%s%s station %s postDist %.1f wp %d",
                       g.name.c_str(), ref(g.ped).c_str(), g.target.valid() ? ref(g.target).c_str() : "-",
                       cur.valid() ? ref(cur).c_str() : "-", whose, pd::isShooting(g.ped) ? 1 : 0,
                       g.target.valid() && pd::inCombatWith(g.ped, g.target) ? 1 : 0,
                       g.target.valid() && pd::canSee(g.ped, g.target) ? 1 : 0, pd::side(g.ped), pd::homeSide(g.ped),
-                      g.regrouping ? ", regrouping" : "", g.stepping ? ", stepping aside" : "");
+                      g.pursue.valid() ? ref(g.pursue).c_str() : "-",
+                      g.regrouping ? ", regrouping" : "", g.stepping ? ", stepping aside" : "",
+                      stationName(g.station),
+                      g.station == Guard::Station::None ? -1.f : engine::dist(ent::position(g.ped), g.post), g.wp);
+        }
+        if (trace && g.pursue.valid() && ent::exists(g.pursue)) {
+            const Handle p = g.pursue;
+            const Vec3 tp = ent::position(p);
+            util::log("bg pursue: %s -> %s %s %.1f %.1f %s %d %d %d %d", g.name.c_str(), ref(p).c_str(),
+                      pursueKindName(g.pursueKind), engine::dist(tp, here),
+                      engine::dist(ent::position(g.ped), tp), pursuePhaseName(g.pursuePhase),
+                      pd::inCombatWith(g.ped, p) ? 1 : 0, pd::inCombatWith(p, g.ped) ? 1 : 0,
+                      pd::isShooting(g.ped) ? 1 : 0, g.pursueProvoked ? 1 : 0);
         }
         const int mySlot = slot++;
         const Handle gv = pd::vehicleUsing(g.ped);
@@ -534,40 +1851,46 @@ void think(double now) {
         brace(g.ped);
 
         // Loyal. It has turned on you if:
-        //  * you are who it's after (its current target) and it's firing: what a police model's law response shows
-        //    (in game its chase is not "combat" and its shots may miss, so nothing else fired). Firing, so a target
-        //    reading that only means "the ped it follows" can never send a quiet guard away;
+        //  * you are who it's after (its current target) and it's firing twice in a row: what a police model's law
+        //    response shows (in game its chase is not "combat" and its shots may miss, so nothing else fired). One
+        //    reading can also mean "the ped it follows" or a shot at a foe in front of you, so it isn't enough;
         //  * it's firing while facing you, and not at the foe we gave it;
         //  * with nobody of ours to shoot, the game says it's fighting you (twice running, so one odd reading does
         //    nothing) or it hurt you;
         //  * shooting one of our foes, it hurt you and the game says you're its fight.
         // A hit alone while it shoots one of our foes is a stray round: you're in its line of fire, and it steps
-        // aside (below). A turned guard is put back on your side and forgets you.
-        if (g.target.valid() && !isFoe(g.target)) g.target = Handle{};
+        // aside (below). Ignore the target reading while our own live foe is near you and in front of the guard:
+        // the shot is going at the foe. A turned guard is put back on your side and forgets you.
+        if (g.target.valid() && !isFoe(g.target) && g.target != g.pursue) g.target = Handle{};
         const bool fightingYou = pd::inCombatWith(g.ped, m);
         g.fightingYou = fightingYou ? g.fightingYou + 1 : 0;
         const bool hurtYou = g.hurtYouAt == now;
         const bool busy = g.target.valid();
         const bool firing = pd::isShooting(g.ped);
         const bool afterYou = firing && pd::currentTarget(g.ped) == m;
+        g.afterYou = afterYou ? g.afterYou + 1 : 0;
+        const bool turnedOnYou = g.afterYou >= 2 || hurtYou;
         // Firing with you in front of it and no foe there, twice running: a guard still firing at a foe that just went
         // down past you (seen in game) is not turning, the next tick it has a new foe or has stopped.
         bool youInFront = !afterYou && firing && engine::dist(at, here) < 60.f && pd::facing(g.ped, m, 15.f);
         for (size_t i = 0; i < cands.size() && youInFront; ++i) youInFront = !pd::facing(g.ped, cands[i].ped, 30.f);
         g.firingAtYou = youInFront ? g.firingAtYou + 1 : 0;
         const bool firingAtYou = g.firingAtYou >= 2;
-        if (afterYou || firingAtYou || (busy ? (hurtYou && fightingYou) : (g.fightingYou >= 2 || hurtYou))) {
-            const std::string why = util::fmt("after you %d, firing at you %d, fighting you %d, hurt you %d", afterYou ? 1 : 0,
+        const bool shootingFoe = busy && ent::exists(g.target) && !pd::isDown(g.target) &&
+                                 engine::dist(ent::position(g.target), here) <= 40.f && pd::facing(g.ped, g.target, 30.f);
+        if (!shootingFoe && (turnedOnYou || firingAtYou || (busy ? (hurtYou && fightingYou) : (g.fightingYou >= 2 || hurtYou)))) {
+            const std::string why = util::fmt("after you %d, firing at you %d, fighting you %d, hurt you %d", g.afterYou,
                                               firingAtYou ? 1 : 0, fightingYou ? 1 : 0, hurtYou ? 1 : 0);
             if (!reclaim(g, m, now, why.c_str())) {
                 g.banished = true;
                 continue;
             }
             g.firingAtYou = 0;
+            g.afterYou = 0;
         }
 
         // Ride with you: give the group AI a moment to walk in, then seat them.
-        if (g_rideAlong && !g_hold && veh.valid()) {
+        if (g_rideAlong && !g_hold && !g_stationed && veh.valid()) {
             if (gv == veh) { g.seatSince = 0; g.ride = veh; }
             else if (!gv.valid()) {
                 if (g.seatSince == 0) g.seatSince = now;
@@ -577,7 +1900,7 @@ void think(double now) {
             g.seatSince = 0;
         }
         // Get out when you do.
-        if (!veh.valid() && gv.valid() && gv == g.ride) {
+        if (!g_stationed && !veh.valid() && gv.valid() && gv == g.ride) {
             if (g.exitSince == 0) {
                 g.exitSince = now;
                 pd::leaveVehicle(g.ped);
@@ -591,6 +1914,34 @@ void think(double now) {
             if (!veh.valid()) g.ride = Handle{};
         }
 
+        // Stationed: stand/watch or walk the ring. No formation, Keep Up, ride-along, pursuit or group AI here;
+        // only a threat inside this guard's defended radius pulls it out of its station task.
+        if (g.station != Guard::Station::None) {
+            if (gv.valid() || !ent::exists(g.ped)) {
+                exitStation("vehicle or guard gone", now);
+            } else {
+                stationGuardTick(g, at, now);
+                Handle best;
+                for (const Foe& f : g_foes) {
+                    if (f.ped == m || !ent::exists(f.ped) || ent::isDead(f.ped) || pd::isDown(f.ped)) continue;
+                    if (!foeWithinPostLeash(g, f.ped)) continue;
+                    best = f.ped;
+                    break;
+                }
+                if (best.valid()) {
+                    if (g.target != best || (now - g.taskedAt >= 6.0 && !pd::isShooting(g.ped))) fight(g, best, now, false);
+                } else if (g.target.valid() ||
+                           (engine::dist(at, g.post) > 2.f && now - g.stationAt > kStationTaskGap)) {
+                    if (g.target.valid()) {
+                        pd::forgetTarget(g.ped, g.target);
+                        g.target = Handle{};
+                    }
+                    issueStationTask(g, now);
+                }
+            }
+            continue;
+        }
+
         // Tell them about new arrivals, but not every foe every tick: re-registering restarts their aim.
         if (tell)
             for (const Foe& f : g_foes) pd::registerTarget(g.ped, f.ped);
@@ -598,7 +1949,7 @@ void think(double now) {
         // Fight. One combat task, kept until that target is down. Not while riding in your moving vehicle:
         // a combat task gets them out.
         const bool riding = veh.valid() && gv == veh && ent::speed(veh) > 3.f;
-        if (!g_foes.empty()) {
+        if (!g_foes.empty() || g.pursue.valid()) {
             const Handle group = pd::groupOf(m);
             if (group.valid() && pd::inGroup(g.ped, group)) pd::leaveGroup(g.ped);
             // A defensive sphere makes them path around you. That path is the "running away".
@@ -609,27 +1960,33 @@ void think(double now) {
         const Vec3 off = slotOffset(mySlot);
         const float fromSlot = engine::dist2d(at, ent::offset(m, off.x, off.y, 0.f));
         const bool youMoving = ent::speed(m) > 1.5f;
-        const bool onFootFight = !g_foes.empty() && !g_hold && !veh.valid() && !gv.valid();
-        if (onFootFight && !g.regrouping && fromSlot > 7.f && now - g.taskedAt > 1.5) {
+        // Pursuing guards are exempt from regroup/formation: their chase task is their formation.
+        const bool onFootFight = !g_foes.empty() && !g_hold && !veh.valid() && !gv.valid() && !g.pursue.valid();
+        const bool combatStance = !g_hold && !veh.valid() && !gv.valid() && (!g_foes.empty() || g.pursue.valid());
+        if (onFootFight && !g.regrouping && fromSlot > spaced(7.f) && now - g.taskedAt > 1.5) {
             pd::follow(g.ped, m, off, 3.f);
             g.regrouping = true;
             g.stepping = false;
             g.taskedAt = now;
-        } else if (g.regrouping && (!onFootFight || (fromSlot < 3.f && !youMoving) || fromSlot < 1.5f)) {
+        } else if (g.regrouping && (!onFootFight || (fromSlot < spaced(3.f) && !youMoving) || fromSlot < spaced(1.5f))) {
             g.regrouping = false;
             g.target = Handle{};  // hand out a combat task below
             g.taskedAt = 0;
         }
         // You're in its line of fire (it stands still to shoot, and you may walk in front of it), or it just hit
         // you: a couple of steps aside, then it fights again from there.
-        if (g.stepping && (!onFootFight || now >= g.stepUntil || engine::dist2d(at, ent::offset(m, g.stepOff.x, g.stepOff.y, 0.f)) < 0.8f)) {
+        if (g.stepping && (!combatStance || now >= g.stepUntil || engine::dist2d(at, ent::offset(m, g.stepOff.x, g.stepOff.y, 0.f)) < 0.8f)) {
             g.stepping = false;
             g.target = Handle{};
             g.taskedAt = 0;
-        } else if (onFootFight && g.target.valid() && !g.regrouping && !g.stepping && now - g.stepAt > 2.5) {
+        } else if (combatStance && g.target.valid() && !g.regrouping && !g.stepping && now - g.stepAt > 2.5) {
             const Vec3 to = ent::position(g.target);
             if (hurtYou || inLineOfFire(at, to, here)) stepAside(g, m, at, to, here, now);
         }
+        // A different foe that is shooting/hurting you (or a guard) preempts pursuit. A foe that IS this
+        // guard's pursuit assignment is not a preemption: the chase is what made it a foe.
+        bool preempting = g.target.valid() && isFoe(g.target) &&
+                          (!hostilePursuit || !(g.pursue.valid() && g.target == g.pursue) || isDirectFoe(g.target));
         if (!riding && !cands.empty() && !g.regrouping && !g.stepping) {
             const auto takenAlready = [&](const Handle& p) {
                 for (const Handle& u : taken) if (u == p) return true;
@@ -649,14 +2006,61 @@ void think(double now) {
             // Only nudge a guard who has gone quiet. Never clear: clearing under fire is the twitch.
             const bool quiet = cooled && best.valid() && best == g.target && !pd::isShooting(g.ped) &&
                                !pd::inCombatWith(g.ped, best);
-            if (best.valid() && (lost || quiet)) fight(g, best, now, false);
+            // With Pursue Hostiles on, a distant non-direct foe is the chase assignment, not an immediate fight.
+            const bool farHostile = hostilePursuit && best.valid() && !isDirectFoe(best) &&
+                                    engine::dist(ent::position(best), here) > float(kGangCombatRange);
+            if (best.valid() && (lost || quiet) && !farHostile) {
+                const bool assignedPursuit = hostilePursuit && g.pursue.valid() && best == g.pursue &&
+                                             !isDirectFoe(best);
+                fight(g, best, now, false, assignedPursuit);  // keep the chase profile on a pursuit assignment
+                // A non-direct foe we are already pursuing stays a pursuit; it is not a new threat.
+                if (!assignedPursuit) preempting = true;
+            }
+        }
+        // Only a guard with no preemption may chase. Several guards may share one target: targets are not
+        // removed from the candidate list as they are handed out. Hostile candidates sort ahead of gang peds.
+        if (g.pursue.valid()) updatePursuit(g, preempting, now, here, gangR, riding, gv);
+        if (!preempting && !g.pursue.valid() && !pursuitCands.empty() && pursuitCanStart && !riding &&
+            !g.regrouping && !g.stepping && !gv.valid() && pursuingCount() < std::min(g_gangPoint, kMax)) {
+            if (!hasWeaponForFight(g.ped)) {
+                // A chase without any weapon only ends in "no combat": arm first, and skip pursuit this tick.
+                if (now - g.unarmedLogAt >= 30.0) {
+                    util::log("bodyguards: %s pursue skip: no gun, arming fallback", ref(g.ped).c_str());
+                    g.unarmedLogAt = now;
+                }
+                if (now - g.armAt > 5.0) {
+                    g.armAt = now;
+                    armNow(g.ped, false);
+                }
+            } else {
+                // The nearest candidate may be cooling for this guard: try the next one rather than idling.
+                for (const PursuitCand& c : pursuitCands) {
+                    if (!beginPursuit(g, c, now)) continue;
+                    updatePursuit(g, false, now, here, gangR, riding, gv);
+                    break;
+                }
+            }
         }
 
-        if (g_foes.empty()) g.regrouping = g.stepping = false;
+        // A pursuing guard's target is its own state, not a stale foe: exempt from the fight-over handoff.
+        if (g_foes.empty() && (!g.pursue.valid() || g.target != g.pursue)) {
+            // The fight is over: hand the guard straight back to the follow block below, on this tick.
+            // Without this, a stale target can hold it in place until the next isFoe pass notices.
+            if (hadTarget && g_trace && !g_hold && !veh.valid() && !gv.valid() &&
+                (g.clearedTraceAt == 0 || now - g.clearedTraceAt >= 5.0)) {
+                util::log("bg: %s target cleared, following (foes %zu)", g.name.c_str(), g_foes.size());
+                g.clearedTraceAt = now;
+            }
+            g.regrouping = g.stepping = false;
+            g.target = Handle{};
+            g.taskedAt = 0;
+        }
         // Keep Up: only once the fight is over (you teleported, or a guard got stuck far behind).
-        if (g_keepUp && !g_hold && grounded && !gv.valid() && g_foes.empty()) {
+        // Keep Up is never allowed during station: the player is inside and the guards must stay outside.
+        if (g_keepUp && !g_hold && !g_stationed && now >= g_stationClearAt && grounded && !gv.valid() &&
+            g_foes.empty() && !g.pursue.valid()) {
             const float d = engine::dist(at, here);
-            if (d > kCatchUp && now - g.leashAt > 4.0) {
+            if (d > spaced(kCatchUp) && now - g.leashAt > 4.0) {
                 ent::teleport(g.ped, slotPos(m, mySlot));
                 ent::setHeading(g.ped, ent::heading(m));
                 g.leashAt = now;
@@ -667,24 +2071,30 @@ void think(double now) {
         // Follow when there is nobody to shoot. A guard keeping up with a sprint falls back, and
         // that must not reset the task every tick.
         if (gv.valid() || g.target.valid() || g.regrouping || g.stepping) g.followPace = 0;
-        if (!g_hold && !g.target.valid() && !g.regrouping && !g.stepping && !veh.valid() && !gv.valid()) {
+        if (!g_hold && !g.pursue.valid() && !g.target.valid() && !g.regrouping && !g.stepping && !veh.valid() && !gv.valid()) {
             const float d = engine::dist(at, here);
             const float gs = ent::speed(g.ped);
-            const bool bolting = g.followPace == 0 && g.lastDist > 1.f && d > g.lastDist + 1.2f && gs > 3.f;
+            const bool bolting = g.followPace == 0 && g.lastDist > 1.f && d > g.lastDist + spaced(1.2f) && gs > 3.f;
             const int pace = followPace(m, d);
-            const bool stalled = d > 6.f && gs < 0.3f;
+            const bool stalled = d > spaced(6.f) && gs < 0.3f;
             if (!stalled) g.stuckSince = 0;
             else if (g.stuckSince == 0) g.stuckSince = now;
             const bool cooled = now - g.taskedAt > 1.0;
-            const bool drifted = cooled && d > 4.5f && gs < 0.4f;
+            const bool drifted = cooled && d > spaced(4.5f) && gs < 0.4f;
             const bool refresh = g.followPace == 0 || drifted || (bolting && cooled) ||
                                  (pace != g.followPace && cooled) || (g.stuckSince != 0 && now - g.stuckSince > 1.5);
             if (refresh) {
-                if (bolting) pd::clearTasks(g.ped, true);
-                pd::follow(g.ped, m, off, float(pace));
-                g.followPace = pace;
-                g.taskedAt = now;
-                g.stuckSince = 0;
+                const Vec3 goal = slotPos(m, mySlot);
+                const bool climbTried =
+                    g.stuckSince != 0 && now - g.stuckSince >= 1.5 &&
+                    tryClimb(g, at, now, goal, engine::dist(at, goal), float(pace), gv);
+                if (!climbTried) {
+                    if (bolting) pd::clearTasks(g.ped, true);
+                    pd::follow(g.ped, m, off, float(pace));
+                    g.followPace = pace;
+                    g.taskedAt = now;
+                    g.stuckSince = 0;
+                }
             }
         }
         g.lastDist = engine::dist(at, here);
@@ -701,27 +2111,44 @@ void think(double now) {
         util::notify("%s kept turning on you: sent away", name.c_str());
         sentAway = true;
     }
-    if (sentAway) save();
+    if (sentAway) {
+        clearPursueMemo();  // a sent-away guard leaves no cooldown behind for the fresh squad
+        save();
+    }
 }
 
 void spawn(int n) {
     const int room = kMax - int(g_guards.size()) - g_pending;
-    if (room <= 0) return util::notify(g_pending ? "Still hiring: wait a moment" : "You already have %d bodyguards (the most)", kMax);
+    if (room <= 0) {
+        util::log("bodyguards: no spawn: %d guards + %d pending, max %d (asked for %d)",
+                  int(g_guards.size()), g_pending, kMax, n);
+        return util::notify(g_pending ? "Still hiring: wait a moment" : "You already have %d bodyguards (the most)", kMax);
+    }
     n = std::min(n, room);
     g_pending += n;
     const int preset = g_preset;
-    jobs::post(n == 1 ? "Spawning a bodyguard" : "Spawning bodyguards", [n, preset] {
+    // No ViceHook native may run on the game thread: ped creation is queued for the worker script fiber.
+    util::log("bodyguards: spawn(%d): queuing worker-fiber job; preset \"%s\", %d guards, %d pending",
+              n, kPresets[preset].label, int(g_guards.size()), g_pending);
+    if (!jobs::post(n == 1 ? "Spawning a bodyguard" : "Spawning bodyguards", [n, preset] {
         int made = 0, police = 0;
         for (int i = 0; i < n; ++i) {
             --g_pending;
-            if (int(g_guards.size()) >= kMax) continue;
+            if (int(g_guards.size()) >= kMax) {
+                util::log("bodyguards: hire %d/%d skipped: the squad is full", i + 1, n);
+                continue;
+            }
             std::string name;
             const uint64_t key = presetModel(preset, int(g_guards.size()), &name);
             if (!key) {
                 g_pending -= n - i - 1;
+                util::log("bodyguards: no %s model for slot %d: this game build rejects the preset models",
+                          kPresets[preset].label, int(g_guards.size()));
                 return util::notify("This game build rejects the %s models", kPresets[preset].label);
             }
-            engine::assets::loadModel(key, 6000);
+            if (!engine::assets::loadModel(key, 6000))
+                util::log("bodyguards: model %016llX (%s) didn't report loaded; creating the ped anyway",
+                          (unsigned long long)key, name.c_str());
             const Handle m = wd::player();
             const Handle veh = wd::playerVehicle();
             const int slot = int(g_guards.size());
@@ -730,7 +2157,7 @@ void spawn(int n) {
             const bool ok = engine::assets::createPed(key, pos, ent::heading(m), &p);
             engine::assets::releaseModel(key);
             if (!ok || !ent::exists(p)) {
-                util::log("bodyguards: couldn't create %s", name.c_str());
+                util::log("bodyguards: couldn't create %s (%016llX) at slot %d", name.c_str(), (unsigned long long)key, slot);
                 continue;
             }
             const uint32_t wasSide = pd::side(p), wasHome = pd::homeSide(p);
@@ -743,18 +2170,23 @@ void spawn(int n) {
             Guard g;
             g.ped = p;
             g.name = name;
-            enlist(p, true);
+            enlist(p, true, true);
             util::log("bodyguards: hired %s (%016llX): group %08X, home %08X -> group %08X, home %08X", name.c_str(),
                       (unsigned long long)key, wasSide, wasHome, pd::side(p), pd::homeSide(p));
             if (veh.valid() && g_rideAlong) seat(g, veh);
+            if (g_guards.empty()) clearPursueMemo();  // a fresh squad is not bound by the dismissed one's cooldowns
             g_guards.push_back(g);
             ++made;
         }
         save();
+        util::log("bodyguards: spawn job finished: %d hired, %d police, %d guards, %d pending",
+                  made, police, int(g_guards.size()), g_pending);
         if (made == 0 && police > 0) return util::notify("%s are police in this game: police can't be bodyguards", kPresets[preset].label);
         if (made == 0) return util::notify("Couldn't spawn bodyguards (ViceHook.log)");
         util::notify(made == 1 ? "Bodyguard ready (%d with you)" : "%d bodyguards ready", made == 1 ? alive() : made);
-    });
+    })) {
+        util::log("bodyguards: spawn(%d) not queued: the worker-fiber job queue is full; no guard was created", n);
+    }
 }
 }  // namespace
 
@@ -763,15 +2195,109 @@ bool isBodyguard(const engine::Handle& e) { return isGuard(e); }
 void labTrace(bool on) {
     g_trace = on;
     g_nextTrace = 0;
-    util::log("lab: bg trace %s", on ? "on: bg fight lines every 2 s in a fight" : "off");
+    util::log("lab: bg trace %s", on ? "on: bg fight lines every 2 s in a fight, with station/post/wp" : "off");
 }
+
+// bg inside: one probe dump (the same read the 4 Hz station probe makes).
+void labInside() {
+    wd::Inside in;
+    const bool ok = wd::inside(&in);
+    const Vec3 here = ent::position(wd::player());
+    util::log("bg inside: id %d valid %d room %08llX scene %d answered %d roofKnown %d roof %d roofZ %.1f z %.1f roofGzZ %.1f fallback %d verdict %d ok %d pos %d neg %d idStreak %d inside %d stationed %d",
+              in.id, in.valid, (unsigned long long)in.room, in.scene, in.nativeAnswered ? 1 : 0,
+              in.roofKnown ? 1 : 0, in.roof ? 1 : 0, in.roofZ, here.z, in.roofZ - here.z,
+              in.fallback ? 1 : 0, in.positive ? 1 : 0, ok ? 1 : 0, g_insidePos, g_insideNeg,
+              g_insideIdStreak, g_inside ? 1 : 0, g_stationed ? 1 : 0);
+}
+
+// bg station [wait|patrol|off] [N]: set mode/count, or (no args) dump the state.
+void labStation(int mode, int count) {
+    const double now = util::now();
+    if (mode >= 0) {
+        g_station = clampi(mode, 0, 2);
+        if (count >= 0) g_stationPatrol = clampi(count, 0, kMax);
+        if (g_station == 0 && g_stationed) exitStation("lab off", now);
+        g_dirty = true;
+        save();
+    }
+    util::log("bg station: mode %s patrol %d r %d leash %d inside %d id %d pos %d neg %d skip %d entrance %d (%.1f %.1f %.1f) patrollers %d",
+              kStationModes[clampi(g_station, 0, 2)], g_stationPatrol, g_stationRadius, g_stationLeash,
+              g_inside ? 1 : 0, g_insideId, g_insidePos, g_insideNeg, g_stationSkipVisit ? 1 : 0,
+              g_haveEntrance ? 1 : 0, g_entrance.x, g_entrance.y, g_entrance.z, patrolCount());
+    for (size_t i = 0; i < g_guards.size(); ++i) {
+        const Guard& g = g_guards[i];
+        if (!ent::exists(g.ped)) continue;
+        util::log("bg station:   %zu %s %s post %.1f %.1f %.1f wp %d dist %.1f", i, ref(g.ped).c_str(),
+                  stationName(g.station), g.post.x, g.post.y, g.post.z, g.wp,
+                  g.station == Guard::Station::None ? -1.f : engine::dist(ent::position(g.ped), g.post));
+    }
+}
+
+// bg arm / bg rearm: dump what the selected set should be and what each guard actually has, then (re)arm.
+void labArm() {
+    const int set = weaponSet();
+    uint32_t first = 0;
+    const bool melee = set == kWeaponMelee;
+    const int wanted = melee ? kMeleeCount : setWeapons(set, &first);
+    const char* name = set == kWeaponNone ? "Own Weapons" :
+                       melee ? "Melee" :
+                       set >= 0 && set < pd::weaponSetCount() ? pd::weaponSetNames()[set] : "default";
+    util::log("bg arm: selected %d (%s), %d weapons in the set, %d guards, explicit none %d", g_weapon, name, wanted,
+              int(g_guards.size()), g_weapon == kWeaponNone ? 1 : 0);
+    for (const Guard& g : g_guards) {
+        if (!ent::exists(g.ped)) continue;
+        uint32_t haveFirst = 0;
+        const int have = set == kWeaponNone ? 0 : melee ? meleeHeld(g.ped, &haveFirst) : gunsHeld(g.ped, set, &haveFirst);
+        util::log("bg arm: %s set %d has %d/%d, held %08X", ref(g.ped).c_str(), set, have, wanted, pd::heldWeapon(g.ped));
+    }
+    armAllAsync("Arming bodyguards");
+}
+
+void labRearm() {
+    util::log("bg rearm: %d guards, selected %d", int(g_guards.size()), g_weapon);
+    armAllAsync("Re-arming bodyguards");
+}
+
+// bg path: one line per guard with the climb settings, state reads and last raw shape-test cells.
+void labPath() {
+    const double now = util::now();
+    util::log("bg path: climb %d drop %d avoidWater %d giveup %d", g_climb, g_drop, g_avoidWater ? 1 : 0, g_climbGiveup);
+    for (const Guard& g : g_guards) {
+        if (!ent::exists(g.ped)) continue;
+        const wd::ShapeResult& p = g.climbProbe;
+        util::log("bg path: %s climb %d drop %d avoidWater %d climbing %d vaulting %d falling %d ragdoll %d height %.2f water %d swimming %d pace %d stuck %.1f tries %d last %.1f givenUp %d answered %d status %d hit %d hitRaw %016llX:%016llX end %016llX:%016llX normal %016llX:%016llX ent %016llX:%016llX dist %.2f point %.1f %.1f %.1f",
+                  g.name.c_str(), g_climb, g_drop, g_avoidWater ? 1 : 0, pd::isClimbing(g.ped) ? 1 : 0,
+                  pd::isVaulting(g.ped) ? 1 : 0, pd::isFalling(g.ped) ? 1 : 0, pd::isRagdoll(g.ped) ? 1 : 0,
+                  pd::heightAboveGround(g.ped), pd::inWater(g.ped) ? 1 : 0, pd::isSwimming(g.ped) ? 1 : 0,
+                  g.followPace, g.stuckSince > 0 ? now - g.stuckSince : 0.0, g.climbTries,
+                  g.climbAt > 0 ? now - g.climbAt : -1.0, g.climbGivenUp ? 1 : 0, p.answered ? 1 : 0, p.status,
+                  p.hit ? 1 : 0, (unsigned long long)p.hitRaw[0], (unsigned long long)p.hitRaw[1],
+                  (unsigned long long)p.endRaw[0], (unsigned long long)p.endRaw[1],
+                  (unsigned long long)p.normalRaw[0], (unsigned long long)p.normalRaw[1],
+                  (unsigned long long)p.entityRaw[0], (unsigned long long)p.entityRaw[1], p.distance,
+                  p.point.x, p.point.y, p.point.z);
+    }
+}
+
+// bg climb on|off|drop N: change the climb settings, re-apply to live guards, save.
+void labClimb(const std::string& mode, int drop) {
+    if (mode == "on") g_climb = 1;
+    else if (mode == "off") g_climb = 0;
+    else if (mode == "drop" && drop >= 0) g_drop = clampi(drop, 0, 3);
+    applyClimbAll();
+    save();
+    util::log("bg path: climb %d drop %d avoidWater %d giveup %d", g_climb, g_drop, g_avoidWater ? 1 : 0, g_climbGiveup);
+}
+
 void dismissAll() {
+    if (g_stationed) exitStation("dismissed", util::now());
     for (Guard& g : g_guards) {
         Handle p = g.ped;
         if (ent::exists(p)) ent::remove(p);
     }
     g_guards.clear();
     g_foes.clear();
+    clearPursueMemo();
     save();
 }
 
@@ -780,8 +2306,13 @@ void spawnSquad(int n) { spawn(n); }
 void logState() {
     const Handle m = wd::player();
     const Handle group = pd::groupOf(m);
-    util::log("bg: me %s rel %08X group %s wanted %d foes %zu build %u%s", ref(m).c_str(), pd::side(m), ref(group).c_str(),
-              wd::wantedLevel(), g_foes.size(), engine::build::id(), engine::build::known() ? "" : " (no table: using the newest)");
+    util::log("bg: me %s rel %08X group %s wanted %d foes %zu spacing %s %.1fx station %s (%d/%d r %d leash %d) inside %d climb %d drop %d water %d giveup %d%s build %u%s",
+              ref(m).c_str(), pd::side(m), ref(group).c_str(), wd::wantedLevel(), g_foes.size(),
+              kSpacingNames[clampi(g_spacing, 0, 3)], spacingScale(), kStationModes[clampi(g_station, 0, 2)],
+              g_stationPatrol, patrolCount(), g_stationRadius, g_stationLeash, g_inside ? 1 : 0,
+              g_climb, g_drop, g_avoidWater ? 1 : 0, g_climbGiveup,
+              g_haveEntrance ? util::fmt(" entrance %.1f %.1f %.1f", g_entrance.x, g_entrance.y, g_entrance.z).c_str() : "",
+              engine::build::id(), engine::build::known() ? "" : " (no table: using the newest)");
     for (const Foe& f : g_foes) {
         util::log("bg:   foe %s dist %.1f hp %d shoot %d ragdoll %d ordered %d seen %.1f s ago", ref(f.ped).c_str(),
                   engine::dist(ent::position(f.ped), ent::position(m)), ent::health(f.ped), pd::isShooting(f.ped) ? 1 : 0,
@@ -799,34 +2330,190 @@ void logState() {
         util::log("bg:   %s fighting you %d, turned on you %d times in 30 s, stepping aside %d, last hit you %.1f s ago",
                   ref(g.ped).c_str(), pd::inCombatWith(g.ped, m) ? 1 : 0, turned, g.stepping ? 1 : 0,
                   g.hurtYouAt > 0 ? now - g.hurtYouAt : -1.0);
-        util::log("bg: %s %s pace %d flee %d dead %d member %d rel %08X relToMe %d dist %.1f hp %d veh %d combat %d target %s", g.name.c_str(),
-                  ref(g.ped).c_str(), g.followPace, pd::isFleeing(g.ped) ? 1 : 0, ent::isDead(g.ped) ? 1 : 0,
+        const Handle pursuit = g.pursue;
+        const float pursueD = pursuit.valid() && ent::exists(pursuit) ? engine::dist(ent::position(pursuit), ent::position(m)) : -1.f;
+        util::log("bg: %s %s pace %d flee %d dead %d member %d rel %08X relToMe %d dist %.1f hp %d veh %d combat %d target %s pursue %s %s/%s %.0f m station %s post %.1f %.1f %.1f postDist %.1f wp %d climb %d/%d",
+                  g.name.c_str(), ref(g.ped).c_str(), g.followPace, pd::isFleeing(g.ped) ? 1 : 0, ent::isDead(g.ped) ? 1 : 0,
                   pd::inGroup(g.ped, group) ? 1 : 0, pd::side(g.ped), pd::relationTo(g.ped, m),
                   engine::dist(ent::position(g.ped), ent::position(m)), ent::health(g.ped), pd::vehicleUsing(g.ped).valid() ? 1 : 0,
-                  g.target.valid() && pd::inCombatWith(g.ped, g.target) ? 1 : 0, g.target.valid() ? ref(g.target).c_str() : "-");
+                  g.target.valid() && pd::inCombatWith(g.ped, g.target) ? 1 : 0, g.target.valid() ? ref(g.target).c_str() : "-",
+                  pursuit.valid() ? ref(pursuit).c_str() : "-", pursueKindName(g.pursueKind), pursuePhaseName(g.pursuePhase), pursueD,
+                  stationName(g.station), g.post.x, g.post.y, g.post.z,
+                  g.station == Guard::Station::None ? -1.f : engine::dist(ent::position(g.ped), g.post), g.wp,
+                  g.climbTries, g.climbGivenUp ? 1 : 0);
     }
+    const double memoNow = util::now();
+    std::string memo;
+    for (const PursueMemo& m : g_pursueMemo) {
+        if (m.until <= memoNow) continue;
+        if (!memo.empty()) memo += " | ";
+        memo += util::fmt("%s %s f%d %s %.0fs", ref(m.target).c_str(), pursueKindName(m.kind), m.failures,
+                          m.squad ? "squad" : "guard", m.until - memoNow);
+    }
+    util::log("bg: pursue memo %s", memo.empty() ? "none" : memo.c_str());
+}
+
+// One line, up to ten peds: the ESP flags and the side/group values behind the auto-attack's skip decisions.
+void logEsp() {
+    const Handle me = wd::player();
+    const Handle group = pd::groupOf(me);
+    std::string s = util::fmt("bg esp: option %d pedEsp %d range %d m mySide %08X", g_espAssault ? 1 : 0,
+                              visuals::pedEspOn() ? 1 : 0, visuals::pedEspRange(), pd::side(me));
+    if (visuals::pedEspOn()) {
+        int n = 0;
+        visuals::forPeds([&](const visuals::PedFlags& h) {
+            if (n >= 10) return;
+            Handle p = h.h;
+            s += util::fmt(" | %s %.1f hostile %d shooting %d inGroup %d side %08X group %s", ref(p).c_str(), h.d,
+                           h.hostile ? 1 : 0, h.shooting ? 1 : 0, group.valid() && pd::inGroup(p, group) ? 1 : 0,
+                           pd::side(p), ref(group).c_str());
+            ++n;
+        });
+    }
+    util::log("%s", s.c_str());
+}
+
+// Shared quick-action rows. The root menu and the Hire/Orders submenus call these, so labels, callbacks
+// and settings stay identical while the most-used orders are also available one press from the root.
+void spawnSquadRow(ui::Menu& m) {
+    m.action("Spawn Squad", "Hire the squad above. They spawn in formation around you, or in your vehicle's free seats.",
+             [] { spawn(g_count); });
+}
+
+void squadSizeRow(ui::Menu& m) {
+    m.integer("Squad Size", &g_count, 1, kMax, 1, "%d", "How many Spawn Squad hires.");
+}
+
+void weaponsRow(ui::Menu& m, const std::vector<std::string>& names) {
+    const int sets = pd::weaponSetCount();
+    g_weaponChoice = g_weapon == kWeaponNone ? sets + 1 : g_weapon == kWeaponMelee ? sets : g_weapon;
+    if (g_weaponChoice < 0 || g_weaponChoice > sets + 1) g_weaponChoice = std::min(kDefaultWeaponSet, std::max(0, sets - 1));
+    m.list(i18n::tr("Weapons"), &g_weaponChoice, names,
+           i18n::tr("The game's weapon loadout each new guard carries. Melee gives only the melee weapons; Own Weapons keeps preset guns, and a guard with no gun gets the default loadout."),
+           [] {
+               const int sets = pd::weaponSetCount();
+               if (g_weaponChoice == sets) g_weapon = kWeaponMelee;
+               else if (g_weaponChoice > sets) g_weapon = kWeaponNone;
+               else g_weapon = g_weaponChoice;
+               armAllAsync("Arming bodyguards");
+               save();
+           });
+}
+
+void attackAimedTargetRow(ui::Menu& m) {
+    m.action("Attack Aimed Target", "Aim at a ped, open the menu and press this (within 20 s): every guard goes for it until it's dead.", [] {
+        const Handle t = wd::recentAimedPed(20.0);
+        if (!ent::isPed(t) || isGuard(t) || pd::isPlayer(t)) {
+            int free = 0, lock = 0, cone = 0, how = 0;
+            wd::aimDiagnostics(&free, &lock, &cone, &how);
+            return util::notify(i18n::tr("Aim at a ped first, then press this (free %d, lock %d, cone %d)").c_str(), free, lock, cone);
+        }
+        const double now = util::now();
+        markFoe(t, now, true);
+        int n = 0;
+        for (Guard& g : g_guards) if (g.deadAt == 0 && ent::exists(g.ped)) { fight(g, t, now, true); ++n; }
+        util::notify(n ? "Guards attacking" : "You have no bodyguards");
+    });
+}
+
+void followMeRow(ui::Menu& m) {
+    m.action("Follow Me", "Call off every fight and fall in behind you. They still defend you if attacked again.", [] {
+        g_hold = false;
+        if (g_stationed) exitStation("follow me", util::now());
+        g_foes.clear();
+        for (Guard& g : g_guards) {
+            if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+            g.target = Handle{};
+            g.followPace = 0;
+            g.regrouping = false;
+            pd::clearTasks(g.ped, false);
+        }
+        regroup();
+        ui::refresh();
+    });
+}
+
+void holdPositionRow(ui::Menu& m) {
+    m.action("Hold Position", "They stay where they are and guard the spot until you say Follow Me.", [] {
+        if (g_stationed) exitStation("hold position", util::now());
+        g_hold = true;
+        for (Guard& g : g_guards) {
+            if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+            pd::leaveGroup(g.ped);
+            g.followPace = 0;
+            pd::standStill(g.ped);
+        }
+        ui::refresh();
+    }).exp();
+}
+
+void bringGuardsRow(ui::Menu& m) {
+    m.action("Bring Guards to Me", "Move every guard into formation around you.", [] {
+        if (g_stationed) exitStation("brought to you", util::now());
+        const Handle me = wd::player();
+        int slot = 0;
+        for (Guard& g : g_guards) {
+            if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
+            if (pd::vehicleUsing(g.ped).valid()) { ++slot; continue; }
+            ent::teleport(g.ped, slotPos(me, slot++));
+            ent::setHeading(g.ped, ent::heading(me));
+        }
+    });
+}
+
+void dismissAllRow(ui::Menu& m) {
+    m.action("Dismiss All", "Send every bodyguard away (they're removed).", [] {
+        const size_t n = g_guards.size();
+        dismissAll();
+        util::notify(n ? "Bodyguards dismissed" : "You have no bodyguards");
+    });
 }
 
 int buildMenu() {
     const int id = ui::create("Bodyguards", "bodyguards");
     const char* const* setNames = pd::weaponSetNames();
     std::vector<std::string> presets, weaponsL(setNames, setNames + pd::weaponSetCount()), health(kHealthNames, kHealthNames + 4);
+    std::vector<std::string> spacing{i18n::tr("Tight"), i18n::tr("Normal"), i18n::tr("Loose"), i18n::tr("Wide")};
+    std::vector<std::string> stationModes{i18n::tr("Off"), i18n::tr("Wait outside"), i18n::tr("Patrol")};
+    std::vector<std::string> climbModes{i18n::tr("Off"), i18n::tr("On")};
     for (const Preset& p : kPresets) presets.push_back(p.label);
-    weaponsL.push_back("Unarmed");
+    weaponsL.push_back(i18n::tr("Melee"));
+    weaponsL.push_back(i18n::tr("Own Weapons"));
 
-    ui::get(id).rebuild = [presets, weaponsL, health](ui::Menu& m) {
-        m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.")
-            .list("Weapons", &g_weapon, weaponsL, "The game's weapon loadout each new guard carries.")
-            .list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); })
-            .integer("Squad Size", &g_count, 1, kMax, 1, "%d", "How many Spawn Squad hires.")
-            .action("Spawn Squad", "Hire the squad above. They spawn in formation around you, or in your vehicle's free seats.",
-                    [] { spawn(g_count); })
-            .val([] { return util::fmt("%d / %d", alive(), kMax); })
+    const int status = ui::create("Status");
+    const int hire = ui::create("Hire");
+    const int orders = ui::create("Orders");
+    const int behaviour = ui::create("Behaviour");
+    const int targets = ui::create("Targets & Pursuit");
+    const int station = ui::create("When You Go Inside (Experimental)");
+    const int climb = ui::create("Climb & Vault (Experimental)");
+    const int guards = ui::create("Your Guards");
+
+    ui::get(status).rebuild = [](ui::Menu& m) {
+        m.info("Orders", "Hold Position or Follow Me.", [] {
+            if (g_hold) return i18n::tr("Holding position");
+            if (g_stationed) return i18n::tr(g_station == 2 ? "Patrolling outside" : "Waiting outside");
+            if (g_inside) return i18n::tr("You are inside");
+            return i18n::tr("Following you");
+        }).info("Guards", "Guards alive and the squad limit.", [] { return util::fmt("%d / %d", alive(), kMax); });
+    };
+
+    ui::get(hire).rebuild = [presets, weaponsL, health](ui::Menu& m) {
+        m.list("Guard Type", &g_preset, presets, "Who you hire. Mixed outfits where the game has more than one. No police: in this game they turn on you when you're wanted.");
+        weaponsRow(m, weaponsL);
+        m.list("Toughness", &g_health, health, "Health of every guard, applied to the ones you have too.", [] { applyHealth(); });
+        squadSizeRow(m);
+        spawnSquadRow(m);
+        m.val([] { return util::fmt("%d / %d", alive(), kMax); })
             .action("Spawn One Bodyguard", "Hire a single guard.", [] { spawn(1); })
             .action("Recruit Aimed Ped", "Aim at any ped (not police), open the menu and press this (within 20 s): it joins you as a bodyguard.", [] {
                 if (int(g_guards.size()) + g_pending >= kMax) return util::notify("You already have %d bodyguards", kMax);
                 const Handle t = wd::recentAimedPed(20.0);
-                if (!ent::isPed(t) || pd::isPlayer(t)) return util::notify("Aim at a ped first, then press this");
+                if (!ent::isPed(t) || pd::isPlayer(t)) {
+                    int free = 0, lock = 0, cone = 0, how = 0;
+                    wd::aimDiagnostics(&free, &lock, &cone, &how);
+                    return util::notify(i18n::tr("Aim at a ped first, then press this (free %d, lock %d, cone %d)").c_str(), free, lock, cone);
+                }
                 if (isGuard(t)) return util::notify("That's already one of your bodyguards");
                 Guard g;
                 g.ped = t;
@@ -835,66 +2522,127 @@ int buildMenu() {
                     return util::notify("Police can't be bodyguards: the game turns them on you when you're wanted");
                 pd::clearTasks(t, false);
                 enlist(t, true);
+                if (g_guards.empty()) clearPursueMemo();
                 g_guards.push_back(g);
-                // Someone you (or your guards) were fighting: the squad stops, it's one of you now.
                 g_foes.erase(std::remove_if(g_foes.begin(), g_foes.end(), [&](const Foe& f) { return f.ped == t; }), g_foes.end());
                 save();
                 util::notify("%s works for you now", g.name.c_str());
-            })
-            // ---- orders ----
-            .action("Attack Aimed Target", "Aim at a ped, open the menu and press this (within 20 s): every guard goes for it until it's dead.", [] {
-                const Handle t = wd::recentAimedPed(20.0);
-                if (!ent::isPed(t) || isGuard(t) || pd::isPlayer(t)) return util::notify("Aim at a ped first, then press this");
-                const double now = util::now();
-                markFoe(t, now, true);
-                int n = 0;
-                for (Guard& g : g_guards) if (g.deadAt == 0 && ent::exists(g.ped)) { fight(g, t, now, true); ++n; }
-                util::notify(n ? "Guards attacking" : "You have no bodyguards");
-            })
-            .action("Follow Me", "Call off every fight and fall in behind you. They still defend you if attacked again.", [] {
-                g_hold = false;
-                g_foes.clear();
-                for (Guard& g : g_guards) {
-                    if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                    g.target = Handle{};
-                    g.followPace = 0;
-                    g.regrouping = false;
-                    pd::clearTasks(g.ped, false);
-                }
-                regroup();
-                ui::refresh();
-            })
-            .action("Hold Position", "They stay where they are and guard the spot until you say Follow Me.", [] {
-                g_hold = true;
-                for (Guard& g : g_guards) {
-                    if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                    pd::leaveGroup(g.ped);
-                    g.followPace = 0;
-                    pd::standStill(g.ped);
-                }
-                ui::refresh();
-            }).exp()
-            .action("Bring Guards to Me", "Move every guard into formation around you.", [] {
-                const Handle me = wd::player();
-                int slot = 0;
-                for (Guard& g : g_guards) {
-                    if (g.deadAt != 0 || !ent::exists(g.ped)) continue;
-                    if (pd::vehicleUsing(g.ped).valid()) { ++slot; continue; }
-                    ent::teleport(g.ped, slotPos(me, slot++));
-                    ent::setHeading(g.ped, ent::heading(me));
-                }
-            })
-            .action("Dismiss All", "Send every bodyguard away (they're removed).", [] {
-                const size_t n = g_guards.size();
-                dismissAll();
-                util::notify(n ? "Bodyguards dismissed" : "You have no bodyguards");
-            })
-            // ---- behaviour ----
-            .toggle("Defend You", &g_defend, "The whole squad splits up and shoots anyone shooting you or a guard, from beside you. They don't run off.")
+            });
+    };
+
+    ui::get(orders).rebuild = [](ui::Menu& m) {
+        attackAimedTargetRow(m);
+        followMeRow(m);
+        holdPositionRow(m);
+        bringGuardsRow(m);
+        dismissAllRow(m);
+    };
+
+    ui::get(behaviour).rebuild = [spacing](ui::Menu& m) {
+        m.toggle("Defend You", &g_defend, "The whole squad splits up and shoots anyone shooting you or a guard, from beside you. They don't run off.")
             .toggle("Back Up Your Shots", &g_assist, "Whoever you shoot at joins that same fight.")
             .toggle("Ride With You", &g_rideAlong, "Get in your vehicle's free seats, and out when you get out.")
             .toggle("Keep Up", &g_keepUp, "A guard left behind after you teleport is put back beside you once the shooting stops.")
-            .info("Orders", "Hold Position or Follow Me.", [] { return i18n::tr(g_hold ? "Holding position" : "Following you"); });
+            .list(i18n::tr("Formation Spacing"), &g_spacing, spacing,
+                  i18n::tr("How far guards keep from you while following. Tight stays close; Wide spreads them out. Combat and pursuit are unaffected."),
+                  [] {
+                      g_spacing = clampi(g_spacing, 0, 3);
+                      util::log("bodyguards: formation spacing %s (%.1fx)", kSpacingNames[g_spacing], spacingScale());
+                      save();
+                  });
+    };
+
+    ui::get(targets).rebuild = [](ui::Menu& m) {
+        m.toggle(i18n::tr("Auto-attack Ped ESP Hostiles"), &g_espAssault,
+                 i18n::tr("Guards engage peds Ped ESP marks hostile, peds that are shooting, or peds fighting your guards, within Ped ESP's vis_ped_dist range. Does nothing while Ped ESP is off."),
+                 [] { save(); })
+            .info(i18n::tr("Ped ESP Hostiles"), i18n::tr("Where the auto-attack targets come from."), [] {
+                if (!visuals::pedEspOn()) return i18n::tr("Ped ESP: off");
+                int n = 0, hostile = 0, shooting = 0;
+                visuals::forPeds([&](const visuals::PedFlags& p) {
+                    ++n;
+                    if (p.hostile) ++hostile;
+                    if (p.shooting) ++shooting;
+                });
+                return util::fmt(i18n::tr("%d peds, %d hostile, %d shooting, %d m").c_str(), n, hostile, shooting, visuals::pedEspRange());
+            })
+            .toggle(i18n::tr("Pursue Hostiles"), &g_hostilePursue,
+                    i18n::tr("Chases peds Ped ESP marks hostile and current foes instead of waiting for them to come close. Needs Ped ESP on; shares Point Guards and Pursuit Radius. (Experimental)"),
+                    [] { save(); })
+            .toggle(i18n::tr("Pursue Gang Peds"), &g_gangPursue,
+                    i18n::tr("Send guards after gang peds in Ped ESP's gang category, within the pursuit radius. \"All gang\" starts fights with peaceful gang members and can raise your wanted level. Needs Ped ESP on with the Gangs category enabled. (Experimental)"),
+                    [] { save(); })
+            .list(i18n::tr("Gang Targets"), &g_gangTargets,
+                  {i18n::tr("All gang"), i18n::tr("Threatening only")},
+                  i18n::tr("All gang pursues every gang ped in range. Threatening only waits for hostile, shooting, or a ped fighting a guard."),
+                  [] { save(); })
+            .integer(i18n::tr("Point Guards"), &g_gangPoint, 1, kMax, 1, "%d",
+                     i18n::tr("How many of the squad may chase pursuit targets. Real threats aimed at you always take priority."),
+                     [] { g_gangPoint = clampi(g_gangPoint, 1, kMax); save(); })
+            .integer(i18n::tr("Pursuit Radius"), &g_gangRadius, 25, std::max(25, visuals::pedEspRange()), 5, "%d m",
+                     i18n::tr("How far from you a pursuit target may be before pursuit starts or continues. Ped ESP's vis_ped_dist is the upper limit."),
+                     [] { g_gangRadius = gangRadius(); save(); })
+            .info(i18n::tr("Pursuit"), i18n::tr("Pursuit targets in range and guards currently pursuing."), [] {
+                int gang = 0, hostile = 0;
+                if (visuals::pedEspOn()) {
+                    const int radius = gangRadius();
+                    std::vector<Handle> counted;
+                    visuals::forPeds([&](const visuals::PedFlags& p) {
+                        if (p.d > float(radius)) return;
+                        Handle h = p.h;
+                        const bool gangPed = p.cat == visuals::kPedCatGang;
+                        const bool hostilePed = p.hostile || p.shooting || inCombatWithSquad(h);
+                        if (!gangPed && !hostilePed) return;
+                        for (const Handle& c : counted) if (c == h) return;
+                        counted.push_back(h);
+                        if (gangPed) ++gang;
+                        if (hostilePed) ++hostile;
+                    });
+                    for (const Foe& f : g_foes) {
+                        if (!f.ped.valid() || !ent::exists(f.ped)) continue;
+                        const float d = engine::dist(ent::position(f.ped), ent::position(wd::player()));
+                        if (d > float(radius)) continue;
+                        bool seen = false;
+                        for (const Handle& c : counted) if (c == f.ped) { seen = true; break; }
+                        if (!seen) ++hostile;
+                    }
+                }
+                return util::fmt(i18n::tr("%d gang, %d hostile in range, %d pursuing").c_str(), gang, hostile, pursuingCount());
+            });
+    };
+
+    ui::get(station).rebuild = [stationModes](ui::Menu& m) {
+        m.list(i18n::tr("When You Go Inside"), &g_station, stationModes,
+               i18n::tr("Guards stay at the door, or walk a loop around the building, and rejoin you when you come out. Experimental."),
+               [] {
+                   g_dirty = true;
+                   save();
+               })
+            .integer(i18n::tr("Guards Who Patrol"), &g_stationPatrol, 0, kMax, 1, "%d",
+                     i18n::tr("How many walk a loop around the building. Zero means everyone waits at the door."),
+                     [] { g_stationPatrol = clampi(g_stationPatrol, 0, kMax); g_dirty = true; save(); })
+            .integer(i18n::tr("Patrol Radius"), &g_stationRadius, 2, 15, 1, "%d m",
+                     i18n::tr("How far from the door the patrol loop reaches. Points on a roof or a drop are dropped."),
+                     [] { g_stationRadius = clampi(g_stationRadius, 2, 15); g_dirty = true; save(); })
+            .integer(i18n::tr("Defend Radius"), &g_stationLeash, 10, 60, 5, "%d m",
+                     i18n::tr("How far from its post a guard may engage a threat while you are inside."),
+                     [] { g_stationLeash = clampi(g_stationLeash, 10, 60); g_dirty = true; save(); });
+    };
+
+    ui::get(climb).rebuild = [climbModes](ui::Menu& m) {
+        m.list(i18n::tr("Climb & Vault (Experimental)"), &g_climb, climbModes,
+               i18n::tr("Let guards climb and vault when they get stuck behind a wall or fence. The natives are unverified; every call is fault-guarded."),
+               [] { g_climb = clampi(g_climb, 0, 1); applyClimbAll(); g_dirty = true; save(); util::log("bodyguards: climb %s", g_climb ? "on" : "off"); })
+            .integer(i18n::tr("Drop From Ledges"), &g_drop, 0, 3, 1, "%d m",
+                     i18n::tr("How far a stuck guard may deliberately drop. 0 never drops."), [] { g_drop = clampi(g_drop, 0, 3); g_dirty = true; save(); })
+            .toggle(i18n::tr("Avoid Water"), &g_avoidWater,
+                    i18n::tr("Refuse a climb or drop when the guard or its landing ground is in water."), [] { g_dirty = true; save(); })
+            .integer(i18n::tr("Climb Give Up"), &g_climbGiveup, 2, 10, 1, "%d s",
+                     i18n::tr("How long a stuck guard keeps trying before it gives up and waits for the normal follow task."),
+                     [] { g_climbGiveup = clampi(g_climbGiveup, 2, 10); g_dirty = true; save(); });
+    };
+
+    ui::get(guards).rebuild = [](ui::Menu& m) {
         int n = 0;
         for (const Guard& g : g_guards) {
             if (!ent::exists(g.ped)) continue;
@@ -906,8 +2654,35 @@ int buildMenu() {
             });
         }
     };
+
+    ui::get(id).rebuild = [status, hire, orders, behaviour, targets, station, climb, guards, weaponsL](ui::Menu& m) {
+        spawnSquadRow(m);
+        squadSizeRow(m);
+        weaponsRow(m, weaponsL);
+        attackAimedTargetRow(m);
+        followMeRow(m);
+        holdPositionRow(m);
+        bringGuardsRow(m);
+        dismissAllRow(m);
+
+        m.link(i18n::tr("Status"), status, i18n::tr("How the squad is doing right now."))
+            .val([] { return util::fmt("%d / %d", alive(), kMax); })
+            .link(i18n::tr("Hire"), hire, i18n::tr("Spawn or recruit guards, and choose what they carry."))
+            .link(i18n::tr("Orders"), orders, i18n::tr("Attack, follow, hold, come back or dismiss."))
+            .link(i18n::tr("Behaviour"), behaviour, i18n::tr("Defend, back up your shots, ride along, keep up and formation spacing."))
+            .val([] { return i18n::tr(g_defend ? "Defend on" : "Defend off"); })
+            .link(i18n::tr("Targets & Pursuit"), targets, i18n::tr("Ped ESP hostiles, pursuits, gang targets and the pursuit radius."))
+            .val([] { return util::fmt(i18n::tr("Pursuing %d").c_str(), pursuingCount()); })
+            .link(i18n::tr("When You Go Inside (Experimental)"), station, i18n::tr("What guards do while you are inside: wait, or patrol a ring."))
+            .val([] { return i18n::tr(g_station == 2 ? "Patrol" : g_station == 1 ? "Wait outside" : "Off"); })
+            .link(i18n::tr("Climb & Vault (Experimental)"), climb, i18n::tr("Let stuck guards climb, vault and drop from ledges."))
+            .val([] { return i18n::tr(g_climb ? "On" : "Off"); })
+            .link(i18n::tr("Your Guards"), guards, i18n::tr("Every bodyguard's health and distance."))
+            .val([] { return util::fmt("%d", alive()); });
+    };
     return id;
 }
+
 
 void tick(double now) {
     if (!g_loaded) {

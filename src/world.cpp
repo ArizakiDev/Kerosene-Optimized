@@ -117,7 +117,8 @@ struct Cleared {
     int peds = 0, vehs = 0, kept = 0;
 };
 
-Cleared clearArea(float r, int what, int hops, bool log = false) {
+// spareKerosene (the density sweep below): what Kerosene spawned stays too, so a density of None never takes your cars.
+Cleared clearArea(float r, int what, int hops, bool log = false, bool spareKerosene = false) {
     Cleared out;
     const Ped me = game::me();
     if (!game::exists(me)) return out;
@@ -139,11 +140,11 @@ Cleared clearArea(float r, int what, int hops, bool log = false) {
         GRAPHICS::REMOVE_DECALS_IN_RANGE(c, r);
     }
 
-    auto keptPed = [&](const Ped& p) { return yours(p, mine) || storyMission(p); };
+    auto keptPed = [&](const Ped& p) { return yours(p, mine) || storyMission(p) || (spareKerosene && game::spawnedByKerosene(p)); };
     std::vector<Vehicle> keptVehs;
     for (Vehicle v : a.vehs) {
         if (!game::exists(v)) continue;
-        bool keep = v == mine || v == last || storyMission(v);
+        bool keep = v == mine || v == last || storyMission(v) || (spareKerosene && game::spawnedByKerosene(v));
         for (int seat = -1; seat < 3 && !keep; ++seat) {
             const Ped occ = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat);
             keep = occ.valid() && game::exists(occ) && keptPed(occ);
@@ -310,11 +311,13 @@ int buildWorld(int timeM) {
     ui::get(popM)
         .list("Traffic Density", &g_traffic, names(kDensityNames),
               "How many new cars the game creates (moving and parked), held every frame. Cars already there stay: use "
-              "Clear Area. Above Normal the game may cap it.")
+              "Clear Area. None goes further: no trains or boats, and every second the traffic within 100 m is removed "
+              "(never your cars or anything Kerosene spawned). Above Normal the game may cap it.")
         .exp()
         .list("Pedestrian Density", &g_peds, names(kDensityNames),
               "How many new people the game creates (walking, ambient and scenario), held every frame. People already "
-              "there stay: use Clear Area. Above Normal the game may cap it.")
+              "there stay: use Clear Area. None goes further: every second the people within 100 m are removed (never your "
+              "bodyguards, story characters or anyone Kerosene spawned). Above Normal the game may cap it.")
         .exp()
         .toggle("Peds Flee From You", &g_flee, "Every ambient ped runs from you (held every frame).")
         .exp()
@@ -429,6 +432,28 @@ void tick(double now) {
         PED::SET_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_peds]);
         PED::SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_peds]);
         PED::_SET_AMBIENT_PED_DENSITY_MULTIPLIER_THIS_FRAME(kDensity[g_peds]);  // as gta6master holds it too
+    }
+    // Density None (issue #52): the multipliers above only hold for the frame they're called in, and plugin
+    // scripts run on about a third of the game's frames (ViceHook.log: 20 ticks a second at 60 fps), so the game kept
+    // creating traffic and people on the others. None now also switches off the game's random trains and boats, shrinks
+    // the range ambient cars are made in, and every second quietly removes the traffic / people that still appear within
+    // 100 m (never you, your cars, bodyguards, story-mission characters or anything Kerosene spawned).
+    {
+        static bool s_noTraffic = false;
+        const bool noTraffic = g_traffic == 0;
+        if (noTraffic != s_noTraffic) {
+            VEHICLE::SET_RANDOM_TRAINS(noTraffic ? FALSE : TRUE);
+            VEHICLE::SET_RANDOM_BOATS(noTraffic ? FALSE : TRUE);
+            s_noTraffic = noTraffic;
+        }
+        if (noTraffic) VEHICLE::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME(0.f);
+        static double s_nextSweep = 0;
+        if ((g_traffic == 0 || g_peds == 0) && !g_keepClear && now >= s_nextSweep) {
+            s_nextSweep = now + 1.0;
+            constexpr float kSweepR = 100.f;
+            if (g_traffic == 0) clearArea(kSweepR, 2, 2, false, true);
+            if (g_peds == 0) clearArea(kSweepR, 1, 2, false, true);
+        }
     }
     if (g_flee) PLAYER::SET_ALL_RANDOM_PEDS_FLEE_THIS_FRAME(me);
     static double s_nextCops = 0;  // a switch, not a per-frame native: held every 0.75 s in case a script turns it back

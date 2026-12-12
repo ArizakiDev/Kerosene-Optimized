@@ -238,13 +238,42 @@ int g_state = 0;        // 0 unchecked, 1 ready, -1 not this build
 bool g_faulted = false; // a fault switches it off for the session
 std::string g_why;
 
+// A look reads a few pointers for every piece, and VirtualQuery is slow in the game's busy address space (a look of
+// ~80 pieces took up to 280 ms on the script thread). So each region is asked about once: a region has one state and
+// protection throughout, and inside a ReadScope (one look, no waiting) the regions already found readable are reused.
+struct Span { uint64_t lo, hi; };
+constexpr int kSpans = 16;
+Span g_spans[kSpans];
+int g_spanCount = 0, g_spanNext = 0;
+bool g_scoped = false;
+struct ReadScope {
+    ReadScope() { g_spanCount = g_spanNext = 0; g_scoped = true; }
+    ~ReadScope() { g_scoped = false; g_spanCount = g_spanNext = 0; }
+    ReadScope(const ReadScope&) = delete;
+    ReadScope& operator=(const ReadScope&) = delete;
+};
+
 bool readable(uint64_t p, size_t n) {
     if (p < 0x10000 || p + n < p) return false;
-    MEMORY_BASIC_INFORMATION mi;
-    for (uint64_t q = p & ~0xFFFull; q < p + n; q += 0x1000)
+    const uint64_t end = p + n;
+    for (uint64_t q = p; q < end;) {
+        bool known = false;
+        for (int i = 0; i < g_spanCount && !known; ++i)
+            if (q >= g_spans[i].lo && q < g_spans[i].hi) q = g_spans[i].hi, known = true;
+        if (known) continue;
+        MEMORY_BASIC_INFORMATION mi;
         if (!VirtualQuery(reinterpret_cast<void*>(q), &mi, sizeof(mi)) || mi.State != MEM_COMMIT ||
             (mi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) || !(mi.Protect & 0xEE))
             return false;
+        const uint64_t lo = reinterpret_cast<uint64_t>(mi.BaseAddress), hi = lo + mi.RegionSize;
+        if (hi <= q) return false;
+        if (g_scoped) {
+            g_spans[g_spanNext] = {lo, hi};
+            g_spanNext = (g_spanNext + 1) % kSpans;
+            if (g_spanCount < kSpans) ++g_spanCount;
+        }
+        q = hi;
+    }
     return true;
 }
 bool same(uint64_t rva, const uint8_t* sig, size_t n) { return readable(g_base + rva, n) && memcmp(reinterpret_cast<const void*>(g_base + rva), sig, n) == 0; }
@@ -494,6 +523,7 @@ uint64_t pedObject(const Ped& p) {
 
 bool read(const Ped& p, std::vector<uint32_t>* out, std::string* why) {
     out->clear();
+    const ReadScope scope;
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
     uint32_t buf[kMaxComponents];
@@ -544,6 +574,7 @@ bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why) {
 
 bool look(const Ped& p, std::vector<Component>* out, std::string* why) {
     out->clear();
+    const ReadScope scope;
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
     std::vector<uint32_t> cats(kMaxComponents);  // on the heap: the fibers' stacks are small
@@ -621,6 +652,7 @@ bool requestPiece(const PieceKey& k, std::string* why) {
 
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why) {
     out->clear();
+    const ReadScope scope;
     uint64_t ped = 0, meta = 0;
     if (!objects(p, &ped, &meta, why)) return false;
     std::vector<Worn> buf(kMaxComponents);  // on the heap: the fibers' stacks are small

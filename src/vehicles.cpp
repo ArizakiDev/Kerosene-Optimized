@@ -14,7 +14,7 @@ namespace vehicles {
 namespace {
 // ---- spawner state ----
 bool g_spawnInside = true, g_despawnPrev = true, g_showRejected = false;
-int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On the Road (the game's road nodes, EXP)
+int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On the Road (the game's road nodes)
 int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept (the oldest goes first)
 Vehicle g_last;
 std::vector<Vehicle> g_spawned;  // what this spawner made that may still exist, oldest first
@@ -603,6 +603,46 @@ void spawn(uint64_t key, const std::string& label, const std::string& setup = st
     if (!g_spawnJob) g_requests.clear();
 }
 
+// A delete that keeps trying ("Couldn't delete" seen in game with the car you were in). The game won't delete a vehicle
+// someone still sits in, and CLEAR_PED_TASKS_IMMEDIATELY doesn't always get you out in the same frame: everyone is taken
+// out first (you're put beside it if you're still in), then the delete is tried for up to a second. A job: it waits
+// for the game between tries.
+void deleteVehicleJob(Vehicle v, std::string name) {
+    if (!game::exists(v)) return util::notify("Nothing to delete");
+    jobs::post("Deleting a vehicle", [v, name]() mutable {
+        const Ped me = game::me();
+        bool wasIn = false;
+        for (int seat = -1; seat < 8; ++seat) {
+            const Ped p = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat);
+            if (!game::exists(p)) continue;
+            wasIn = wasIn || p == me;
+            TASK::CLEAR_PED_TASKS_IMMEDIATELY(p, FALSE, FALSE);
+        }
+        if (wasIn) {
+            WAIT(0);
+            if (game::vehicle() == v) game::teleport(me, game::offset(v, -2.5f, 0.f, 0.f));
+            WAIT(150);
+        }
+        int tries = 0;
+        bool gone = false;
+        while (!gone && tries < 10) {
+            ++tries;
+            gone = game::deleteEntity(v);
+            if (!gone) WAIT(100);
+        }
+        prune();
+        if (gone) {
+            if (tries > 1) util::log("vehicles: %s deleted on try %d", name.c_str(), tries);
+            return util::notify("Deleted %s", name.c_str());
+        }
+        int occupied = 0;
+        for (int seat = -1; seat < 8; ++seat) occupied += game::exists(VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat)) ? 1 : 0;
+        util::log("vehicles: %s still exists after %d tries (%d seat(s) taken, you %s in it)", name.c_str(), tries, occupied,
+                  game::vehicle() == v ? "still" : "not");
+        util::notify("Couldn't delete %s", name.c_str());
+    });
+}
+
 void deleteAllSpawned() {
     prune();
     int n = 0;
@@ -787,7 +827,7 @@ int buildSpawner() {
                     "Spawn Limit.")
             .list("Placement", &g_place, {"Beside You", "On the Road"},
                   "Where a new vehicle goes. Beside You: the nearest clear spot ahead of you, then beside and behind, like a "
-                  "car park. On the Road (EXP): lined up on the nearest road, facing the traffic, using the game's own road "
+                  "car park. On the Road: lined up on the nearest road, facing the traffic, using the game's own road "
                   "nodes; beside you when there's no clear road spot. Every spot is checked against the vehicles around it.")
             .toggle(i18n::tr("No Trackers"), &vtrackers::enabled(), i18n::tr("Every vehicle you spawn comes without "
                     "a tracker, the factory part most police, military and expensive cars have: it's taken off with "
@@ -801,10 +841,7 @@ int buildSpawner() {
             .integer("Spawn Limit", &g_limit, 2, 50, 1, "%d", "With Despawn Previous off: the most spawned vehicles kept. "
                      "Spawning one more deletes the oldest (never the one you're in).")
             .action("Delete Last Spawned", "Remove the last vehicle you spawned.", [] {
-                if (!game::exists(g_last)) return util::notify("Nothing to delete");
-                if (game::vehicle() == g_last) TASK::CLEAR_PED_TASKS_IMMEDIATELY(game::me(), FALSE, FALSE);
-                util::notify(game::deleteEntity(g_last) ? "Deleted %s" : "Couldn't delete %s", g_lastName.c_str());
-                prune();
+                deleteVehicleJob(g_last, g_lastName);
             })
             .val([] { return game::exists(g_last) ? g_lastName : std::string(); })
             .action("Delete All Spawned", "Remove every vehicle this spawner made that's still in the world.", [] { deleteAllSpawned(); })
@@ -916,8 +953,8 @@ int buildOptions() {
         .action("Delete Current Vehicle", "Removes the vehicle you're in (you're put on foot first).", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
-            TASK::CLEAR_PED_TASKS_IMMEDIATELY(game::me(), FALSE, FALSE);
-            util::notify(game::deleteEntity(v) ? "Vehicle deleted" : "Couldn't delete the vehicle");
+            const models::Model* m = models::find(models::VEHICLES, game::modelOf(v));
+            deleteVehicleJob(v, m ? models::prettyName(m->name) : i18n::tr("the vehicle"));
         });
     ui::get(perfM)
         .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.", [] {
@@ -1069,6 +1106,7 @@ void tick(double now) {
         std::string why;
         if (vehicleJump(now, &why) == VJumpNo::Other) util::notify("%s", why.c_str());
     }
+    if (g_stayOn) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(game::me(), 1);  // every frame: the game puts it back (PR #107, menger288)
     Vehicle v = game::vehicle();
     if (g_hidden.valid() && g_hidden != v) {  // you left (or changed) the vehicle Invisible Vehicle hid: it comes back
         if (game::exists(g_hidden)) ENTITY::SET_ENTITY_VISIBLE(g_hidden, TRUE);
@@ -1087,7 +1125,6 @@ void tick(double now) {
     if (g_autoRepair) repair(v);
     if (g_keepClean) VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
     if (g_engineOn) VEHICLE::SET_VEHICLE_ENGINE_ON(v, TRUE, TRUE, FALSE);
-    if (g_stayOn) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(game::me(), 1);
     if (g_freezeVeh) ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
     if (g_hideVeh) { ENTITY::SET_ENTITY_VISIBLE(v, FALSE); g_hidden = v; }
     if (g_autoFlip && !ENTITY::IS_ENTITY_IN_AIR(v)) {

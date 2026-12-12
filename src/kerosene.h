@@ -15,9 +15,12 @@
 //   npc.cpp        NPC inspector (director mode)
 //   world.cpp      World, Time & Weather, Mission
 //   freecam.cpp    Detached freecam, Ghost observer
+//   spooner.cpp    Spooner: place, drag, turn and attach objects, vehicles and peds from a free camera
 //   noclip.cpp     Noclip (on foot and in vehicles)
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
+//   favorites.cpp  Favorites: F on an on/off row, then all of them on or off at once
+//   aimbot.cpp     Aim Assist: target selection, silent shots and lock indicators
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
@@ -100,8 +103,25 @@ bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehic
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
+bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); addons not told (no object kind)
 bool groundZ(Vector3 at, float* z);
-Entity aimedEntity();                          // what the player is free-aiming at
+// What the last aimedEntity() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.
+struct AimInfo {
+    BOOL free = FALSE;
+    Entity freePed;
+    BOOL lock = FALSE;
+    Entity lockPed;
+    BOOL cone = FALSE;
+    Entity conePed;
+    Entity nearestPed;
+    float nearestDist = 60.f;                  // metres from the camera; cone range until a nearest ped is seen
+    float nearestAngle = 0.f;                  // degrees from the camera's forward direction
+    Entity ped;                                // the first valid ped in the chain
+    int how = 0;
+};
+Entity aimedEntity(int* how);                  // free aim, then lock-on, then a narrow cone
+Entity aimedEntity();                          // wrapper around aimedEntity(nullptr)
+const AimInfo& lastAim();                     // diagnostics from the last probe
 void trackAim(double now);                     // every frame: remembers the last live ped you aimed at
 Ped recentAimedPed(double maxAge);             // the ped you're aiming at, or aimed at within maxAge seconds
 std::vector<Ped> nearbyPeds(float radius, int max);
@@ -112,6 +132,7 @@ std::vector<Vehicle> vehiclesNear(const Ped& who, int max);   // the vehicles in
 // Camera maths. Rotation units of the camera natives are found out in game (see game.cpp).
 bool worldToScreen(Vector3 w, float* sx, float* sy);
 bool rotIsDegrees();                           // best current knowledge
+bool rotUnitsKnown();                          // learnRotationUnits has decided (until then rotIsDegrees guesses degrees)
 void learnRotationUnits();                     // call each frame while the gameplay camera renders
 Vector3 rotToDir(Vector3 rot);                 // forward vector of a camera rotation (order 2)
 
@@ -140,10 +161,19 @@ std::string status();   // "69 (the story allows 22 to 69)"
 void tick(double now);
 int buildMenu();
 }  // namespace relation
+// Fitness (fitness.cpp): Jason's and Lucia's muscle and weight, the game's own fitness stats, with a lock; method from
+// worldsmith by worldsmithh. UI fiber (fitness::tick from the main loop).
+namespace fitness {
+bool supported();
+std::string current(int who);   // 0 Jason, 1 Lucia: "muscle 40, weight 20", "" when unsupported
+void tick(double now);
+int buildMenu();
+}  // namespace fitness
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
+    bool landingBlast = false;  // Explosive Landing: a super jump ends in a blast (#126)
     bool keepArmour = false;  // Armour Never Drops (0.11.1)
     bool autoHeal = false;  // Auto Heal: health back to full whenever it falls under autoHealBelow percent
     int autoHealBelow = 50;
@@ -182,6 +212,8 @@ Result set(int64_t value, int64_t* before = nullptr, int64_t* after = nullptr, B
 bool creditSupported(std::string* why = nullptr);
 Result cashOf(const Ped& who, int64_t* cash);                                          // who: the ped you control
 Result credit(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);  // worker fiber (waits for the game)
+bool creditBankSupported(std::string* why = nullptr);
+Result creditBank(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);  // worker fiber: real Bank transaction
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {
@@ -233,6 +265,13 @@ Setup decode(const std::string& text);
 // Heat (heat.cpp, 0.11.0, from Gamen0ut's #62): the police search after a chase, in the police records in memory. The
 // first option looks for the records on the worker fiber (a few seconds); the ones found are kept while they hold a
 // heat, so the icon switches after it act at once. Game build 1.0.2.1 only. UI fiber.
+// Remove All Ammo / Refill All Ammo through the game's ammo records (ammo.cpp): every weapon the player carries to 0 / 0,
+// or to its max ammo and a full magazine. Build 1.0.2.1 only; the first use searches for the weapon pool (worker fiber),
+// later ones reuse it.
+namespace ammo {
+void removeAll();
+void refillAll();  // notifies "Ammo refilled" when done
+}  // namespace ammo
 namespace heat {
 void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
 void clearIdentification();  // the clothing, appearance and vehicle icons off
@@ -385,6 +424,16 @@ bool ghostOn();
 bool position(Vector3* out);  // camera position while active
 void recoverAfterReload();
 }  // namespace freecam
+// Spooner (spooner.cpp, 0.10.3, by Kyuhl): Menyoo-style placing of objects, vehicles and peds from a free camera.
+namespace spooner {
+int buildMenu();
+void tick(double now, float dt);  // after freecam::tick
+void drawHud();
+bool active();
+void off();                       // leave Spooner Mode now
+void recoverAfterReload();
+void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
+}  // namespace spooner
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
 namespace noclip {
 void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)
@@ -395,6 +444,7 @@ void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
 }  // namespace noclip
+namespace favorites { void load(); int buildMenu(); void tick(); }  // F on on/off rows; all on or off at once (favorites.cpp)
 // First Person: the game's own first-person view (firstperson.cpp). Build 1.0.2.1 only, checked and guarded.
 namespace firstperson {
 bool supported(std::string* why = nullptr);
@@ -447,11 +497,14 @@ struct Request {
     float headingRad = 0.f;
     bool remember = true;       // Undo Last Teleport comes back to where you were
     bool quiet = false;         // no "Teleported to" notification (the log line is still written)
+    bool onSurface = false;     // Exact: to.z is the floor; the mover's own height above it is added
+    bool street = false;        // Ground: a roof gives way to the street beside the building (a place's map pin)
+    bool streetBelow = false;   // street: a walkable roof (the safe spot is on it) is asked again from below; not on hills
 };
 struct Result {
     bool ok = false;     // landed (false: nothing solid there, you were put back where you started)
     bool water = false;  // on a water surface
-    float ground = 0.f;  // the ground found (Exact: the spot's height)
+    float ground = 0.f;  // the ground stood on (Exact: the spot's height; a roof that gave way: the street)
     float z = 0.f;       // where the entity was put
     int ms = 0;          // how long finding the ground took
 };
@@ -517,6 +570,10 @@ namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
 namespace weapons  {
+constexpr uint32_t kUnarmed = 0x5595784Fu;
+uint32_t currentWeapon(const Ped& p);
+enum class ProbeResult { Incomplete, Clear, Hit };
+ProbeResult probeLine(Vector3 from, Vector3 to, const Ped& ignore, Vector3& at, Entity& hitEnt);
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
@@ -526,6 +583,15 @@ void testImpact(int mode);
 std::string giveWithFit(uint32_t weapon, int mode);  // lab wfit: one give with an explicit landing mode (0 keep, 1 swap, 2 store)
 std::string loadoutState();                         // lab loadout: what you carry, by kind and carry class
 std::string carryState(const std::string& arg);     // lab carry [on|off]
+}
+namespace aimbot {
+int buildMenu();
+void readSettings(const util::Ini& ini);
+void writeSettings(util::Ini& ini);
+void tick(double now);
+void draw();
+void reset();     // Turn Everything Off and Unload: remember that Aim Assist is off
+void shutdown();  // DLL detach: discard the lock and pending shot without writing settings
 }
 // Weapon carry limits and classes (carry.cpp): the game's 2 long guns / 2 handguns / 1 melee. Raising the limits is lab research only.
 namespace carry {
@@ -717,7 +783,17 @@ std::string status();        // Diagnostics
 namespace vspawn {
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
+bool object(uint64_t key, Vector3 pos, Object* out, std::string* why);  // the Spooner (waits)
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 int slot();
+}
+// Map ESP: static world markers from mods\Kerosene\mapmarkers.txt. No natives and no game memory walks.
+namespace mapesp {
+void load();                // read settings and mapmarkers.txt once, at startup
+void tick(double now);      // nearest-marker pass every 500 ms, time-sliced
+void draw();                // markers and optional edge hints, with Kerosene's public ui helpers
+void reset();               // Turn Everything Off and Unload
+void shutdown();            // DLL detach: forget the marker list and blips (no natives, no files)
+int buildMenu(int visualsMenu);  // the Map ESP page, linked from Visuals
 }

@@ -11,6 +11,10 @@ marked **N/A**, and say what to use instead.
   checked in game here.
 - Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Spawner >
   Ped Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
+  model's own kit, still to be mapped. Paint, nitrous, Unlimited Nitrous and Refill Nitrous were checked in game
+  (2026-12-11, under Vodka).
+- Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Peds >
+  Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
   The catalog is Jason's and Lucia's: a piece made for another body may not show (the notification says so). The game
   can dress an ambient ped again when it reloads it (peds you spawned keep their clothes). Put Clothes Back only knows
   the look from before Kerosene's first change in this session; a piece whose key the game's record doesn't hold, and
@@ -69,7 +73,7 @@ marked **N/A**, and say what to use instead.
   writing a higher or lower tier changed the record but not the red stars. The CCTV, cloud CCTV and couple icons haven't
   been seen in game yet. See [research/heat/NOTES.md](../research/heat/NOTES.md).
 - Body Shape (0.10.0, EXP, build 1.0.2.1 only): Jason and Lucia only, never a model you became (those keep the game's
-  body). Not yet checked in game. A body control the game keeps setting itself (one an animation drives) is left to the
+  body). Checked in game (2026-12-11). A body control the game keeps setting itself (one an animation drives) is left to the
   game: the slider stops holding it until you move it again. Size goes from the character's own up to 125%, never
   smaller. Face, fit, bounce and standing need the game's skeleton-posing routine untouched: with another mod that
   hooks it (the Modmee Character Editor itself), they stay off and the page says why; body sliders and size still work.
@@ -108,6 +112,8 @@ marked **N/A**, and say what to use instead.
   choose it again or save it in an outfit. An outfit that exists only inside one scene, in neither the game's catalog
   nor the model's looks, can't be listed.
 - Animal Controls (0.10.0, EXP): the attack is Kerosene's own pounce and hit; the game's attack task only plays the
+  wardrobe change, a safe house or a respawn takes it off again.
+- Animal Controls (0.10.0, EXP; the attack checked in game, 2026-12-11, jump, call and flying not yet): the attack is Kerosene's own pounce and hit; the game's attack task only plays the
   bite clip, and some species may have none (the hit still lands). Calls use the game's bark and warn tasks, so a
   species without one is silent. A bird the game won't fly can be flown with Player > Noclip. Some species may have no attack or sound of their own (fish, insects).
   A water animal can't get along on land: become it in the water. Every animal model in the name list is listed; one
@@ -308,12 +314,12 @@ marked **N/A**, and say what to use instead.
 - Bodyguards: police outfits can't be bodyguards. In this game a police model won't fight police and goes after you
   when the police come for you, whatever Kerosene sets (its group, law flags, combat profile), so the SWAT types are gone
   and a cop can't be recruited (0.9.1). See `research\bodyguards\POLICE.md`.
+- Bodyguards: When You Go Inside and Climb & Vault are experimental and not yet tested in game. The interior natives behind the station probe are inferred; a disagreement outdoors or no answer leaves the guard following you. Teleporting inside gives no entrance, so the squad waits where you left them. There is no real path-permission native in the SDK, so climbing is a stall fallback only: a guard tries an obstacle for a few seconds, then gives up and falls back to the normal follow task.
+- Bodyguards: Pursue Gang Peds and Pursue Hostiles are experimental. On game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is firing, so a pursuit that has reached its target can end `no combat` after 6 s (21 of 36 chases in testing); health loss and shooting are checked as well, but cannot prove combat in every case. Ped ESP must be on with the Ped / Gangs categories enabled; ESP's 64-ped view and category filters can hide a target. All gang pursuit can start a fight with a peaceful gang member and raise your wanted level.
 - No Trackers (0.9.2, checked in game): a tracker is a part from the car's factory preset. Kerosene takes it off with
   the game's own remove-part native. If a build ignores that call from a plugin, a plain spawn is put on a tracker-free preset (its paint and trim can differ from what the game picked), but a police
   version keeps its police preset and so its tracker (you're told), and so do the 16 models whose every preset has one
   (Astron, Cavalcade, Dubsta, Hermes, Spritz, Gresley XT, Ripley, Riot, the military ones, Ambulance, Fire Truck, Dibnah).
-- Vehicle Spawner > Placement > On the Road is EXP: the game's road nodes (GET_CLOSEST_VEHICLE_NODE_WITH_HEADING) aren't
-  checked in game yet; Beside You is the default. `lab vplace` shows what a spawn would do.
 - larp only: larp has its own first-person view (F7, and its F10 menu). While it's on, Kerosene's First Person can't
   turn it off: use one of the two.
 - Ped relationship groups (who likes or hates you) and wanted-level tuning: not in the menu yet. Their natives

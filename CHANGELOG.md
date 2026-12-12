@@ -5,7 +5,28 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
-## 0.11.1-alpha (2026-12-12)
+## 0.12.0-alpha (2026-12-12)
+
+**The Kerosene-Optimized release: 0.11.0 plus the community's open pull requests and fixes for open issues.**
+
+Not tested in game: it compiles, and the locale and changelog checks pass. Treat every new row as experimental.
+
+Merged from ACDevkit/Kerosene's open pull requests: #29 (selebate, Aim Assist), #42 (herabel, Linux installer),
+#66 (Syarx, Body Layers), #69 (atatotata, Map ESP), #81 (MaximiliumM), #84 (MaximiliumM, Locations), #85 (Syarx, Clear
+Wanted Level clears heat), #90 (atatotata, Bodyguards), #93 (akarakalp, Body Presets), #100 (Syarx, Fitness), #102
+(Kyuhl, addon API spawns), #103 (lemonteaau, Favorites), #105 (Gamen0ut), #106 (Kyuhl, Spooner), #111 and #112
+(akarakalp), #114 (Gamen0ut, Heat), #117 (nathanielpj90-ctrl), #118 (saucecode, Linux Makefile), #120 and #121
+(Gamen0ut), #124 (GoodSmarts) and #125 (AC-Storm-YT, BuckMe).
+
+From this fork: Auto Heal; Armour Never Drops; Vehicle > Auto Flip, Keep Clean, Engine Always On, Stay On Bikes (held
+every frame, as in #107 by menger288), Freeze Vehicle, Invisible Vehicle; Movement > Explosive Landing (asked for in
+#126); Advanced > Factory Reset (#101); faster translated menu. The update check and update.bat now look at
+ArizakiDev/Kerosene-Optimized, not the original project.
+
+Not merged: #50, #63, #64, #65, #74, #82, #83, #99 (conflicts that need their authors), #98 (same job as #125),
+#107 (covered by Stay On Bikes), #122 (draft), #79 (documentation for a third-party hook).
+
+### From this fork in detail
 
 **More ways to keep your vehicle and your armour in shape, Auto Heal, and a faster translated menu.**
 
@@ -16,6 +37,135 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 - Faster: in any language but English, every label, description and footer is now found with one hash lookup instead of
   building a key string and searching a sorted map for each of them on every frame.
 - French: the new rows and Auto Heal are translated.
+
+### From the pull requests
+
+**Heat works while the wanted stars are still on.**
+
+Fixed
+- **Heat did nothing while the wanted stars were still on** ([#113](https://github.com/ACDevkit/Kerosene/issues/113)). Clear
+  Identification and the icon switches said "No heat", and Clear Heat found nothing to clear, until the stars were gone.
+  The police records were there, but their second count (+0xC0) only reaches the first one once the chase ends: 6 / 1
+  or 6 / 5 during it. A record is now taken with a second count from 1 up to the first.
+
+### From the pull requests
+
+**Paste into Kerosene's text boxes with Ctrl+V.**
+
+Added
+- **Ctrl+V pastes into every text box**: Spawn by Model, the searches, names, coordinates. A model name or hash copied
+  from a note or the log (Spooner's `0x99B4D5245434442A`) goes straight in. The first line of the clipboard is pasted,
+  up to the box's 40 characters; a longer paste is cut and a notification says so. Other Ctrl+letters no longer type
+  a letter.
+
+### From the pull requests
+
+**Remove All Ammo empties your guns, and Refill All Ammo fills them again.**
+
+Fixed
+- **Remove All Ammo did nothing** ([#115](https://github.com/ACDevkit/Kerosene/issues/115)). No ammo native lowers the
+  ammo on 1.0.2.1, and SET_AMMO_IN_CLIP crashes the game. It now writes the game's own ammo records: every gun you carry
+  goes to 0 / 0, magazine included. Throwables are left alone, since at 0 the game takes them away. It also turns Infinite
+  Ammo and No Reload off. The first use looks for your weapons for a few seconds, later ones are instant.
+- **Refill All Ammo fills a gun Remove All Ammo emptied.** SET_PED_AMMO_BY_TYPE doesn't raise an emptied record, so
+  Refill also writes the records: each gun you carry to its max ammo and a full magazine.
+
+### From the pull requests
+
+**Checked in game: Vehicle Mods (paint and nitrous), On the Road placement, Body Shape and animal attacks.**
+
+Changed
+- **Unlimited Nitrous and Refill Nitrous are no longer EXP.** Checked in game on 1.0.2.1 (2026-12-11, under Vodka)
+  with the rest of Vehicle Mods: custom paint (live and Apply Paint) and nitrous fitted and fired all work, and
+  Unlimited Nitrous keeps the tank full while Refill Nitrous fills it once. Docs updated to match.
+- **On the Road placement is no longer EXP.** Vehicle Spawner > Placement > On the Road lines a new vehicle up on the
+  nearest road through the game's road nodes: checked in game (2026-12-11, under Vodka).
+- **Body Shape and animal attacks checked in game.** Wardrobe > Body Shape works on 1.0.2.1 (2026-12-11, under Vodka),
+  and so do becoming a bird and Animal Controls' attack; the docs say so. Both stay EXP for what's still unchecked
+  (Animal Controls' jump, call and flying) and for Body Shape's known limits.
+
+### From the pull requests
+
+Added
+- **Addon API 1.2: `spawn_vehicle` and `spawn_ped`.** An addon can create vehicles and peds through Kerosene's own
+  spawner instead of carrying a copy of it (which Kerosene stops as a second copy of itself). Called from inside one
+  of the addon's `post_job` jobs only (`KEROSENE_NOT_IN_JOB` elsewhere); the entity reference comes back as `{a, b}`.
+  At most 64 of an addon's spawns alive at once (*Addon Settings > Limits > Max Spawned Entities*, `addon_max_spawns`).
+  Other addons get `KEROSENE_EVENT_ENTITY_SPAWNED` for them, the addon that spawned doesn't. Addons built for 1.0 and
+  1.1 keep working. See docs/ADDONS.md, *Spawning vehicles and peds*.
+
+### From the pull requests
+
+**Bodyguards follow again after fights, find aimed peds with aim assist, and can chase Ped ESP targets and form up at four spacings.** These are optional, off by default except Normal spacing.
+
+Added
+- **Aimed-ped fallbacks:** free aim, the game's lock-on target, then a 12-degree / 60 m camera cone, with `bg aim` diagnostics.
+- **Auto-attack Ped ESP Hostiles:** engage peds Ped ESP marks hostile, that are shooting, or that fight your guards, inside `vis_ped_dist`.
+- **Pursue Gang Peds and Pursue Hostiles (experimental):** send up to `Point Guards` guards after gang or hostile targets within `Pursuit Radius`, with provoke / retry / give-up states and `bg esp`, `bg trace` diagnostics.
+- **Formation Spacing:** Tight, Normal, Loose and Wide offsets for the follow formation, with matching regroup and catch-up thresholds.
+- **Pursuit cooldown:** a failed chase leaves the target alone for 30 s instead of re-issuing every 6 s; dead guards are cleaned up and no longer saved.
+- **Wait outside or patrol when you go inside (experimental):** guards hold the entrance or walk a loop around the building within a defend radius, then rejoin you outside. `bg inside` and `bg station` show the probe and posts.
+- **Climb and vault when stuck (experimental):** an opt-in stall fallback that probes the obstacle and issues a climb, vault or straight go-to, with drop, water and give-up limits. `bg path` and `bg climb` show the state and raw probe.
+- **Bodyguard menu submenus:** Status, Hire, Orders, Behaviour, Targets & Pursuit, When You Go Inside, Climb & Vault and Your Guards keep the page short instead of one long list.
+- **Most-used bodyguard actions at the menu root:** Spawn Squad, Squad Size, Weapons, Attack Aimed Target, Follow Me, Hold Position, Bring Guards to Me and Dismiss All are one press from the root, using the same row builders as the Hire and Orders submenus.
+
+Fixed
+- **Bodyguards stop following after a fight:** ordered foes now expire, targets clear and re-task as soon as the foe list empties, and one `after you` reading no longer triggers a reclaim loop.
+- **Recruit / Attack Aimed Target with aim assist:** the aimed-ped lookup no longer depends on free aim alone, and a failed lookup says which method found nothing.
+- **Silent bodyguard spawn failures:** refused, busy and failed spawns now log why.
+- **Bodyguard weapon loadouts:** the last Weapons entry is an explicit Unarmed choice, issued loadouts are verified with `HAS_PED_GOT_WEAPON`, and a guard that loses its set is re-armed (`bg arm`, `bg rearm`).
+- **Pursuit churn after repeat failures:** a target now cools down 30 s for the guard, 90 s squad-wide after a second failure and 300 s after a third, and the skip log says how long, how many failures and whose cooldown it is. Failures within one 15 s burst count as one episode, stale cooldowns decay, gang targets cap at 90 s, guards try the next candidate instead of idling, a fresh squad clears the memo, and duplicate start lines are suppressed. The Weapons entry "Unarmed" is now **Own Weapons**, which issues no loadout.
+- **Guards that spawn without a gun:** Own Weapons now gives the default set when a guard has nothing, partial loadouts fill their missing guns via item gives, the queued fallback keeps the resolved set, and pursuit waits until a guard has a weapon instead of chasing to a `no combat` end.
+- **Melee loadout:** a new Melee Weapons entry issues machetes, bats, knives, crowbars or knuckles as item gives, treats melee as armed for pursuit, and closes to 2.5 m before engaging with a 0.8 m chase stop.
+
+Known limits
+- **Pursuit can end `no combat`:** on game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is actually shooting, so a 6 s no-combat give-up can fire during a real fight. See `docs/KNOWN-LIMITS.md`.
+
+### From the pull requests
+
+**Map ESP: every world marker from the Open GTA 6 Map on screen, on the radar and as real map blips.**
+
+- **Map ESP** (Visuals > Map ESP): 8,797 static world markers from the Open GTA 6 Map (CC BY 4.0), in five groups, with range, max shown, distance, marker style, opacity and off-screen edge hints. Loaded from `mods\Kerosene\mapmarkers.txt`; no game memory reads, and marker selection is time-sliced. **Show on screen** (on by default) turns the 3D markers, labels and arrows off while leaving the radar and blips alone. Two options, both off by default: **Show on Radar** puts the markers as small dots on the overlay radar, and **Game Map Blips** makes real blips on the minimap and pause map, up to 10 to 200 (default 30) within a separate 100 to 3000 m Blip range, with a per-group style list. Blips go when the option is turned off, in Clean Recording Mode, on Turn Everything Off, or after a native fault (that switches them off for the session); a blip native is the only thing Map ESP calls, and only with Game Map Blips on. One time-sliced selection serves both the on-screen/radar set and the blip set; blip adds and removals share a 0.5 ms per-tick budget, existence checks are swept over 5 s, and the wanted set retargets at most every 2 s or after 50 m of movement. Tested in game on LarpCity v1.3.0-amd, game 1.0.2.1: 200 blips stable, no faults; the loot and weapon style defaults (pink objective, grey investigation) are not yet confirmed visible on the pause map.
+- **Map ESP** menu: the page is grouped into **Categories**, **On Screen**, and **Radar & Pause Map** submenus, with a count of enabled groups, the on-screen state, and the radar/blip state shown on each link. No behaviour or setting keys changed.
+
+### From the pull requests
+
+**Spooner: place objects, vehicles and peds from a free camera** (by [Kyuhl](https://github.com/Kyuhl), first
+released as the [Spooner addon](https://github.com/Kyuhl/spooner-kerosene)).
+
+Added
+- **Spooner** (main menu, and the new **Spooner Mode** hotkey: F6, F12 under darner, Home under larp, End under Nerr,
+  F9 under MiniXS, F1 under Vodka). A free camera with a crosshair and a box around what's under it: left click selects
+  an object, vehicle or ped (a map prop, traffic, or one you spawned), holding drags it with the camera, the wheel
+  pushes it nearer or farther (or flies faster), and Shift / Alt / Ctrl with the wheel turn it. Keys for place on
+  ground, freeze, level, copy, spawn again, attach and delete; every key can be changed on Spooner > Controls.
+- **Spooner > Spawn:** objects from the new `objects.txt`, and every vehicle and ped in Kerosene's lists, at the
+  crosshair, settled on the ground (vehicles on their wheels, peds on their feet). **`objects.txt` is not every object
+  in the game**: GTA VI's lists of model names are obfuscated, so it holds about 4,800 names read from the running game
+  while flying and teleporting across the map, each checked with `IS_MODEL_VALID`. Spawn by Model Name takes any other name or key.
+- **Spooner > Selected:** exact position and rotation, frozen, collision, visible, opacity, duplicate, delete.
+- **Spooner > Attach to Vehicle.** Solid (the default): the Spooner moves it with the vehicle every frame and other
+  vehicles hit it (the game's own attach lets them pass through under every flag); its Moving style gives it the
+  vehicle's speed so they meet it properly. Off: the game's own attach, perfectly smooth.
+- **World > Clear Area covers spawned objects:** they are created like vehicles and peds (`game::createObject`, `vspawn::object`), so World > Clear Area clears
+  them too.
+
+### From the pull requests
+
+**Locations land at hotel doors and beside buildings, not on their roofs.**
+
+Fixed
+- **Locations put you on the roof of hotels and other buildings.** A Locations place is a map pin with no height, and
+  the ground probe answers the highest surface there: a building's roof. Now a roof gives way to the street beside the
+  building: the game's ped navigation is asked for a safe spot on the ground (`GET_SAFE_COORD_FOR_PED`); one within 40 m
+  and at least 3 m lower is used. A walkable roof (a rooftop bar, a pool deck) answers a spot on the roof, so it is asked
+  again from under the roof, 8 m deeper each time. Never for Nature & Landmarks places (from inside a hill the answer is
+  its slope). No answer: the roof stays, and the log says why. Waypoints and coordinates are unchanged.
+
+Added
+- **Walk-in hotels land at their door, facing it** (`locations_surveyed.txt`, 7 hotels, X Hotel among them): door spots from
+  the game's own map data, written by `tools/gen_surveyed.py`. A Fix Last Location for the same place still wins, and
+  the calibration neither moves nor uses these spots.
 
 ## 0.11.0-alpha (2026-12-11)
 
@@ -647,7 +797,6 @@ Developer notes
 - Simulator: `KEROSENE_SIM_REMEMBER=1`, `=2`, `=3` run three sessions on one Kerosene folder (`run_sim.sh` runs them):
   on by default, what's written, what comes back and when, a list found by its text, a value changed outside the menu,
   Forget, switched off and still off after a restart. 36 checks.
-
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods, every controller, WASD with the menu open and update.bat.** Every controller works in the menu and the game with nothing to install, W and S keep driving under larp (the menu left larp's F5), darner loads Kerosene again, and the installer asks one simple question. Also new: MiniXS and bandaid.
@@ -761,7 +910,6 @@ Developer notes
   `KEROSENE_UPDATE_FEED`).
 - Logs: `pads:` and `keyboard:` lines say how input reaches the menu and the game; `vehicle mods:` lines say what was
   painted or fitted, and `vmods:` the paint catalog count per slot.
-
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

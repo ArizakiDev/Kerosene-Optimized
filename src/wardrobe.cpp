@@ -2822,7 +2822,238 @@ void storyLiveOff(uint32_t item, uint32_t cat, std::string name) {
 }
 
 // Stay Undressed for NPCs, and dropping the state of peds that are gone: UI fiber, a few reads every half second.
+// Body Layers (0.10.2): the layers of Jason's or Lucia's body that aren't clothing (pubic and body hair, brows and lashes,
+// skin details, colouring, make-up...), one row each: select one to take it off, again to put it back. The idea of a
+// per-layer switch for the body comes from worldsmith by worldsmithh's "Skin pieces" (GPL-3.0-or-later, used as
+// research, no code taken); here it is built on Kerosene's own MetaPed reads (metaped::worn / removeItem / wearPiece).
+// Left out: clothing, accessories and hair (Wearing Now has them), catalog pieces, and the body itself (body layers,
+// head, eyes, teeth: taking one off leaves a hole, 0.10.0). Jason and Lucia only: adult bodies.
+// A layer taken off stays off: the game puts the body's layers back when it rebuilds the look (an interior, a respawn,
+// a change of clothes), so it is taken off again within half a second, until it's put back or the game fights it.
+// Kept in body_layers.ini, so they come off again after the game is restarted.
+struct LayerOff { uint64_t model; uint32_t item, cat; metaped::PieceKey key; bool keyed; };
+std::vector<LayerOff> g_layersOff;
+int g_layersMenu = -1;
+double g_layersNext = 0, g_layersWin = 0;
+int g_layersCount = 0;
+constexpr int kLayersMaxPerMinute = 30;
+
+std::string bareCategory(uint32_t cat) {
+    std::string n = metaped::name(cat);
+    for (const char* pre : {"proxy", "alt"})
+        if (n.rfind(pre, 0) == 0 && n.size() > strlen(pre)) n = n.substr(strlen(pre));
+    return n;
+}
+bool coreLayer(uint32_t cat) {
+    const std::string n = bareCategory(cat);
+    for (const char* c : {"basetops", "basebottoms", "bodyuppers", "bodylowers", "fullbody", "heads", "eyes", "eyecaps", "teeth"})
+        if (n == c) return true;
+    return false;
+}
+// The pubic hair items, as worldsmith by worldsmithh lists them (its Skin pieces, core/src/outfit.rs; GPL-3.0-or-later,
+// credited in README and THIRD-PARTY.txt): only used to name their rows.
+constexpr uint32_t kPubicHair[] = {0x1058A252u, 0x3ABED547u, 0x5A0A328Bu, 0x76978833u, 0x7E843F4Du, 0x87F58D72u, 0xAB811A72u, 0xD3D9803Du};
+std::string layerName(uint32_t item, uint32_t cat) {
+    for (uint32_t h : kPubicHair)
+        if (h == item) return i18n::tr("Pubic hair");
+    if (const CatItem* c = catalog(item)) return label(*c);
+    const std::string n = bareCategory(cat);
+    if (n == util::fmt("%08X", cat)) return util::fmt(i18n::tr("Layer %08X").c_str(), item);  // a category no table names
+    return util::fmt(i18n::tr("%s layer %08X").c_str(), n.c_str(), item);
+}
+bool layersPed(Ped* p) {
+    *p = game::me();
+    return alive(*p) && storyPedNow(*p);
+}
+struct Layer { uint32_t item, cat; metaped::PieceKey key; bool keyed, on; };
+std::vector<Layer> bodyLayers(const Ped& p, std::string* why) {
+    std::vector<Layer> out;
+    std::vector<metaped::Worn> w;
+    if (!metaped::worn(p, &w, why)) return out;
+    for (const metaped::Worn& x : w) {
+        if (!x.item || isBody(x.item) || metaped::listable(x.cat) || coreLayer(x.cat)) continue;
+        if (catalog(x.item) && !metaped::bodyPart(x.cat)) continue;  // a catalog piece: Wearing Now and Hair & Body have it
+        bool dup = false;
+        for (Layer& l : out)
+            if (l.item == x.item) {
+                dup = true;
+                if (!l.keyed && x.keyAt >= 0) l.key = x.key, l.keyed = true;
+            }
+        if (!dup) out.push_back({x.item, x.cat, x.key, x.keyAt >= 0, true});
+    }
+    const uint64_t m = game::modelOf(p);
+    for (const LayerOff& o : g_layersOff) {
+        if (o.model != m) continue;
+        bool on = false;
+        for (const Layer& l : out) on |= l.item == o.item;
+        if (!on) out.push_back({o.item, o.cat, o.key, o.keyed, false});
+    }
+    return out;
+}
+// body_layers.ini: `<model key, 16 hex digits>.<item, 8 hex digits> = <category> <key lo> <key hi> <key gender> <keyed>`.
+std::wstring layersPath() { return util::dataDir() + L"body_layers.ini"; }
+void saveLayers() {
+    util::Ini ini;
+    for (const LayerOff& o : g_layersOff)
+        ini.set(util::fmt("%016llX.%08X", (unsigned long long)o.model, o.item),
+                util::fmt("%08X %016llX %08X %d %d", o.cat, (unsigned long long)o.key.lo, o.key.hi, o.key.gender, o.keyed ? 1 : 0));
+    if (!ini.save(layersPath(), "# Kerosene Body Layers: the layers of Jason's and Lucia's body taken off in Wardrobe > Body Layers, kept off\n"
+                                "# model.item = category key-lo key-hi key-gender keyed (hex; delete a line, or the file, to stop)\n"))
+        util::log("wardrobe: couldn't write body_layers.ini");
+}
+void loadLayers() {
+    g_layersOff.clear();
+    util::Ini ini;
+    if (!ini.load(layersPath())) return;
+    for (const auto& [k, v] : ini.kv) {
+        unsigned long long model = 0, lo = 0;
+        unsigned item = 0, cat = 0, hi = 0;
+        int gender = -1, keyed = 0;
+        if (sscanf(k.c_str(), "%16llx.%8x", &model, &item) != 2 || !model || !item) continue;
+        if (sscanf(v.c_str(), "%x %llx %x %d %d", &cat, &lo, &hi, &gender, &keyed) != 5) continue;
+        metaped::PieceKey key;
+        key.lo = lo, key.hi = hi, key.gender = gender;
+        g_layersOff.push_back({model, item, cat, key, keyed != 0});
+    }
+    if (!g_layersOff.empty()) util::log("wardrobe: body layers: %zu kept off (body_layers.ini)", g_layersOff.size());
+}
+void forgetLayer(uint64_t model, uint32_t item) {
+    g_layersOff.erase(std::remove_if(g_layersOff.begin(), g_layersOff.end(), [&](const LayerOff& o) { return o.model == model && o.item == item; }),
+                      g_layersOff.end());
+}
+
+// Worker fiber: one layer off, remembered (with the key that puts it back) so it stays off.
+void layerOff(const Ped p, const std::string who, const Layer l, const std::string name) {
+    if (!alive(p)) return util::notify(i18n::tr("%s is gone").c_str(), who.c_str());
+    metaped::PieceKey key = l.key;
+    bool keyed = l.keyed || metaped::pieceKey(p, l.item, &key, nullptr);
+    std::vector<metaped::Component> before, after;
+    metaped::look(p, &before, nullptr);
+    std::string why;
+    if (!metaped::removeItem(p, l.item, &why)) return util::notify(i18n::tr("%s: couldn't take %s off: %s").c_str(), who.c_str(), name.c_str(), why.c_str());
+    if (!settle(p, before, &after)) return util::notify(i18n::tr("%s: the game keeps %s on").c_str(), who.c_str(), name.c_str());
+    const uint64_t m = game::modelOf(p);
+    forgetLayer(m, l.item);
+    g_layersOff.push_back({m, l.item, l.cat, key, keyed});
+    saveLayers();
+    g_layersWin = util::now(), g_layersCount = 0;
+    util::log("wardrobe: body layer %s (%08X, %s) off %s, %s", name.c_str(), l.item, metaped::name(l.cat).c_str(), who.c_str(),
+              keyed ? "key kept" : "no key to put it back");
+    if (keyed) util::notify(i18n::tr("%s: %s off").c_str(), who.c_str(), name.c_str());
+    else util::notify(i18n::tr("%s: %s off. It can't be put back on its own: Put Clothes Back or a respawn brings it back").c_str(), who.c_str(), name.c_str());
+    ui::refresh();
+}
+// Worker fiber: a layer taken off goes on again, with the key it had.
+void layerOn(const Ped p, const std::string who, const Layer l, const std::string name) {
+    const uint64_t m = game::modelOf(p);
+    forgetLayer(m, l.item);  // first, so the half-second check doesn't take it off again
+    saveLayers();
+    if (!alive(p)) return util::notify(i18n::tr("%s is gone").c_str(), who.c_str());
+    if (!l.keyed) {
+        util::notify(i18n::tr("%s: %s can't be put back on its own: Put Clothes Back or a respawn brings it back").c_str(), who.c_str(), name.c_str());
+        return ui::refresh();
+    }
+    std::vector<uint32_t> missing;
+    const int on = wearKeys(p, {l.key}, &missing);
+    util::log("wardrobe: body layer %s (%08X) back on %s: %s", name.c_str(), l.item, who.c_str(), on ? "on" : "refused");
+    if (on) {
+        util::notify(i18n::tr("%s: %s back on").c_str(), who.c_str(), name.c_str());
+    } else {
+        g_layersOff.push_back({m, l.item, l.cat, l.key, l.keyed});  // still off: keep the row, so it can be tried again
+        saveLayers();
+        util::notify(i18n::tr("%s: the game didn't put %s back").c_str(), who.c_str(), name.c_str());
+    }
+    ui::refresh();
+}
+void layerToggle(const Layer l) {
+    Ped p;
+    if (!layersPed(&p)) return util::notify(i18n::tr("Body Layers: Jason and Lucia only").c_str());
+    const std::string who = pedLabel(p), name = layerName(l.item, l.cat);
+    if (l.on) jobs::post((i18n::tr("Taking off") + " " + name).c_str(), [p, who, l, name] { layerOff(p, who, l, name); });
+    else jobs::post((i18n::tr("Putting back") + " " + name).c_str(), [p, who, l, name] { layerOn(p, who, l, name); });
+}
+
+void buildLayersMenu() {
+    loadLayers();
+    g_layersMenu = ui::create("Body Layers", "wardrobe_layers");
+    ui::get(g_layersMenu).rebuild = [](ui::Menu& m) {
+        Ped p;
+        if (!layersPed(&p)) {
+            m.info("Body Layers", "Jason and Lucia only: play as one of them.", [] { return i18n::tr("unavailable"); }).na();
+            return;
+        }
+        std::string why;
+        if (!metaped::canWear(&why)) {
+            m.info("Body Layers", why, [] { return i18n::tr("unavailable"); }).na();
+            return;
+        }
+        m.info("Character", "Whose body: the character you control.", [] { return pedLabel(game::me()); });
+        const std::vector<Layer> v = bodyLayers(p, &why);
+        if (v.empty()) {
+            m.info("Body Layers", why.empty() ? i18n::tr("No layers to list on this body.") : why, [] { return std::string("0"); });
+            return;
+        }
+        int off = 0;
+        for (const Layer& l : v) {
+            off += !l.on;
+            const std::string name = layerName(l.item, l.cat);
+            const std::string desc = l.on ? util::fmt(i18n::tr("%s. Select to take it off; select again to put it back. Item 0x%08X.").c_str(),
+                                                      metaped::name(l.cat).c_str(), l.item)
+                                          : util::fmt(i18n::tr("Taken off by Kerosene and kept off. Select to put it back. Item 0x%08X.").c_str(), l.item);
+            m.action(name, desc, [l] { layerToggle(l); }).val([on = l.on] { return i18n::tr(on ? "On" : "Off"); });
+        }
+        if (off)
+            m.action("Put All Back", "Every layer taken off here goes on again.", [] {
+                Ped q;
+                if (!layersPed(&q)) return util::notify(i18n::tr("Body Layers: Jason and Lucia only").c_str());
+                const std::string who = pedLabel(q);
+                std::string w;
+                for (const Layer& l : bodyLayers(q, &w))
+                    if (!l.on) {
+                        const std::string name = layerName(l.item, l.cat);
+                        jobs::post((i18n::tr("Putting back") + " " + name).c_str(), [q, who, l, name] { layerOn(q, who, l, name); });
+                    }
+            });
+        m.info("Note", i18n::tr("Every layer of the body that isn't clothing: pubic and body hair, brows, lashes, skin details, colouring. Layers "
+               "the game has no name for show their number: try one to see what it is. A layer taken off stays off (the game "
+               "puts it back when it rebuilds the look; Kerosene takes it off again), also after a restart, until you put it back."),
+               [] { return std::string("EXP"); });
+    };
+}
+
+// UI fiber: layers taken off stay off. A look is a few pointer reads; a removal only when a layer is really back.
+void layersTick(double now) {
+    if (g_layersOff.empty() || now < g_layersNext || jobs::busy()) return;
+    g_layersNext = now + kKeepEvery;
+    const Ped me = game::me();
+    if (!alive(me)) return;
+    const uint64_t m = game::modelOf(me);
+    bool any = false;
+    for (const LayerOff& o : g_layersOff) any |= o.model == m;
+    if (!any) return;
+    std::vector<metaped::Worn> w;
+    if (!metaped::worn(me, &w, nullptr)) return;
+    for (const LayerOff& o : g_layersOff) {
+        if (o.model != m) continue;
+        bool back = false;
+        for (const metaped::Worn& x : w) back |= x.item == o.item;
+        if (!back) continue;
+        if (now - g_layersWin > 60.0) g_layersWin = now, g_layersCount = 0;
+        if (++g_layersCount > kLayersMaxPerMinute) {
+            util::log("wardrobe: body layers: the game keeps putting them back, left on");
+            util::notify(i18n::tr("Body Layers: the game keeps putting them back, so they're left on").c_str());
+            g_layersOff.erase(std::remove_if(g_layersOff.begin(), g_layersOff.end(), [m](const LayerOff& x) { return x.model == m; }), g_layersOff.end());
+            saveLayers();
+            return ui::refresh();
+        }
+        std::string why;
+        const bool done = metaped::removeItem(me, o.item, &why);
+        util::log("wardrobe: body layer %08X back on, %s", o.item, done ? "taken off again" : why.c_str());
+    }
+}
+
 void liveTick(double now) {
+    layersTick(now);
     if (now >= g_pedsClean) {
         g_pedsClean = now + 2.0;
         for (auto it = g_peds.begin(); it != g_peds.end();)
@@ -2868,6 +3099,7 @@ int buildMenu() {
     g_storySave = ui::create("Save Current As", "wardrobe_outfits_save");
     g_storyDelete = ui::create("Delete an Outfit", "wardrobe_outfits_delete");
     buildLiveMenus();
+    buildLayersMenu();
     const int shape = bodyshape::buildMenu();  // 0.10.0: Jason's and Lucia's body, face, fit and bounce
 
     ui::get(id).rebuild = [clothing, body, shape](ui::Menu& m) {
@@ -2917,6 +3149,8 @@ int buildMenu() {
             })
             .exp()
             .markNew("0.11.0");
+        m.link("Body Layers", g_layersMenu, "Every layer of the body that isn't clothing (pubic and body hair, brows, lashes, skin details): select one "
+               "to take it off, again to put it back. It stays off until you put it back.").exp();
         m.link("Body Shape", shape, "Reshape the character you play: fat and muscle per body part, chest, hips, butt, body size, face shape, "
                "clothes fit and bounce. Jason and Lucia each keep their own.").exp();
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");

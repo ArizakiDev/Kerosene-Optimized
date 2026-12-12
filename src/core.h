@@ -201,7 +201,7 @@ struct Item {
     std::string rightHint;               // what it does, for the footer ("Save Here")
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
     std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
-    std::string key;                     // the row's name in settings.ini (Remember Options): its English label (saveAs())
+    std::string key;                     // the row's name in settings.ini (Remember Options, Favorites): its English label (saveAs())
     bool remember = true;                // Remember Options keeps this row's value between sessions (noSave(): it doesn't)
     bool quiet = false;                  // Remember Options sets the value back without running fn (quietRestore())
     const char* newIn = nullptr;         // NEW tag (markNew()): shown while Kerosene is this version, until you've seen it
@@ -247,6 +247,10 @@ struct Menu {
 
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
+int currentRow();                   // the selected row of the current menu, or -1
+void setToggle(Item& it, bool on);  // as a press in the menu: the EXP / N/A gates, then the row's change code
+constexpr int kFavoriteKey = 'F';   // F on an on/off row of the open menu makes it a favorite (favorites.cpp)
+extern std::function<bool(int menu, int row)> rowMarked;  // set by favorites.cpp: a mark before a row's label
 void push(int id);
 void pop();
 void open();
@@ -326,7 +330,7 @@ extern Settings settings;
 // beside ViceHook.dll, which a ViceHook from 0.11.0 on lets Kerosene change: OptiScaler's overlay is on Insert too), its
 // pad combo Kerosene's (settings.ini reload_plugins_pad).
 enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
-                              RestoreCharacter, ReloadPlugins, Count };
+                              RestoreCharacter, Spooner, ReloadPlugins, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
 const char* hotkeyLabel(Hotkey h);          // "Open / Close Menu"
@@ -403,7 +407,14 @@ bool isBodyguard(const engine::Handle& e);
 void spawnSquad(int n);
 void dismissAll();
 void logState();
+void logEsp();           // lab bg esp: ESP ped flags and side/group, to explain auto-attack skips
 void labTrace(bool on);  // lab bg trace on|off: what each guard does in a fight, in ViceHook.log
+void labInside();        // lab bg inside: one interior probe dump (natives/roof/verdict/hysteresis)
+void labStation(int mode = -1, int count = -1);  // lab bg station [wait|patrol|off] [N]; -1: dump only
+void labArm();                                   // lab bg arm: selected set and what each guard actually has
+void labRearm();                                 // lab bg rearm: queue a re-arm of every guard
+void labPath();                                  // lab bg path: climb/vault state and raw shape-test cells
+void labClimb(const std::string& mode, int drop);  // lab bg climb on|off|drop N
   // lab: each guard's group, relationship, distance, combat state
 }  // namespace bodyguards
 namespace peds {
@@ -419,10 +430,17 @@ bool enabled();
 }  // namespace speedometer
 // Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).
 namespace visuals {
+// Bodyguards reads the ESP's existing ped snapshot through these plain types (no link header, no hook code).
+constexpr int kPedCatGang = 1;  // GANG in visuals.cpp's PedCat enum
+struct PedFlags { engine::Handle h; float d; bool hostile, shooting, dead, inVeh; int cat; };
+void forPeds(std::function<void(const PedFlags&)> cb);  // nearest first, within vis_ped_dist, at most 64
+bool pedEspOn();                                       // vis_ped is enabled
+int pedEspRange();                                     // vis_ped_dist
 void load();       // settings.ini: vis_*
 int buildMenu();
 void tick(double now);
 void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
+bool showInClean();  // "Show In Clean Mode": visuals (and Map ESP blips) stay on in Clean Recording Mode
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals

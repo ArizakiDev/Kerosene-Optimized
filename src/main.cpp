@@ -38,10 +38,12 @@ void buildMenus() {
     const int worldM = world::buildWorld(timeM);
     const int npcM = npc::buildMenu();
     const int visualsM = visuals::buildMenu();
+    mapesp::buildMenu(visualsM);  // the Map ESP page, linked from Visuals
     const int creator = freecam::buildMenu();
     const int mission = world::buildMission();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
+    const int favoritesM = favorites::buildMenu();
     (void)locs;
 
     ui::get(spawnerM)
@@ -50,7 +52,9 @@ void buildMenus() {
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.");
+    const int spoonerM = spooner::buildMenu();
     ui::get(creator)
+        .link("Spooner", spoonerM, "Place objects, vehicles and peds from a free camera: select, drag, turn, edit exactly, attach to vehicles.")
         .toggle("Clean Recording Mode", &ui::settings.cleanMode,
                 "For OBS: while the menu is closed, Kerosene draws nothing (no marker, freecam bar or notifications). Hotkey: "
                 "Settings > Hotkeys.")
@@ -58,6 +62,7 @@ void buildMenus() {
     ui::get(home).rebuild = [=](ui::Menu& m) {
         m.link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
                "jump), your clothes, becoming anyone, animations, first person, cash, Jason and Lucia.")
+            .link("Favorites", favoritesM, "The on/off rows you made favorites with F, on any page: all on with one row, and all off again.")
             .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
             .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, Vehicle Modifications (paint, presets, a police siren, nitrous), performance, "
                   "Grip, Vehicle Jump, fuel and keys, the speedometer.")
@@ -93,6 +98,8 @@ void uiMain() {
     remember::load();
     speedometer::load();
     visuals::load();
+    favorites::load();
+    mapesp::load();
     models::load();
     bookmarks::load();
     locations::load();
@@ -125,6 +132,7 @@ void uiMain() {
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
                 noclip::recoverAfterReload();
+                spooner::recoverAfterReload();
                 recovered = true;
             }
             pads::tick();       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
@@ -133,6 +141,7 @@ void uiMain() {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
                 if (!ui::settings.cleanMode) util::notify("Clean recording mode off");
             }
+            favorites::tick();  // before the features: what it switches takes effect this frame
             // Reload Plugins' pad combo (0.11.0): its key is ViceHook's own, which reloads by itself.
             if (ui::hotkeyPressed(ui::Hotkey::ReloadPlugins)) {
                 util::log("hotkeys: Reload Plugins (pad)");
@@ -150,12 +159,15 @@ void uiMain() {
             heat::tick(now);
             remember::tick(now);
             updates::tick(now);
+            fitness::tick(now);
             weapons::tick(now);
+            aimbot::tick(now);
             vehicles::tick(now);
             wardrobe::tick(now);
             teleport::tick(now);
             speedometer::tick(now);
             visuals::tick(now);
+            mapesp::tick(now);
             peds::tick(now);
             wearlook::tick(now);  // Wear Their Look: the look put back when the game dresses Jason or Lucia again (0.11.0)
             game::transformTick(now);
@@ -165,6 +177,7 @@ void uiMain() {
             noclip::tick(now, dt);
             animals::tick(now);
             freecam::tick(now, dt);
+            spooner::tick(now, dt);
             firstperson::tick(now);
             selftest::tick(now);
             lab::tick(now);
@@ -173,7 +186,10 @@ void uiMain() {
             npc::drawHud();
             freecam::drawHud();
             noclip::drawHud();
+            spooner::drawHud();
             visuals::draw();
+            aimbot::draw();
+            mapesp::draw();
             speedometer::draw();
         }
         WAIT(0);
@@ -192,10 +208,13 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         break;
     case DLL_PROCESS_DETACH:
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
+        spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
+        mapesp::shutdown();  // forgets the marker list and blips (no natives and no files touched)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         keyboardHandlerUnregister(ui::onKeyboard);
         scriptUnregister(module);
+        aimbot::shutdown();
         instance::release();      // a copy that waits can take the game over (no natives)
         break;
     }

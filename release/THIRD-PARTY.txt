@@ -16,6 +16,12 @@ GTA VI NativeDB from ScriptHook VI (CC BY 4.0) - https://github.com/modpapi/scri
   Native names and signatures, through ViceHook's natives.h, compiled into Kerosene.asi.
   https://creativecommons.org/licenses/by/4.0/
 
+Map ESP markers (CC BY 4.0) - Open GTA 6 Map (fbritoferreira, https://fbritoferreira.github.io/gta6/) — data CC BY 4.0; underlying landmark data gtadb.org and contributors, CC BY 4.0.
+  Visuals > Map ESP draws the static markers in Kerosene\mapmarkers.txt (8,797 points, groups loot / collectible /
+  weapon / activity / other). The map data was converted to Kerosene's game-world X/Y with
+  gx = 32*x - 16384 and gy = 16384 - 32*y. Kerosene's C++ (src/mapesp.cpp) only loads, filters and draws the data;
+  it reads no game memory and calls no game natives. https://creativecommons.org/licenses/by/4.0/
+
 Wallet method (MIT) - KillianG/gta6-mod-sdk (src/game/wallet.cpp) and letilav0/VISE
   (plugins/vise-menu/src/scarlett_runtime.cpp). Add Cash / Set Cash follow their finding of how to reach the cash
   inventory item through the game's own functions: the item, the buckets and the function addresses for game build
@@ -29,6 +35,17 @@ Paying a character (GPL-3.0-or-later, used as research) - worldsmith by worldsmi
   credited through the game's own transaction call, which creates the cash item when there is none (so it works from
   $0). The addresses for game build 1.0.2.1 were found by woxa99 (github.com/woxa99, pull request #20). No worldsmith
   code is included; Kerosene's code (src/wallet.cpp) is its own.
+  Clear Wanted Level clears the heat too the way worldsmith's core/src/wanted.rs (clear_all) does: the same natives, in
+  the same order, with the same arguments (the incident, the records with the law, the five kinds of heat on you and
+  your vehicle, the criminal status, the chase difficulty and pending police reports). Kerosene's code (src/player.cpp,
+  clearWantedAndHeat) is its own.
+  Body Layers (0.10.2, Wardrobe) takes the idea of worldsmith's Skin pieces: every layer of the body that is not
+  clothing, each switched off and on, and worldsmith's list of the 8 pubic hair items (core/src/outfit.rs), which
+  names their rows. No worldsmith code is included: Kerosene's code (src/wardrobe.cpp) is built on its own MetaPed reads.
+  Fitness follows worldsmith's core/src/body.rs: the stats that hold muscle (29) and weight (14), the game's body type
+  table, and Apply Body Now's way of showing a body type at once (written into the character's body state with a
+  redress event, then the game's wake-up switch). The stat setter (0xC9441974E6FA0BD7) was found for Kerosene. No
+  worldsmith code is included; Kerosene's code (src/fitness.cpp) is its own.
 
 Vehicle unlock without the Key Cloner (MIT) - oakboat/gta6master (src/vehicle_spawn.cpp); letilav0/VISE does the same
   (unlock_and_clear_hotwire). No Key Needed and Unlock (No Key) (0.10.1, from Gamen0ut's pull request #54) make the

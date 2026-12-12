@@ -30,6 +30,23 @@
 #include "weapons_default.inc"
 
 namespace weapons {
+uint32_t currentWeapon(const Ped& p) {
+    alignas(16) uint64_t out[2] = {};
+    vh::invoke<uint64_t>(0x465FE2ABC5781BB4ull, p, out, 0, FALSE);  // GET_CURRENT_PED_WEAPON(ped, Hash*, int, bool)
+    return uint32_t(out[0]);
+}
+
+ProbeResult probeLine(Vector3 from, Vector3 to, const Ped& ignore, Vector3& at, Entity& hitEnt) {
+    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(from, to, -1, ignore, 7);
+    alignas(16) uint64_t hit[2] = {}, end[2] = {}, normal[2] = {}, ent[2] = {};
+    uint32_t st = vh::invoke<uint32_t>(0xAEF704E212175383ull, h, hit, end, normal, ent, FALSE);
+    if (st != 2) return ProbeResult::Incomplete;
+    if (!(hit[0] & 0xFF)) return ProbeResult::Clear;
+    std::memcpy(&at, end, sizeof(at));
+    hitEnt = {ent[0], ent[1]};
+    return ProbeResult::Hit;
+}
+
 namespace {
 struct Weapon {
     uint32_t hash;
@@ -61,7 +78,6 @@ float g_explosionSize = 1.0f;
 bool g_explosionSound = true;
 double g_nextImpact = 0, g_nextAmmo = 0;
 
-constexpr uint32_t kUnarmed = 0x5595784Fu;
 constexpr uint64_t kGiveCount1 = 1ull | (0xFFFFFFFFull << 32);  // one of it
 constexpr uint64_t kGiveReason = 0xE4DF46D5ull << 32;            // joaat("default")
 // The give's last cell (see the notes at the top). Swap is the game's own pickup: selector 2, and with no room the
@@ -117,12 +133,6 @@ void fillAmmo(const Ped& p, uint32_t w) {
     vh::invoke<uint64_t>(0x85DF36CC23E9EDD3ull, p, &mx, w);  // GET_MAX_AMMO(ped, int*, weapon)
     if (mx <= 0) mx = 9999;
     WEAPON::SET_PED_AMMO_BY_TYPE(p, ammo, mx, 0);
-}
-
-uint32_t currentWeapon(const Ped& p) {
-    alignas(16) uint64_t out[2] = {};
-    vh::invoke<uint64_t>(0x465FE2ABC5781BB4ull, p, out, 0, FALSE);  // GET_CURRENT_PED_WEAPON(ped, Hash*, int, bool)
-    return uint32_t(out[0]);
 }
 
 // On your body, what the wheel shows. IS_PED_CARRYING_WEAPON looks the weapon up in the carried set (RVA 0x1AEEA60,
@@ -625,17 +635,11 @@ void refillAll() {
 }
 
 // Camera ray: where the player's shot lands (the gameplay camera's line, as the crosshair is).
-bool aimHit(Vector3* at, Entity* hitEnt) {
+bool aimHit(Vector3& at, Entity& hitEnt) {
     Vector3 from = CAM::GET_GAMEPLAY_CAM_COORD();
     Vector3 d = game::rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
     Vector3 to = game::vec(from.x + d.x * 1000.f, from.y + d.y * 1000.f, from.z + d.z * 1000.f);
-    int h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(from, to, -1, game::me(), 7);
-    alignas(16) uint64_t hit[2] = {}, end[2] = {}, normal[2] = {}, ent[2] = {};
-    uint32_t st = vh::invoke<uint32_t>(0xAEF704E212175383ull, h, hit, end, normal, ent, FALSE);
-    if (st != 2 || !(hit[0] & 0xFF)) return false;
-    memcpy(at, end, sizeof(Vector3));
-    if (hitEnt) { hitEnt->a = ent[0]; hitEnt->b = ent[1]; }
-    return true;
+    return probeLine(from, to, game::me(), at, hitEnt) == ProbeResult::Hit;
 }
 
 void onShotImpl();
@@ -643,7 +647,7 @@ void onShot() { onShotImpl(); }
 void onShotImpl() {
     Vector3 at;
     Entity e;
-    if (!aimHit(&at, &e)) return;
+    if (!aimHit(at, e)) return;
     Ped me = game::me();
     if (g_oneHit && e.valid() && ENTITY::IS_ENTITY_A_PED(e) && e != me)
         ENTITY::SET_ENTITY_HEALTH(e, 0, me, FALSE, FALSE);
@@ -687,7 +691,7 @@ void testImpact(int mode) {
     g_impact = mode;
     Vector3 at{};
     Entity e;
-    bool ok = aimHit(&at, &e);
+    bool ok = aimHit(at, e);
     util::log("lab: aim %s at %.1f %.1f %.1f ent %s", ok ? "hit" : "miss", at.x, at.y, at.z, e.valid() ? "yes" : "no");
     onShot();
     g_impact = keep;
@@ -739,6 +743,7 @@ int buildMenu() {
     g_catMenu = ui::create("Category", "weapon_category");
     int ammo = ui::create("Ammo", "ammo");
     int gun = ui::create("Bullets & Gun Modes", "gun_modes");
+    int aim = aimbot::buildMenu();
 
     ui::get(id)
         .link("Loadouts", g_loadoutsMenu,
@@ -747,6 +752,7 @@ int buildMenu() {
         .link("Give Weapons", giveM, "Every weapon in the game by category, with its real name.")
         .link("Ammo", ammo, "Refill, infinite ammo, no reload.")
         .link("Bullets & Gun Modes", gun, "Explosive and incendiary rounds, teleport / delete / force guns, one-hit kills.")
+        .link("Aim Assist", aim, "Silent aim inside a crosshair FOV circle, with target filters and line-of-sight checks.")
         .action("Drop Current Weapon", "Drops the weapon in your hands.", [] {
             WEAPON::MAKE_PED_DROP_WEAPON(game::me(), TRUE, 0, FALSE, FALSE);
         })
@@ -788,12 +794,22 @@ int buildMenu() {
     };
 
     ui::get(ammo)
-        .action("Refill All Ammo", "Max ammo for every weapon.", [] { validate(); refillAll(); util::notify("Ammo refilled"); })
+        .action("Refill All Ammo", "Max ammo for every weapon.", [] {
+            validate();
+            refillAll();
+            ammo::refillAll();  // the records too: once emptied, SET_PED_AMMO_BY_TYPE doesn't fill them (ammo.cpp); notifies
+        })
         .toggle("Infinite Ammo", &g_infAmmo, "Keeps the weapon in your hands full.")
         .toggle("No Reload", &g_noReload, "Bottomless magazine.", [] {
             if (!g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
         })
-        .action("Remove All Ammo", "Empties every weapon.", [] { WEAPON::_REMOVE_ALL_PED_AMMO(game::me()); });
+        .action("Remove All Ammo", "Empties every gun you carry: no spare ammo and an empty magazine. Throwables are left alone (at 0 they'd be gone). Turns Infinite Ammo and No Reload off.", [] {
+            // No native lowers the ammo on 1.0.2.1 (ammo.cpp): the game's ammo records are written instead.
+            g_infAmmo = false;
+            g_noReload = false;
+            WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
+            ammo::removeAll();
+        });
 
     ui::get(gun)
         .list("Impact Effect", &g_impact, kImpactNames, "What happens where your shots land.")

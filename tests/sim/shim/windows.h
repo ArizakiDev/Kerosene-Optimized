@@ -186,3 +186,5 @@ struct WIN32_FIND_DATAW { DWORD dwFileAttributes; wchar_t cFileName[260]; };
 inline HANDLE FindFirstFileW(const wchar_t*, WIN32_FIND_DATAW*) { return INVALID_HANDLE_VALUE; }
 inline BOOL FindNextFileW(HANDLE, WIN32_FIND_DATAW*) { return 0; }
 inline BOOL FindClose(HANDLE) { return 1; }
+inline HANDLE GetCurrentProcess() { return (HANDLE)(intptr_t)-1; }
+inline BOOL GetProcessTimes(HANDLE, FILETIME* start, FILETIME*, FILETIME*, FILETIME*) { start->dwLowDateTime = 1; return 1; }

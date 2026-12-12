@@ -26,6 +26,9 @@ constexpr uint64_t SET_MODEL_AS_NO_LONGER_NEEDED = 0xD742B065B5269106ull;
 constexpr uint64_t GET_PED_NEARBY_PEDS          = 0x8173B594DC070A03ull;
 constexpr uint64_t GET_PED_NEARBY_VEHICLES      = 0x05DEF27D30079634ull;
 constexpr uint64_t GET_SCREEN_COORD_FROM_WORLD  = 0x3374F13934AF2850ull;
+// GET_ENTITY_PLAYER_IS_FREE_AIMING_AT is true free aim only; GET_PLAYER_TARGET_ENTITY is what aim assist fills.
+constexpr uint64_t GET_ENTITY_PLAYER_IS_FREE_AIMING_AT = 0xF47CF152597E83EEull;
+constexpr uint64_t GET_PLAYER_TARGET_ENTITY            = 0x6637598F5199C222ull;
 }  // namespace id
 
 // ---- natives available? -----------------------------------------------------------------------
@@ -1228,6 +1231,18 @@ bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out) {
     return true;
 }
 
+// An object (the Spooner), the same way. Addons aren't told: their API has no object kind.
+bool createObject(uint64_t key, Vector3 pos, Object* out) {
+    std::string why;
+    if (!vspawn::object(key, pos, out, &why)) {
+        util::log("create object 0x%016llX: %s; trying ViceHook's spawnObject", (unsigned long long)key, why.c_str());
+        if (!spawnObject(key, pos, out) || !out->valid()) return false;
+    }
+    show(*out);
+    remember(*out);
+    return true;
+}
+
 // ---- ground ---------------------------------------------------------------------------------------
 bool groundZ(Vector3 at, float* z) {
     alignas(16) float found[4] = {};
@@ -1239,24 +1254,87 @@ bool groundZ(Vector3 at, float* z) {
     return std::isfinite(*z);
 }
 
-Entity aimedEntity() {
-    Entity target;
-    if (!PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(player(), reinterpret_cast<Any>(&target))) return Entity{};
-    return target;
+// ---- aimed entity -------------------------------------------------------------------------------------
+// One probe, three chances: the free-aim native misses lock-on, GET_PLAYER_TARGET_ENTITY covers aim assist,
+// and a narrow cone covers builds where neither reports. Every answer must be a live ped that isn't you or
+// one of your guards. Unknown natives are skipped with nativeOk, as elsewhere in this file; ViceHook's
+// guarded invoke keeps a bad call from taking the game down.
+namespace {
+constexpr float kAimConeDeg = 12.f;
+constexpr float kAimRange = 60.f;
+AimInfo g_lastAim;
+
+bool aimPedOk(const Entity& e) {
+    return isPed(e) && e != me() && !ENTITY::IS_ENTITY_DEAD(e) && !bodyguards::isBodyguard(e);
 }
+
+Entity coneAim(AimInfo* info) {
+    Ped self = me();
+    if (!self.valid()) return Entity{};
+    const Vector3 cam = CAM::GET_GAMEPLAY_CAM_COORD();
+    const Vector3 fwd = rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
+    const float cosLimit = std::cos(kAimConeDeg * 0.01745329252f);
+    float bestDist = kAimRange;
+    Entity best;
+    for (const Ped& p : nearbyPeds(kAimRange, 64)) {
+        if (p == self || !aimPedOk(p)) continue;
+        const Vector3 q = coords(p);
+        const Vector3 v = vec(q.x - cam.x, q.y - cam.y, q.z - cam.z);
+        const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        if (len < 0.2f || len > kAimRange) continue;
+        float c = (v.x * fwd.x + v.y * fwd.y + v.z * fwd.z) / len;
+        if (c > 1.f) c = 1.f;
+        if (c < -1.f) c = -1.f;
+        const float angle = std::acos(c) * 57.295779513f;
+        if (!info->nearestPed.valid() || len < info->nearestDist) {
+            info->nearestPed = p;
+            info->nearestDist = len;
+            info->nearestAngle = angle;
+        }
+        if (c >= cosLimit && len < bestDist) { best = p; bestDist = len; }
+    }
+    info->conePed = best;
+    info->cone = best.valid() ? TRUE : FALSE;
+    return best;
+}
+}  // namespace
+
+Entity aimedEntity(int* how) {
+    AimInfo info;
+    Entity e;
+    if (nativeOk(id::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT)) {
+        info.free = PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(player(), reinterpret_cast<Any>(&e));
+        if (info.free && aimPedOk(e)) info.freePed = e;
+    }
+    e = Entity{};
+    if (nativeOk(id::GET_PLAYER_TARGET_ENTITY)) {
+        info.lock = PLAYER::GET_PLAYER_TARGET_ENTITY(player(), reinterpret_cast<Any>(&e));
+        if (info.lock && aimPedOk(e)) info.lockPed = e;
+    }
+    coneAim(&info);
+    if (info.freePed.valid()) { info.ped = info.freePed; info.how = 1; }
+    else if (info.lockPed.valid()) { info.ped = info.lockPed; info.how = 2; }
+    else if (info.conePed.valid()) { info.ped = info.conePed; info.how = 3; }
+    if (how) *how = info.how;
+    g_lastAim = info;
+    return info.ped;
+}
+Entity aimedEntity() { return aimedEntity(nullptr); }
+const AimInfo& lastAim() { return g_lastAim; }
 
 static Ped g_aimedPed;
 static double g_aimedAt = 0;
 void trackAim(double now) {
-    Entity e = aimedEntity();
-    if (isPed(e) && e != me() && !ENTITY::IS_ENTITY_DEAD(e) && !bodyguards::isBodyguard(e)) {
+    int how = 0;
+    Entity e = aimedEntity(&how);
+    if (how && aimPedOk(e)) {
         g_aimedPed = e;
         g_aimedAt = now;
     }
 }
 Ped recentAimedPed(double maxAge) {
     Entity now = aimedEntity();
-    if (isPed(now) && !bodyguards::isBodyguard(now)) return now;
+    if (aimPedOk(now)) return now;
     if (!g_aimedPed.valid() || util::now() - g_aimedAt > maxAge || !exists(g_aimedPed) || ENTITY::IS_ENTITY_DEAD(g_aimedPed)) return Ped{};
     return g_aimedPed;
 }
@@ -1405,6 +1483,7 @@ Vector3 norm(Vector3 v) {
 }  // namespace
 
 bool rotIsDegrees() { return g_units != 2; }
+bool rotUnitsKnown() { return g_units != 0; }
 
 void learnRotationUnits() {
     if (g_units != 0 || !CAM::IS_GAMEPLAY_CAM_RENDERING()) return;
