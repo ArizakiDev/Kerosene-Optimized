@@ -27,6 +27,7 @@
 // pull request #15).
 #include "core.h"
 #include "engine.h"
+#include "mapesp_link.h"
 
 #include <algorithm>
 #include <map>
@@ -701,6 +702,13 @@ void drawRadar(Vec3 me) {
             const uint32_t c = e.hostile ? colour(S.colHostile) : colour(S.colPed[e.cat]);
             ui::rect(px - ui::PX(dot * 0.5f), py - ui::PY(dot * 0.5f), ui::PX(dot), ui::PY(dot), alpha(c, a));
         }
+    // Map ESP markers (Show on Radar): small dots in their group colours, same rotation, range and clipping.
+    if (mapesp::radarOn())
+        mapesp::forRadar([&](float wx, float wy, uint32_t rgb) {
+            float px, py;
+            if (!place(Vec3{wx, wy, me.z}, false, &px, &py)) return;
+            ui::rect(px - ui::PX(1.5f), py - ui::PY(1.5f), ui::PX(3), ui::PY(3), alpha((rgb << 8) | 0xFFu, 0.9f * a));
+        });
     Vec3 wpt;
     if (S.radarWaypoint && engine::world::waypoint(&wpt)) {
         float px, py;
@@ -1103,6 +1111,8 @@ void reset() {
     g_knownVehs.clear();
     if (had) save();
 }
+
+bool showInClean() { return S.showInClean; }
 
 void tick(double now) {
     ++g_frames;

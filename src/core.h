@@ -441,5 +441,6 @@ int buildMenu();
 void tick(double now);
 void draw();
 void reset();      // Turn Everything Off / Unload: every visual off, Hide From Capture off
+bool showInClean();  // "Show In Clean Mode": visuals (and Map ESP blips) stay on in Clean Recording Mode
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals

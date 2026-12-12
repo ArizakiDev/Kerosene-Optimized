@@ -724,6 +724,12 @@ Fixed
 
 Known limits
 - **Pursuit can end `no combat`:** on game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is actually shooting, so a 6 s no-combat give-up can fire during a real fight. See `docs/KNOWN-LIMITS.md`.
+## Unreleased
+
+**Map ESP: every world marker from the Open GTA 6 Map on screen, on the radar and as real map blips.**
+
+- **Map ESP** (Visuals > Map ESP): 8,797 static world markers from the Open GTA 6 Map (CC BY 4.0), in five groups, with range, max shown, distance, marker style, opacity and off-screen edge hints. Loaded from `mods\Kerosene\mapmarkers.txt`; no game memory reads, and marker selection is time-sliced. **Show on screen** (on by default) turns the 3D markers, labels and arrows off while leaving the radar and blips alone. Two options, both off by default: **Show on Radar** puts the markers as small dots on the overlay radar, and **Game Map Blips** makes real blips on the minimap and pause map, up to 10 to 200 (default 30) within a separate 100 to 3000 m Blip range, with a per-group style list. Blips go when the option is turned off, in Clean Recording Mode, on Turn Everything Off, or after a native fault (that switches them off for the session); a blip native is the only thing Map ESP calls, and only with Game Map Blips on. One time-sliced selection serves both the on-screen/radar set and the blip set; blip adds and removals share a 0.5 ms per-tick budget, existence checks are swept over 5 s, and the wanted set retargets at most every 2 s or after 50 m of movement. Tested in game on LarpCity v1.3.0-amd, game 1.0.2.1: 200 blips stable, no faults; the loot and weapon style defaults (pink objective, grey investigation) are not yet confirmed visible on the pause map.
+- **Map ESP** menu: the page is grouped into **Categories**, **On Screen**, and **Radar & Pause Map** submenus, with a count of enabled groups, the on-screen state, and the radar/blip state shown on each link. No behaviour or setting keys changed.
 
 ## 0.10.2-alpha (2026-12-10)
 

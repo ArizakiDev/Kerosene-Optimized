@@ -16,6 +16,12 @@ GTA VI NativeDB from ScriptHook VI (CC BY 4.0) - https://github.com/modpapi/scri
   Native names and signatures, through ViceHook's natives.h, compiled into Kerosene.asi.
   https://creativecommons.org/licenses/by/4.0/
 
+Map ESP markers (CC BY 4.0) - Open GTA 6 Map (fbritoferreira, https://fbritoferreira.github.io/gta6/) — data CC BY 4.0; underlying landmark data gtadb.org and contributors, CC BY 4.0.
+  Visuals > Map ESP draws the static markers in Kerosene\mapmarkers.txt (8,797 points, groups loot / collectible /
+  weapon / activity / other). The map data was converted to Kerosene's game-world X/Y with
+  gx = 32*x - 16384 and gy = 16384 - 32*y. Kerosene's C++ (src/mapesp.cpp) only loads, filters and draws the data;
+  it reads no game memory and calls no game natives. https://creativecommons.org/licenses/by/4.0/
+
 Wallet method (MIT) - KillianG/gta6-mod-sdk (src/game/wallet.cpp) and letilav0/VISE
   (plugins/vise-menu/src/scarlett_runtime.cpp). Add Cash / Set Cash follow their finding of how to reach the cash
   inventory item through the game's own functions: the item, the buckets and the function addresses for game build

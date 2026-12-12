@@ -773,3 +773,12 @@ bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 int slot();
 }
+// Map ESP: static world markers from mods\Kerosene\mapmarkers.txt. No natives and no game memory walks.
+namespace mapesp {
+void load();                // read settings and mapmarkers.txt once, at startup
+void tick(double now);      // nearest-marker pass every 500 ms, time-sliced
+void draw();                // markers and optional edge hints, with Kerosene's public ui helpers
+void reset();               // Turn Everything Off and Unload
+void shutdown();            // DLL detach: forget the marker list and blips (no natives, no files)
+int buildMenu(int visualsMenu);  // the Map ESP page, linked from Visuals
+}

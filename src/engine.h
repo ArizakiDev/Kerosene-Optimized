@@ -213,6 +213,13 @@ bool moveTo(int blip, Vec3 at);                     // SET_BLIP_COORDS (tested):
 bool exists(int blip);
 Vec3 position(int blip);
 void remove(int& blip);                             // and sets it to 0 (tested)
+// The same three calls behind SEH, for features that make many blips (Map ESP). A fault turns that call off for the
+// session (one log line) and it returns as refused; guardOff() says any of the three has faulted.
+bool guardOff();
+int addGuarded(Vec3 at, uint32_t style);            // 0: refused, or off
+bool existsGuarded(int blip);                       // false when off
+void removeGuarded(int& blip);                      // sets it to 0, also when remove is off
+bool setScaleGuarded(int blip, float scale);        // optional; a fault disables only the scale, never all blips
 }  // namespace blips
 
 // ---- models (worker) -------------------------------------------------------------------------
