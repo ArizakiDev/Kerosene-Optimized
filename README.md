@@ -68,7 +68,9 @@ Every change, with credits, is in the [changelog](CHANGELOG.md).
 every copy, checks the download against the release's SHA-256 list and keeps your settings. Installing by hand, per
 emulator, uninstalling and troubleshooting: [release/INSTALL.txt](release/INSTALL.txt) (larp and its forks:
 [release/INSTALL-larp.txt](release/INSTALL-larp.txt)), also in each zip. Keep only **one** copy of Kerosene in the mods
-folder. Linux: a user runs it on larp under Wine/Proton (install into larp's folder inside its Wine prefix).
+folder.
+
+**Linux:** Kerosene is Windows-only, but runs on **larp / LarpCity** under Wine/Proton. Extract the `larp` zip and run `chmod +x install.sh && ./install.sh` (or `./install.sh "/path/to/Larp"`): it detects extracted LarpCity folders (containing `bin/larp.exe`) as well as Wine/Proton prefixes (`~/.local/share/larp/pfx/drive_c/users/steamuser/AppData/Local/larp`), installs `bin/xinput1_4.dll` and `mods/`, backs up replaced files to `Kerosene-backup/`, and removes duplicate copies. If Kerosene doesn't load under Proton, launch `larp` with `WINEDLLOVERRIDES="xinput1_4=n,b"`. For VIctory/darner under Wine/Proton, `install.sh` also searches `AppData/Local/{victory,darner}` inside Wine/Proton prefixes, though those launchers are untested on Linux.
 
 ## Features
 

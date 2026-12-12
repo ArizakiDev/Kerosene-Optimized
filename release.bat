@@ -83,17 +83,19 @@ copy /y release\INSTALL-larp.txt "%LSTAGE%\INSTALL.txt" >nul || goto fail
 rem The installer is the same file in both zips: it sees bin\xinput1_4.dll beside it in the larp zip.
 copy /y release\install.bat "%STAGE%\install.bat" >nul || goto fail
 copy /y release\install.bat "%LSTAGE%\install.bat" >nul || goto fail
+copy /y release\install.sh "%STAGE%\install.sh" >nul || goto fail
+copy /y release\install.sh "%LSTAGE%\install.sh" >nul || goto fail
 copy /y release\update.bat "%STAGE%\update.bat" >nul || goto fail
 copy /y release\update.bat "%LSTAGE%\update.bat" >nul || goto fail
 rem The version goes into the install guides' first line, the installer and the updater (every copy).
-for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt" "%STAGE%\install.bat" "%LSTAGE%\install.bat" "%STAGE%\update.bat" "%LSTAGE%\update.bat" "%STAGE%\mods\Kerosene\update.bat" "%LSTAGE%\mods\Kerosene\update.bat" "%STAGE%\mods\Kerosene\updater\install.bat" "%LSTAGE%\mods\Kerosene\updater\install.bat") do (
+for %%P in ("%STAGE%\INSTALL.txt" "%LSTAGE%\INSTALL.txt" "%STAGE%\install.bat" "%LSTAGE%\install.bat" "%STAGE%\install.sh" "%LSTAGE%\install.sh" "%STAGE%\update.bat" "%LSTAGE%\update.bat" "%STAGE%\mods\Kerosene\update.bat" "%LSTAGE%\mods\Kerosene\update.bat" "%STAGE%\mods\Kerosene\updater\install.bat" "%LSTAGE%\mods\Kerosene\updater\install.bat") do (
   powershell -NoProfile -Command "$p='%%~P'; (Get-Content -Raw $p).Replace('{VERSION}','%VER%') | Set-Content -NoNewline $p" || goto fail
 )
 
 rem ---- 4. Zip -----------------------------------------------------------------------------------
 rem Windows 10 and 11 ship tar.exe, which writes a standard zip.
-tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" install.bat update.bat INSTALL.txt CHANGELOG.md mods licenses || goto fail
-tar -a -c -f "%~dp0dist\%LNAME%.zip" -C "%LSTAGE%" install.bat update.bat INSTALL.txt CHANGELOG.md bin sdl3 mods licenses || goto fail
+tar -a -c -f "%~dp0dist\%NAME%.zip" -C "%STAGE%" install.bat install.sh update.bat INSTALL.txt CHANGELOG.md mods licenses || goto fail
+tar -a -c -f "%~dp0dist\%LNAME%.zip" -C "%LSTAGE%" install.bat install.sh update.bat INSTALL.txt CHANGELOG.md bin sdl3 mods licenses || goto fail
 rem The SHA-256 list update.bat checks every download against (the sha256sum format: "<hash>  <file>").
 powershell -NoProfile -Command "$d='%~dp0dist'; $o=@(); foreach ($n in @('%NAME%.zip','%LNAME%.zip')) { $o += (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $d $n)).Hash.ToLower() + '  ' + $n }; [IO.File]::WriteAllLines((Join-Path $d 'Kerosene-%VER%-SHA256SUMS.txt'), [string[]]$o)" || goto fail
 if not exist "%SUMS%" goto fail
