@@ -1,7 +1,7 @@
 // Kerosene - the update check (0.11.0): is there a newer release than this one?
 //
 // Once a game start, a few seconds after Kerosene is ready, a background thread asks for the latest release's tag:
-// git.kerosene.gg (our Forgejo) first, then GitHub's API, then GitHub's /releases/latest page (where it redirects to, for
+// GitHub's API of ArizakiDev/Kerosene-Optimized first, then GitHub's /releases/latest page (where it redirects to, for
 // when the API is rate-limited). The first answer that is a version wins. Up to date (or this build is newer, a test
 // build): the version in the banner turns green. Older: a notification says which version is out, and the version turns
 // red. Nothing answered: the version stays as it was, and nothing is said (offline is fine).
@@ -176,9 +176,8 @@ HMODULE g_self = nullptr;
 DWORD WINAPI worker(void*) {
     struct Source { const wchar_t* host; const wchar_t* path; const char* name; bool redirect; };
     static const Source kSources[] = {
-        {L"git.kerosene.gg", L"/api/v1/repos/ACDevKit/Kerosene/releases/latest", "git.kerosene.gg", false},
-        {L"api.github.com", L"/repos/ACDevkit/Kerosene/releases/latest", "GitHub", false},
-        {L"github.com", L"/ACDevkit/Kerosene/releases/latest", "GitHub (release page)", true},
+        {L"api.github.com", L"/repos/ArizakiDev/Kerosene-Optimized/releases/latest", "GitHub", false},
+        {L"github.com", L"/ArizakiDev/Kerosene-Optimized/releases/latest", "GitHub (release page)", true},
     };
     for (const Source& src : kSources) {
         Answer a;

@@ -2,6 +2,8 @@
 //
 // Translations (0.10.0): Settings > Language, by xuanwoa (github.com/xuanwoa, pull request #15).
 #include "kerosene.h"
+#include <filesystem>
+#include <fstream>
 
 extern bool g_unloaded;  // main.cpp
 
@@ -247,6 +249,15 @@ bool hotkeyUsesPad(int combo, std::string* who) {
 }
 
 void load() {
+    {  // Factory Reset asked for in the last session: set the old settings aside before anything reads them
+        std::error_code ec;
+        const std::filesystem::path mark(util::dataDir() + L"settings.reset");
+        if (std::filesystem::exists(mark, ec)) {
+            std::filesystem::rename(std::filesystem::path(path()), std::filesystem::path(util::dataDir() + L"settings.backup.ini"), ec);
+            util::log("settings: factory reset (%s)", ec ? ec.message().c_str() : "settings.ini kept as settings.backup.ini");
+            std::filesystem::remove(mark, ec);
+        }
+    }
     util::Ini ini;
     ini.load(path());
     i18n::setLanguage(ini.get("language", "en-US"));
@@ -409,15 +420,22 @@ int buildMenu() {
             util::notify("Menu UI reset");
         });
     ui::get(advancedM)
-        .toggle("Check for Updates", &updates::enabled(), "A few seconds after the game starts, Kerosene asks git.kerosene.gg "
-                "(or GitHub) for the latest release: up to date, the version in the banner turns green; an update is out, it "
+        .action("Factory Reset", "Puts every Kerosene setting back to its default at the next start (restart the game, or reload the "
+                "plugins): menu, hotkeys, Key Bindings, Favorites, remembered options. settings.ini is kept as settings.backup.ini. "
+                "Outfits, bookmarks and loadouts stay. For your character, use Restore Original Character.", [] {
+            std::ofstream mark(std::filesystem::path(util::dataDir() + L"settings.reset"));
+            util::notify(mark ? "Factory reset: restart the game to apply it" : "Factory reset: the Kerosene folder can't be written");
+        })
+        .markNew("0.12.0")
+        .toggle("Check for Updates", &updates::enabled(), "A few seconds after the game starts, Kerosene asks this fork's "
+                "GitHub page for the latest release: up to date, the version in the banner turns green; an update is out, it "
                 "turns red and a notification says which. Only the release's version number is read; nothing is downloaded "
                 "or sent.", [] {
             save();
             if (updates::enabled()) updates::checkNow();
         })
         .markNew("0.11.0")
-        .action("Latest Release", "The latest release, as git.kerosene.gg or GitHub said at this start. Press to check "
+        .action("Latest Release", "The latest release, as GitHub said at this start. Press to check "
                 "again.", [] {
             if (!updates::enabled()) return util::notify("Check for Updates is off");
             updates::checkNow();

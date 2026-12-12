@@ -326,9 +326,7 @@ rem ---- The newest release with both zips and its SHA-256 list (REL_*): GitHub,
 rem Releases are listed (not just "latest", which leaves out pre-releases), and the highest version wins.
 :release
 for %%V in (VER FROM VD_URL VD_SIZE VD_NAME LARP_URL LARP_SIZE LARP_NAME SUMS_URL SUMS_SIZE SUMS_NAME) do set "REL_%%V="
-call :release_from GitHub "https://api.github.com/repos/ACDevkit/Kerosene/releases?per_page=20" github.json
-if defined REL_VER exit /b 0
-call :release_from "git.kerosene.gg (the mirror)" "https://git.kerosene.gg/api/v1/repos/ACDevKit/Kerosene/releases?limit=20" forgejo.json
+call :release_from GitHub "https://api.github.com/repos/ArizakiDev/Kerosene-Optimized/releases?per_page=20" github.json
 exit /b 0
 
 rem %1 the server's name   %2 its list of releases   %3 that list's file in KEROSENE_UPDATE_FEED (the tests)
