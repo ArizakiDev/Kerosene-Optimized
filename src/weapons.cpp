@@ -788,12 +788,22 @@ int buildMenu() {
     };
 
     ui::get(ammo)
-        .action("Refill All Ammo", "Max ammo for every weapon.", [] { validate(); refillAll(); util::notify("Ammo refilled"); })
+        .action("Refill All Ammo", "Max ammo for every weapon.", [] {
+            validate();
+            refillAll();
+            ammo::refillAll();  // the records too: once emptied, SET_PED_AMMO_BY_TYPE doesn't fill them (ammo.cpp); notifies
+        })
         .toggle("Infinite Ammo", &g_infAmmo, "Keeps the weapon in your hands full.")
         .toggle("No Reload", &g_noReload, "Bottomless magazine.", [] {
             if (!g_noReload) WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
         })
-        .action("Remove All Ammo", "Empties every weapon.", [] { WEAPON::_REMOVE_ALL_PED_AMMO(game::me()); });
+        .action("Remove All Ammo", "Empties every gun you carry: no spare ammo and an empty magazine. Throwables are left alone (at 0 they'd be gone). Turns Infinite Ammo and No Reload off.", [] {
+            // No native lowers the ammo on 1.0.2.1 (ammo.cpp): the game's ammo records are written instead.
+            g_infAmmo = false;
+            g_noReload = false;
+            WEAPON::SET_PED_INFINITE_AMMO_CLIP(game::me(), FALSE);
+            ammo::removeAll();
+        });
 
     ui::get(gun)
         .list("Impact Effect", &g_impact, kImpactNames, "What happens where your shots land.")

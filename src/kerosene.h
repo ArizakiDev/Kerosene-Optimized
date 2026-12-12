@@ -234,6 +234,13 @@ Setup decode(const std::string& text);
 // Heat (heat.cpp, 0.11.0, from Gamen0ut's #62): the police search after a chase, in the police records in memory. The
 // first option looks for the records on the worker fiber (a few seconds); the ones found are kept while they hold a
 // heat, so the icon switches after it act at once. Game build 1.0.2.1 only. UI fiber.
+// Remove All Ammo / Refill All Ammo through the game's ammo records (ammo.cpp): every weapon the player carries to 0 / 0,
+// or to its max ammo and a full magazine. Build 1.0.2.1 only; the first use searches for the weapon pool (worker fiber),
+// later ones reuse it.
+namespace ammo {
+void removeAll();
+void refillAll();  // notifies "Ammo refilled" when done
+}  // namespace ammo
 namespace heat {
 void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
 void clearIdentification();  // the clothing, appearance and vehicle icons off

@@ -34,6 +34,17 @@ Added
   from a note or the log (Spooner's `0x99B4D5245434442A`) goes straight in. The first line of the clipboard is pasted,
   up to the box's 40 characters; a longer paste is cut and a notification says so. Other Ctrl+letters no longer type
   a letter.
+## Unreleased
+
+**Remove All Ammo empties your guns, and Refill All Ammo fills them again.**
+
+Fixed
+- **Remove All Ammo did nothing** ([#115](https://github.com/ACDevkit/Kerosene/issues/115)). No ammo native lowers the
+  ammo on 1.0.2.1, and SET_AMMO_IN_CLIP crashes the game. It now writes the game's own ammo records: every gun you carry
+  goes to 0 / 0, magazine included. Throwables are left alone, since at 0 the game takes them away. It also turns Infinite
+  Ammo and No Reload off. The first use looks for your weapons for a few seconds, later ones are instant.
+- **Refill All Ammo fills a gun Remove All Ammo emptied.** SET_PED_AMMO_BY_TYPE doesn't raise an emptied record, so
+  Refill also writes the records: each gun you carry to its max ammo and a full magazine.
 
 ## 0.11.0-alpha (2026-12-11)
 
