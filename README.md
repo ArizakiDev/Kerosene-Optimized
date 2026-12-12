@@ -173,6 +173,69 @@ layout and the research notes: [docs/DEVELOPING.md](docs/DEVELOPING.md).
   [first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT); [openrage](https://github.com/ragetools/openrage)
   (MIT); [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT); and the emulators' own sources (LarpCity,
   larp-amd, MiniXS, Vodka, larp-dilih, foxhound, kilo-nvidia, darner, Ocean Drive).
+- [ViceHook](https://github.com/0x000NULL/vicehook) (MIT): the script hook Kerosene runs on. Its SDK headers ship in
+  `sdk\vicehook` (with its licence and notices). The zip's `ViceHook.dll` and larp loader are built from the
+  [`larp-support`](https://github.com/ACDevkit/vicehook/tree/larp-support) branch: upstream 0.3.2 (which merged the
+  darner support, [pull request #3](https://github.com/0x000NULL/vicehook/pull/3)) plus larp support and SDL 3 pads
+  (read from what the layer itself reads, so a controller that drops can't stall the game),
+  offered upstream as a pull request.
+- ScriptHook VI's GTA VI NativeDB (CC BY 4.0): native names and signatures, through ViceHook's `natives.h`.
+- ViceViewerVI / OpenVI-CE public name list (MIT): model names.
+- vicerpf: archive tool used by the data scripts in `tools/`.
+- [arcalone](https://github.com/arcalone) ([issue #13](https://github.com/ACDevkit/Kerosene/issues/13)): found why Take
+  Off Everything failed and the game's MetaPed removal routine and base-body layers behind the new one, and tested it.
+- [nvianin](https://github.com/nvianin) ([issue #1](https://github.com/ACDevkit/Kerosene/issues/1)): the CMetaPed
+  load-and-equip path (item key, all-LOD mask, loading, RemoveMetaPedItem, ped checks) behind the wardrobe for NPCs,
+  spawned peds and models, tested under larp, and the crash to avoid with the game's own async equip.
+- [dschmidt10](https://github.com/dschmidt10) ([pull request #26](https://github.com/ACDevkit/Kerosene/pull/26)): Character
+  Looks, any ped in one of its model's own looks, tested in game. The game routines and their order come from the
+  [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory (GPL-3.0-or-later;
+  Kerosene's `looks.cpp` is its own code calling the game).
+- [lemonteaau](https://github.com/lemonteaau) ([pull request #16](https://github.com/ACDevkit/Kerosene/pull/16)): No Ragdoll that holds against explosions, and the
+  high-fall recovery, tested in game.
+- [NaVAWU](https://github.com/NaVAWU) ([pull request #30](https://github.com/ACDevkit/Kerosene/pull/30)): the addon API
+  (`include/kerosene_addon.h`, `src/addons.cpp`, `docs/ADDONS.md`, the two examples and their simulator test).
+- [woxa99](https://github.com/woxa99) ([pull request #20](https://github.com/ACDevkit/Kerosene/pull/20)): the Vodka port
+  (Vodka's keys, the layer, the loader change in `release/vicehook-vodka-loader.patch`), Play as Nearest NPC, Saved
+  Character Looks, Select Nearest Ped on the Clothing page, the addresses behind Add Cash from $0, Unlimited Focus, the idea of Saved NPCs, the Right action on menu rows and the game-session check in `state.ini` (0.10.1). Vodka itself is by
+  [skuza](https://github.com/skuza-oss/vodka).
+- [Gamen0ut](https://github.com/Gamen0ut) (pull requests [#54](https://github.com/ACDevkit/Kerosene/pull/54),
+  [#55](https://github.com/ACDevkit/Kerosene/pull/55), [#56](https://github.com/ACDevkit/Kerosene/pull/56),
+  [#57](https://github.com/ACDevkit/Kerosene/pull/57), [#58](https://github.com/ACDevkit/Kerosene/pull/58)): No Key Needed,
+  Refuel and Infinite Fuel; Irredeemable and the Criminal Profile lock; Refill Focus and the natives behind Unlimited
+  Focus; Relationship; the Wanted Level page, 6 stars, Lock Wanted Level, Lock Cash and Lock BuckMe. Each checked in game
+  with its research notes (0.10.1).
+- [lixiangwuxian](https://github.com/lixiangwuxian) ([pull request #35](https://github.com/ACDevkit/Kerosene/pull/35)): the
+  Criminal Profile research (the temperament score, its bands and the game's own setter) and the profile editor (0.10.1).
+- [Kyuhl](https://github.com/Kyuhl) ([pull request #48](https://github.com/ACDevkit/Kerosene/pull/48)): Reveal Map, by
+  finding the game's one fog map in the running game (0.10.1).
+- [Modmee](https://github.com/Modmee) ([Modmee Character Editor](https://github.com/Modmee/modmee-character-editor),
+  GPL-3.0-or-later, used with its author's permission): how Body Shape works, the body controls, size, the pose hook,
+  face shape, clothes fit, bounce and standing height. Kerosene's `bodyshape.cpp` is its own code written from it.
+- KLVS and Z-ROX: the research and data the Modmee Character Editor is built on (the body-control store, the setter and
+  the bone look-up).
+- SixNG by holdmysocks, the library behind OpenVI by TheoBIET (GPL-3.0): the game's own
+  names of the body controls.
+- [xuanwoa](https://github.com/xuanwoa) ([pull request #15](https://github.com/ACDevkit/Kerosene/pull/15)): the translation system (`src/i18n.cpp`, `data/locales`,
+  `docs/TRANSLATING.md`, `tools/validate_locales.py`) and the Simplified Chinese translation.
+- [wangziyi12939](https://github.com/wangziyi12939): an independent zh-CN implementation shared on pull request #15
+  (CJK text width and wrapping, non-Latin titles in the normal font), which the Chinese wrapping follows.
+- [GTA VI Landmarks Data](https://map.gtadb.org) (CC BY 4.0) by gtadb.org and contributors: the positions in
+  `locations.txt`. Changes: reformatted for Kerosene, regions and categories added, only places with a position kept.
+- [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) and [letilav0/VISE](https://github.com/letilav0/VISE)
+  (MIT): how to reach the wallet (Add / Set Cash, BuckMe); VISE and KillianG's gta6-cheat-menu: the weapon carry limits
+  behind Loadouts; VISE: the vehicle mod component the `vmod` probe reads, and the petrol natives behind Refuel and Infinite
+  Fuel (0.10.1).
+- worldsmith by worldsmithh and the worldsmith contributors (GPL-3.0-or-later, used as research, no code taken): how to pay
+  a character's own inventory through the game's transaction, behind Add Cash from $0 and for the character you control
+  (0.10.1; the 1.0.2.1 addresses found by woxa99). Also its way of clearing the wanted level and the heat (the calls and
+  their order), behind Clear Wanted Level.
+- [ChuangHoward902/first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT): the camera fields
+  and call behind First Person.
+- [openrage](https://github.com/ragetools/openrage) (MIT): the blip natives and names behind Game Minimap Blips.
+- [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT): the `CLEAR_AREA` flags and the ambient ped density
+  native used by World; the unlock behind No Key Needed, the way the Relationship is set past the story's range, and the
+  scores Criminal Profile picks (0.10.1).
 
 Each finding was checked against the game exe, and Kerosene's code is its own; `release\THIRD-PARTY.txt` has the
 details and licences. Not affiliated with Rockstar Games or Take-Two. Story mode only; Kerosene never touches online

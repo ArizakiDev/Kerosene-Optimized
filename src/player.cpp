@@ -167,6 +167,50 @@ void setWanted(int level) {
     if (level > 0) PLAYER::VI_RAISE_PLAYER_WANTED_LEVEL(p, level);  // only raises, hence the clear first
 }
 
+// Clear Wanted Level: the stars and the heat. CLEAR_PLAYER_WANTED_LEVEL alone drops the stars, but the police keep the
+// crime (mid-chase it only came down to 5, research/wanted/NOTES.md) and come back. So the police's memory of you goes
+// too: your incident, your records with the law (and your vehicle's), the five kinds of heat on you and the vehicle you
+// use (outfit and appearance among them), your criminal status, the chase difficulty and the reports not yet made.
+// The method (which calls, in which order, with which arguments) is from worldsmith by worldsmithh and the worldsmith
+// contributors (GPL-3.0-or-later, core/src/wanted.rs, clear_all); Kerosene's code is its own. The meanings of the
+// unnamed calls are worldsmith's reading of them, not checked one by one here.
+constexpr int kLaw = 0x11CA4541;  // the law, the group the police records are kept for
+struct Heat { bool records; uint32_t standing; };
+Heat heatOf(const Ped& p) {
+    const bool rec = _UNNAMED::_0x15FA506FF1BA23FF(p, 0, Entity{}, TRUE) || _UNNAMED::_0x15FA506FF1BA23FF(p, 4, Entity{}, TRUE);
+    return {rec, uint32_t(ENTITY::_0x1DF6322485C715F2(p, kLaw, p, TRUE))};
+}
+void clearWantedAndHeat() {
+    const Ped p = game::me();
+    if (!game::exists(p)) return;
+    const Heat before = heatOf(p);
+    const int incident = _UNNAMED::_0xC6083B9EAAA46238(p, 0, FALSE);
+    if (incident != -1 && MISC::IS_INCIDENT_VALID(incident, FALSE)) MISC::DELETE_INCIDENT(incident);
+    PLAYER::CLEAR_PLAYER_WANTED_LEVEL(p);
+    _UNNAMED::_0xA69A47FF7FACE4E7(p, kLaw, FALSE, TRUE);  // records with the law
+    _UNNAMED::_0x26C0FED09E467C98(p);
+    _UNNAMED::_0xD2E370F78B14A944(p, kLaw, Entity{});    // criminal status with the law
+    const int other = _UNNAMED::_0x9AB9EA8A6F0865EC(Entity{});
+    if (other != 0 && other != kLaw) _UNNAMED::_0xD2E370F78B14A944(p, other, Entity{});
+    const Vehicle v = PED::GET_VEHICLE_PED_IS_USING(p, FALSE);
+    for (const Entity& e : {Entity(p), Entity(v)}) {
+        if (!e.a) continue;  // no vehicle
+        for (int kind = 0; kind < 5; ++kind) _UNNAMED::_0x86C2F731EA528E4D(e, kind, Entity{});  // heat, outfit and appearance included
+    }
+    if (v.a) _UNNAMED::_0xD2E370F78B14A944(v, kLaw, Entity{});
+    MISC::_0xDE5E897C76041647(p, TRUE);
+    MISC::_0xDE5E897C76041647(p, FALSE);
+    _UNNAMED::_0x0E31A388B1913533(p, kLaw);
+    _UNNAMED::_0x765EEACC6CBCDD50(p, kLaw, p);
+    _UNNAMED::_0x18C604751D80CE34(p, 0, FALSE);
+    PLAYER::RESET_WANTED_LEVEL_DIFFICULTY(p);
+    _UNNAMED::_0xF5035A70634ED585();
+    AUDIO::CANCEL_ALL_POLICE_REPORTS();
+    const Heat after = heatOf(p);
+    util::log("player: wanted and heat cleared: records %d -> %d, law standing %08X -> %08X", int(before.records),
+              int(after.records), before.standing, after.standing);
+}
+
 void neverWantedChanged() {
     Ped p = game::me();
     if (S.neverWanted) {
@@ -956,12 +1000,13 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                 changed(&State::neverWanted))
         .toggle("Police Ignore You", &S.policeIgnore, "Police won't react to you.", changed(&State::policeIgnore))
         .rememberUnder("player")  // on the Player page before 0.11.0: its remembered value comes back here
-        .action("Clear Wanted Level", "Clears your current wanted level (and puts the usual 5-star cap back after 6 stars). During "
-                "a chase the police may still have the crime and come back at a lower level: Never Wanted ends it for good.", [] {
+        .action("Clear Wanted Level", "Clears your wanted level and the heat the police keep on you: your crime records, the heat "
+                "on your outfit, looks and vehicle, your criminal status and reports not made yet, so they don't come back "
+                "(the way worldsmith does it). Also puts the usual 5-star cap back after 6 stars.", [] {
             sixCapOff();
-            PLAYER::CLEAR_PLAYER_WANTED_LEVEL(game::me());
+            clearWantedAndHeat();
             if (g_lockWanted) g_lockedWanted = 0;
-            util::notify("Wanted level cleared");
+            util::notify("Wanted level and heat cleared");
         })
         .integer("Stars", &S.wanted, 0, 6, 1, "%d", "Pick a level, then Set Wanted Level. 6 is the sixth star, above the game's "
                  "usual cap of 5, the way the game allows it at its highest level.")
