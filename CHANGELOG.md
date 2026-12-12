@@ -5,6 +5,15 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.14.1-alpha (2026-12-12)
+
+**French fixes.**
+
+Fixed
+- **French.** About 750 menu texts, messages and help lines that still showed in English are translated: body shape,
+  Spooner, Map ESP, guards, Quick Menu and more.
+- **One tone.** The 0.14.0 French texts now use "vous", like the rest of the menu.
+
 ## 0.14.0-alpha (2026-12-12)
 
 **Spawn preview and automatic updates.**
