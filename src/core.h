@@ -131,6 +131,8 @@ const std::string& language();
 std::vector<std::string> languages();             // the Language list: each language's own name
 int languageIndex(std::string_view code);         // its place in languages(); 0 (English) for an unknown code
 const char* languageCode(int index);              // "en-US", "zh-CN", "fr-FR"... (English for a bad index)
+bool isRtl();                             // the selected language reads right to left (Persian)
+std::string forDisplay(const std::string& s);  // marks a right-to-left string's base direction for the overlay font
 std::string tr(std::string_view source);
 std::string heading(std::string_view source);     // tr(), in capitals the selected language's way (a page title)
 const char* plural(long long n);                  // "s" for an English plural of n, "" in other languages
