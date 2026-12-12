@@ -330,7 +330,7 @@ extern Settings settings;
 // beside ViceHook.dll, which a ViceHook from 0.11.0 on lets Kerosene change: OptiScaler's overlay is on Insert too), its
 // pad combo Kerosene's (settings.ini reload_plugins_pad).
 enum class Hotkey : uint8_t { Menu, CleanMode, Ghost, Noclip, FirstPerson, Waypoint, UndoTeleport, AutoDrive, VehicleJump,
-                              RestoreCharacter, ReloadPlugins, Count };
+                              RestoreCharacter, Spooner, ReloadPlugins, Count };
 int hotkey(Hotkey h);                       // the key in effect
 int autoHotkey(Hotkey h);                   // the automatic key on this emulator
 const char* hotkeyLabel(Hotkey h);          // "Open / Close Menu"

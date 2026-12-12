@@ -135,6 +135,10 @@ folder.
   wardrobe for that ped), make them flee / attack, or **play as them** (Play As Selected Ped, 0.10.1)
 - **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, every
   weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals, Map ESP (static Open GTA 6 Map markers) and Game Minimap Blips
+  weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals and Game Minimap Blips
+- **Spooner:** place objects, vehicles and peds from a free camera, in the spirit of Menyoo's Object Spooner: point and
+  click to select, hold to drag, the wheel to push and turn, exact position and rotation, freeze, collision, copy, and
+  attach to vehicles so other vehicles hit them. Every key can be changed (by [Kyuhl](https://github.com/Kyuhl))
 - **World:** Clear Area, Reveal Map (0.10.1), freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations.
   Every teleport lands you on the ground (or the water), never under it; a building's roof gives way to the street
   beside it, and the walk-in hotels land at their door
@@ -172,6 +176,40 @@ anything not translated yet shows in English. To translate: [docs/TRANSLATING.md
 gives it no key). The automatic keys avoid each emulator's own; the full list is in
 [release/INSTALL.txt](release/INSTALL.txt). Xbox, PlayStation and Switch Pro pads work over USB or Bluetooth with nothing
 to install, and WASD still drives while the menu is open.
+| Open / close | F7 (F6 under darner, F4 under larp and its forks and Vodka, F5 under Nerr)* | RB + d-pad left (R1 + left) |
+| Move | Up / Down (or Num 8 / 2) | d-pad |
+| Change value / page long lists | Left / Right (Num 4 / 6) | d-pad left / right |
+| Select | Enter (Num 5) | A (cross) |
+| Back | Backspace (Num 0) | B (circle) |
+| Ghost Observer on / off | F9 (F1 under larp, Home under Nerr and MiniXS, F2 under Vodka)* | |
+| Noclip on / off | F11* | |
+| First Person on / off | F5 (F12 under larp, Nerr and Vodka, End under MiniXS: they have their own on F7)* | |
+| Clean recording mode | F8 (F10 under darner, F3 under larp and Vodka, F2 under MiniXS)* | |
+| Noclip | WASD (where the camera looks), Space/E up, Ctrl/Q down, Shift fast, Alt slow | left stick, triggers |
+| Freecam | WASD, Space/E up, Ctrl/Q down, Shift fast, Alt slow, mouse or arrows look, Z/X zoom | left stick, triggers, right stick look |
+| Spooner Mode on / off | F6 (F12 under darner, Home under larp, End under Nerr, F9 under MiniXS, F1 under Vodka)* | |
+| Spooner Mode | WASD, Space/E up, Q down, mouse look; left click select (hold to drag), right click deselect, wheel nearer / farther, Shift / Alt / Ctrl + wheel turn; G ground, F freeze, R level, C copy, V spawn again, T attach, Delete. Changeable on Spooner > Controls | |
+
+\* Hotkeys can be changed in Menu Settings > Hotkeys (press a row, then the new key) or in `Kerosene\settings.ini`
+(`menu_key`, `clean_key`, `ghost_key`, `noclip_key`, `first_person_key`, `spooner_key`: F1-F12, Home, End, Page Up, Page Down, Delete, Num * / - +, Scroll Lock,
+Pause, or `auto`). darner uses F1-F3, F7 and F8 for its own menus; larp F5 (force on-foot), F6 (lets the mouse go), F7
+(its first-person view), F8 (vehicle camera auto-center), F9 and F10 (GIMZZY's build also F2); Nerr F1 to F4 (settings,
+FPS advisor, performance and pipeline panels), F6, F7 (Menyoo), F9 (mouse) and F10; MiniXS F1, F3, F5 to F8, F10 and F12;
+Vodka F5 to F10. Those can't be Kerosene hotkeys there, and a saved key that is one of them goes back to automatic with a
+notification; ViceHook uses ` and Insert.
+Pads, under every layer, USB or Bluetooth, with nothing to install (0.10.2): Xbox pads (and anything Steam Input,
+DS4Windows or an 8BitDo in X mode shows as one), PlayStation pads (DualShock 4, DualSense, DualSense Edge) and Switch Pro
+controllers (8BitDo pads in Switch mode too); under larp and its forks also every other pad the layer reads through
+`SDL3.dll`.
+- **In the menu:** Kerosene reads PlayStation and Switch Pro pads itself (read only: the layer's own reading, rumble and
+  light bar are untouched), and the button labels follow the pad (cross / circle / R1 on a PlayStation pad). While the
+  menu is open the game doesn't get the d-pad, A and B, whichever way the layer reads the pad.
+- **In the game:** a larp without `SDL3.dll` (plain larp's package has none) gets the official one from the larp zip, so
+  larp reads PlayStation and Switch pads itself; a layer's own `SDL3.dll` is never replaced. Under a layer that only reads
+  Xbox pads (VIctory, foxhound, Ocean Drive, darner), Kerosene shows your pad to it as an Xbox pad, inside the game: only
+  when the layer doesn't already read the pad itself (Kerosene checks what the game gets), only in an empty slot, and never
+  while a real Xbox pad, DS4Windows or Steam Input is connected. In-game prompts then show Xbox buttons, and rumble isn't
+  passed on to the pad yet. `pad_emulation=0` in `settings.ini` turns it off.
 
 ## Addons
 

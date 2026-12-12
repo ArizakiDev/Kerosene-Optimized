@@ -730,6 +730,27 @@ Known limits
 
 - **Map ESP** (Visuals > Map ESP): 8,797 static world markers from the Open GTA 6 Map (CC BY 4.0), in five groups, with range, max shown, distance, marker style, opacity and off-screen edge hints. Loaded from `mods\Kerosene\mapmarkers.txt`; no game memory reads, and marker selection is time-sliced. **Show on screen** (on by default) turns the 3D markers, labels and arrows off while leaving the radar and blips alone. Two options, both off by default: **Show on Radar** puts the markers as small dots on the overlay radar, and **Game Map Blips** makes real blips on the minimap and pause map, up to 10 to 200 (default 30) within a separate 100 to 3000 m Blip range, with a per-group style list. Blips go when the option is turned off, in Clean Recording Mode, on Turn Everything Off, or after a native fault (that switches them off for the session); a blip native is the only thing Map ESP calls, and only with Game Map Blips on. One time-sliced selection serves both the on-screen/radar set and the blip set; blip adds and removals share a 0.5 ms per-tick budget, existence checks are swept over 5 s, and the wanted set retargets at most every 2 s or after 50 m of movement. Tested in game on LarpCity v1.3.0-amd, game 1.0.2.1: 200 blips stable, no faults; the loot and weapon style defaults (pink objective, grey investigation) are not yet confirmed visible on the pause map.
 - **Map ESP** menu: the page is grouped into **Categories**, **On Screen**, and **Radar & Pause Map** submenus, with a count of enabled groups, the on-screen state, and the radar/blip state shown on each link. No behaviour or setting keys changed.
+## Unreleased
+
+**Spooner: place objects, vehicles and peds from a free camera** (by [Kyuhl](https://github.com/Kyuhl), first
+released as the [Spooner addon](https://github.com/Kyuhl/spooner-kerosene)).
+
+Added
+- **Spooner** (main menu, and the new **Spooner Mode** hotkey: F6, F12 under darner, Home under larp, End under Nerr,
+  F9 under MiniXS, F1 under Vodka). A free camera with a crosshair and a box around what's under it: left click selects
+  an object, vehicle or ped (a map prop, traffic, or one you spawned), holding drags it with the camera, the wheel
+  pushes it nearer or farther (or flies faster), and Shift / Alt / Ctrl with the wheel turn it. Keys for place on
+  ground, freeze, level, copy, spawn again, attach and delete; every key can be changed on Spooner > Controls.
+- **Spooner > Spawn:** objects from the new `objects.txt`, and every vehicle and ped in Kerosene's lists, at the
+  crosshair, settled on the ground (vehicles on their wheels, peds on their feet). **`objects.txt` is not every object
+  in the game**: GTA VI's lists of model names are obfuscated, so it holds about 4,800 names read from the running game
+  while flying and teleporting across the map, each checked with `IS_MODEL_VALID`. Spawn by Model Name takes any other name or key.
+- **Spooner > Selected:** exact position and rotation, frozen, collision, visible, opacity, duplicate, delete.
+- **Spooner > Attach to Vehicle.** Solid (the default): the Spooner moves it with the vehicle every frame and other
+  vehicles hit it (the game's own attach lets them pass through under every flag); its Moving style gives it the
+  vehicle's speed so they meet it properly. Off: the game's own attach, perfectly smooth.
+- Objects are created like vehicles and peds (`game::createObject`, `vspawn::object`), so World > Clear Area clears
+  them too.
 
 ## 0.10.2-alpha (2026-12-10)
 

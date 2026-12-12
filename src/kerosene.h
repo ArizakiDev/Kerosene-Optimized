@@ -15,6 +15,7 @@
 //   npc.cpp        NPC inspector (director mode)
 //   world.cpp      World, Time & Weather, Mission
 //   freecam.cpp    Detached freecam, Ghost observer
+//   spooner.cpp    Spooner: place, drag, turn and attach objects, vehicles and peds from a free camera
 //   noclip.cpp     Noclip (on foot and in vehicles)
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
@@ -102,6 +103,7 @@ bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehic
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
+bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); addons not told (no object kind)
 bool groundZ(Vector3 at, float* z);
 // What the last aimedEntity() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.
 struct AimInfo {
@@ -130,6 +132,7 @@ std::vector<Vehicle> vehiclesNear(const Ped& who, int max);   // the vehicles in
 // Camera maths. Rotation units of the camera natives are found out in game (see game.cpp).
 bool worldToScreen(Vector3 w, float* sx, float* sy);
 bool rotIsDegrees();                           // best current knowledge
+bool rotUnitsKnown();                          // learnRotationUnits has decided (until then rotIsDegrees guesses degrees)
 void learnRotationUnits();                     // call each frame while the gameplay camera renders
 Vector3 rotToDir(Vector3 rot);                 // forward vector of a camera rotation (order 2)
 
@@ -420,6 +423,16 @@ bool ghostOn();
 bool position(Vector3* out);  // camera position while active
 void recoverAfterReload();
 }  // namespace freecam
+// Spooner (spooner.cpp, 0.10.3, by Kyuhl): Menyoo-style placing of objects, vehicles and peds from a free camera.
+namespace spooner {
+int buildMenu();
+void tick(double now, float dt);  // after freecam::tick
+void drawHud();
+bool active();
+void off();                       // leave Spooner Mode now
+void recoverAfterReload();
+void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
+}  // namespace spooner
 // Noclip: fly you (or the vehicle you're in) through everything; really moves you (noclip.cpp).
 namespace noclip {
 void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows (Player menu)
@@ -769,6 +782,7 @@ std::string status();        // Diagnostics
 namespace vspawn {
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
+bool object(uint64_t key, Vector3 pos, Object* out, std::string* why);  // the Spooner (waits)
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
 int slot();

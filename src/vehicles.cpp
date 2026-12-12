@@ -1106,6 +1106,7 @@ void tick(double now) {
         std::string why;
         if (vehicleJump(now, &why) == VJumpNo::Other) util::notify("%s", why.c_str());
     }
+    if (g_stayOn) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(game::me(), 1);  // every frame: the game puts it back (PR #107, menger288)
     Vehicle v = game::vehicle();
     if (g_hidden.valid() && g_hidden != v) {  // you left (or changed) the vehicle Invisible Vehicle hid: it comes back
         if (game::exists(g_hidden)) ENTITY::SET_ENTITY_VISIBLE(g_hidden, TRUE);
@@ -1124,7 +1125,6 @@ void tick(double now) {
     if (g_autoRepair) repair(v);
     if (g_keepClean) VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
     if (g_engineOn) VEHICLE::SET_VEHICLE_ENGINE_ON(v, TRUE, TRUE, FALSE);
-    if (g_stayOn) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(game::me(), 1);
     if (g_freezeVeh) ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
     if (g_hideVeh) { ENTITY::SET_ENTITY_VISIBLE(v, FALSE); g_hidden = v; }
     if (g_autoFlip && !ENTITY::IS_ENTITY_IN_AIR(v)) {
