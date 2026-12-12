@@ -388,17 +388,17 @@ void shutdown() {
 
 std::string status() {
     std::string why;
-    if (!supported(&why)) return "N/A";
-    if (!g_on) return "Off";
+    if (!supported(&why)) return i18n::tr("N/A");
+    if (!g_on) return i18n::tr("Off");
 #if defined(_WIN32) && defined(_MSC_VER)
-    if (!g_comp) return "Finding camera...";
+    if (!g_comp) return i18n::tr("Finding camera...");
     const char* p = pauseReason();
-    if (!strcmp(p, "freecam")) return "Paused (freecam)";
-    if (!strcmp(p, "vehicle")) return "Paused (in vehicle)";
+    if (!strcmp(p, "freecam")) return i18n::tr("Paused (freecam)");
+    if (!strcmp(p, "vehicle")) return i18n::tr("Paused (in vehicle)");
     const int m = mode();
-    return m == kFirst ? "First person" : "Switching...";
+    return i18n::tr(m == kFirst ? "First person" : "Switching...");
 #else
-    return "N/A";
+    return i18n::tr("N/A");
 #endif
 }
 

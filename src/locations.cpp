@@ -176,7 +176,7 @@ void rebuildList(ui::Menu& m) {
     case SEARCH:
         m.title = i18n::tr("Search Locations");
         m.action("Search...", "Type part of a name, street or area, e.g. \"ocean beach\" or \"gas\".", [] { searchPrompt(); })
-            .val([] { return g_search.empty() ? std::string("(type)") : "\"" + g_search + "\""; });
+            .val([] { return g_search.empty() ? i18n::tr("(type)") : "\"" + g_search + "\""; });
         if (q.empty()) return;
         for (size_t i = 0; i < g_locs.size(); ++i) if (g_locs[i].key.find(q) != std::string::npos) idx.push_back(int(i));
         if (idx.empty()) { m.info("No matches", "Nothing in locations.txt matches that."); return; }

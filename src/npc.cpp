@@ -59,7 +59,7 @@ void hold(Ped p) {
 }
 
 std::string selName() {
-    if (!game::exists(g_sel)) return "none";
+    if (!game::exists(g_sel)) return i18n::tr("none");
     return models::prettyName(peds::nameOf(game::modelOf(g_sel)));
 }
 
@@ -142,7 +142,7 @@ int buildMenu() {
         .toggle("Scan Nearby Peds", &g_scan, "Keep a list of the peds around you, refreshed every second, to cycle through.")
         .integer("Scan Radius", &g_radius, 5, 150, 5, "%d m", "How far the scan looks.")
         .action("Next Ped", "Select the next ped in the scan (nearest first).", [] { select(+1); })
-        .val([] { int i = selIndex(); return g_list.empty() ? std::string("0 found") : util::fmt("%d / %zu", i + 1, g_list.size()); })
+        .val([] { int i = selIndex(); return g_list.empty() ? i18n::tr("0 found") : util::fmt("%d / %zu", i + 1, g_list.size()); })
         .action("Previous Ped", "Select the previous ped in the scan.", [] { select(-1); })
         .action("Select Aimed Ped", "Select the ped you aimed at: aim at them, open the menu and press this (within 20 s).", [] {
             Entity e = game::recentAimedPed(20.0);
