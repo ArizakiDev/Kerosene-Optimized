@@ -866,6 +866,9 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .toggle("Fast Health Regeneration", &S.regen, "Your health refills by itself, fast: 1.5 s after the last hit, from empty to "
                 "full in about 13 s. Never while you're down.")
         .markNew("0.11.0")
+        .toggle("Auto Heal", &S.autoHeal, "Your health goes back to full whenever it falls under the level below. Unlike God Mode you can still be hurt and "
+                "you still see the damage, you just recover at once. It never revives a dead character.")
+        .integer("Auto Heal Below", &S.autoHealBelow, 10, 90, 10, "%d%%", "The health level, as a percentage of your maximum, under which Auto Heal steps in.")
         .action("Armour Vest", "Gives you armour and fills it, whoever you are: the game's armour profile first, then if that "
                 "isn't enough a Body Armor vest (Jason or Lucia through their wardrobe, anyone else on their look). Already "
                 "armoured: refills it.", [] { armourVest(); })
