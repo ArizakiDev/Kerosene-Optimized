@@ -6,6 +6,7 @@
 #include "builds/builds.h"
 
 #include <algorithm>
+#include <cstring>
 
 namespace engine {
 namespace {
@@ -44,6 +45,13 @@ int wantedLevel() {
 bool playerShooting() { return PED::IS_PED_SHOOTING(game::me()) != FALSE; }
 H aimedEntity() { return Hd(game::aimedEntity()); }
 H recentAimedPed(double maxAge) { return Hd(game::recentAimedPed(maxAge)); }
+void aimDiagnostics(int* free, int* lock, int* cone, int* how) {
+    const game::AimInfo& a = game::lastAim();
+    if (free) *free = a.free ? 1 : 0;
+    if (lock) *lock = a.lock ? 1 : 0;
+    if (cone) *cone = a.cone ? 1 : 0;
+    if (how) *how = a.how;
+}
 std::vector<H> nearbyPeds(float radius, int max) {
     std::vector<H> out;
     for (const Ped& p : game::nearbyPeds(radius, max)) out.push_back(Hd(p));
@@ -69,6 +77,118 @@ std::vector<H> vehiclesNear(H ped, int max) {
     return out;
 }
 bool groundZ(Vec3 at, float* z) { return game::groundZ(toVector3(at), z); }
+// Interior natives: none has been confirmed in this game's SDK. Each call is existence-checked and SEH-guarded;
+// a fault leaves that probe unanswered instead of taking the game down.
+namespace {
+constexpr uint64_t kInterior = 0xA89B909E4BE89767ull, kValidInterior = 0xA6086093FE83E4CEull,
+                   kRoomKey = 0x14AD5039F891B91Full, kInteriorScene = 0xAF04EFE13F20E9E6ull;
+}  // namespace
+bool inside(Inside* out) {
+    Inside r;
+    const Entity e = toEntity(player());
+    if (game::nativeOk(kInterior)) {
+        __try {
+            r.id = INTERIOR::GET_INTERIOR_FROM_ENTITY(e);
+            r.nativeAnswered = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            r.fallback = true;
+        }
+    } else {
+        r.fallback = true;
+    }
+    if (r.id > 0 && game::nativeOk(kValidInterior)) {
+        __try {
+            r.valid = INTERIOR::IS_VALID_INTERIOR(r.id) != FALSE ? 1 : 0;
+            r.nativeAnswered = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            r.fallback = true;
+        }
+    }
+    if (game::nativeOk(kRoomKey)) {
+        __try {
+            r.room = uint64_t(INTERIOR::GET_ROOM_KEY_FROM_ENTITY(e));
+            r.nativeAnswered = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            r.fallback = true;
+        }
+    } else {
+        r.fallback = true;
+    }
+    if (game::nativeOk(kInteriorScene)) {
+        __try {
+            r.scene = INTERIOR::IS_INTERIOR_SCENE(e) != FALSE ? 1 : 0;
+            r.nativeAnswered = true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            r.fallback = true;
+        }
+    } else {
+        r.fallback = true;
+    }
+
+    const Vector3 p = game::coords(e);
+    float gz = 0.f;
+    if (groundZ(toVec3(p), &gz)) {
+        r.roofKnown = true;
+        r.roofZ = gz;
+        r.roof = gz > p.z + 2.5f;
+    }
+
+    if (!r.fallback) {
+        const int yes = (r.id > 0 && r.valid ? 1 : 0) + (r.room != 0 ? 1 : 0) + (r.scene != 0 ? 1 : 0);
+        r.positive = yes >= 2;
+    } else {
+        r.positive = r.roof;
+    }
+    if (out) *out = r;
+    return r.positive;
+}
+namespace {
+constexpr uint64_t kShapeStart = 0x5CE1AA79C886F927ull, kShapeResult = 0xAEF704E212175383ull;
+bool g_losFaulted = false;     // any fault in losProbe turns climb probes off for the rest of the session
+double g_losProbeAt = -1.0e9;  // last probe, shared by every caller: at most one per 250 ms
+}  // namespace
+bool losProbe(Vec3 from, Vec3 to, ShapeResult* out, H ignore) {
+    ShapeResult r;
+    if (g_losFaulted || !game::nativeOk(kShapeStart)) return false;
+    // Global throttle: guards probe from one queue, so a whole squad cannot fire shape tests together.
+    const double now = util::now();
+    if (now - g_losProbeAt < 0.25) return false;
+    g_losProbeAt = now;
+    const H ign = ignore.valid() ? ignore : player();
+    int h = -1;
+    __try {
+        h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(toVector3(from), toVector3(to), -1, E(ign), 7);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_losFaulted = true;
+        util::log("bg path: los probe faulted (start); climb probes off for this session, straight go-to only");
+        return false;
+    }
+    // A failed start has no handle to query: never call GET_SHAPE_TEST_RESULT with it.
+    if (h <= 0 || !game::nativeOk(kShapeResult)) return false;
+    // The result native writes four 16-byte cells. They must be 16-byte aligned: handing it ShapeResult's arrays
+    // directly was 8-byte aligned and faulted in the field.
+    alignas(16) uint64_t hit[2] = {}, end[2] = {}, normal[2] = {}, entity[2] = {};
+    __try {
+        r.status = int(SHAPETEST::GET_SHAPE_TEST_RESULT(h, reinterpret_cast<Any>(hit), reinterpret_cast<Any>(end),
+                                                       reinterpret_cast<Any>(normal), reinterpret_cast<Any>(entity), FALSE));
+        r.answered = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_losFaulted = true;
+        util::log("bg path: los probe faulted (result); climb probes off for this session, straight go-to only");
+        return false;
+    }
+    std::memcpy(r.hitRaw, hit, sizeof(hit));
+    std::memcpy(r.endRaw, end, sizeof(end));
+    std::memcpy(r.normalRaw, normal, sizeof(normal));
+    std::memcpy(r.entityRaw, entity, sizeof(entity));
+    r.hit = r.status == 2 && (r.hitRaw[0] & 0xFF) != 0;
+    if (r.hit) {
+        std::memcpy(&r.point, r.endRaw, sizeof(Vec3));
+        r.distance = dist(from, r.point);
+    }
+    if (out) *out = r;
+    return r.answered;
+}
 bool waypoint(Vec3* out) {
     if (!HUD::IS_WAYPOINT_ACTIVE()) return false;  // the pair Teleport to Waypoint uses (tested in game)
     *out = toVec3(MAP::_GET_WAYPOINT_COORDS());
@@ -108,6 +228,24 @@ void setHealth(H e, int v) {
     ENTITY::SET_ENTITY_MAX_HEALTH(E(e), v);
     ENTITY::SET_ENTITY_HEALTH(E(e), v, Entity{}, FALSE, FALSE);
 }
+bool setCanClimb(H e, bool on) {
+    if (!game::nativeOk(0xF706C3B3DB512D59ull)) return false;
+    __try {
+        ENTITY::SET_CAN_CLIMB_ON_ENTITY(E(e), on ? TRUE : FALSE);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool setCanAutoVault(H e, bool on) {
+    if (!game::nativeOk(0x057706287F9B98BBull)) return false;
+    __try {
+        ENTITY::SET_CAN_AUTO_VAULT_ON_ENTITY(E(e), on ? TRUE : FALSE);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 void setInvincible(H e, bool on) {
     ENTITY::SET_ENTITY_INVINCIBLE(E(e), on ? TRUE : FALSE);
     ENTITY::SET_ENTITY_CAN_BE_DAMAGED(E(e), on ? FALSE : TRUE);
@@ -133,6 +271,46 @@ bool isPlayer(H p) { return PED::IS_PED_A_PLAYER(E(p)) != FALSE; }
 bool isHuman(H p) { return PED::IS_PED_HUMAN(E(p)) != FALSE; }
 bool isRagdoll(H p) { return PED::IS_PED_RAGDOLL(E(p)) != FALSE; }
 bool isFalling(H p) { return PED::IS_PED_FALLING(E(p)) != FALSE; }
+bool isClimbing(H p) {
+    if (!game::nativeOk(0xB74019DCAC1734B0ull)) return false;
+    __try {
+        return PED::IS_PED_CLIMBING(E(p)) != FALSE;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool isVaulting(H p) {
+    if (!game::nativeOk(0x0A8CF4A1EE838F2Eull)) return false;
+    __try {
+        return PED::IS_PED_VAULTING(E(p)) != FALSE;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool inWater(H p) {
+    if (!game::nativeOk(0x53BB98DC221A3EDAull)) return false;
+    __try {
+        return ENTITY::IS_ENTITY_IN_WATER(E(p)) != FALSE;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool isSwimming(H p) {
+    if (!game::nativeOk(0xED6A4B3D621CD89Cull)) return false;
+    __try {
+        return PED::IS_PED_SWIMMING(E(p)) != FALSE;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+float heightAboveGround(H p) {
+    if (!game::nativeOk(0x5F709C16F2C4A451ull)) return -1.f;
+    __try {
+        return ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(E(p), FALSE);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1.f;
+    }
+}
 bool isShooting(H p) { return PED::IS_PED_SHOOTING(E(p)) != FALSE; }
 bool isFleeing(H p) { return PED::IS_PED_FLEEING(E(p)) != FALSE; }
 bool inCombatWith(H p, H t) { return PED::IS_PED_IN_COMBAT(E(p), E(t)) != FALSE; }
@@ -175,6 +353,42 @@ void resistKnockdown(H p) {
 void giveWeaponSet(H p, int index) { game::giveWeaponSet(E(p), index); }
 const char* const* weaponSetNames() { return game::kWeaponSetNames; }
 int weaponSetCount() { return game::kWeaponSetCount; }
+namespace {
+constexpr uint64_t kHasWeapon = 0x770BD74372134FD0ull, kHeldWeapon = 0xA8FED2547BDA3A0Full,
+                   kSetCurrentWeapon = 0xAB6883F352096D4Dull, kCombatAbility = 0xC94D0257389DD3F2ull,
+                   kCombatRange = 0x4DC1B684C39F98B8ull;
+}  // namespace
+bool hasWeapon(H p, uint32_t hash) {
+    if (!game::nativeOk(kHasWeapon)) return false;
+    __try { return vh::invoke<BOOL>(kHasWeapon, E(p), hash, 0, FALSE) != FALSE; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+uint32_t heldWeapon(H p) {
+    if (!game::nativeOk(kHeldWeapon)) return 0;
+    __try { return uint32_t(vh::invoke<Hash>(kHeldWeapon, E(p))); }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
+}
+bool setCurrentWeapon(H p, uint32_t hash) {
+    if (!game::nativeOk(kSetCurrentWeapon)) return false;
+    __try { vh::invoke<void>(kSetCurrentWeapon, E(p), hash, TRUE, 0, FALSE, FALSE, 0); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+void setCombatAbility(H p, int ability) {
+    if (!game::nativeOk(kCombatAbility)) return;
+    __try { vh::invoke<void>(kCombatAbility, E(p), ability); }
+    __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+void setCombatRange(H p, int range) {
+    if (!game::nativeOk(kCombatRange)) return;
+    __try { vh::invoke<void>(kCombatRange, E(p), range); }
+    __except (EXCEPTION_EXECUTE_HANDLER) {}
+}
+bool giveWeaponItem(H p, uint32_t hash) {
+    std::string why;
+    const bool ok = vspawn::giveItem(toEntity(p), hash, 1, &why);
+    if (!ok) util::log("bodyguards: give item %08X failed: %s", hash, why.c_str());
+    return ok;
+}
 
 void clearTasks(H p, bool immediately) {
     if (immediately) TASK::CLEAR_PED_TASKS_IMMEDIATELY(E(p), FALSE, FALSE);
@@ -185,6 +399,37 @@ void follow(H p, H leader, Vec3 off, float pace) {
     TASK::TASK_FOLLOW_TO_OFFSET_OF_ENTITY(E(p), E(leader), toVector3(off), pace, -1, 0.75f, TRUE, FALSE, FALSE, FALSE, FALSE);
 }
 void standStill(H p) { TASK::TASK_STAND_STILL(E(p), -1); }
+namespace {
+constexpr uint64_t kGoToCoord = 0x8705C177A43BB734ull, kFaceCoord = 0xF53C7A8EE2256CF5ull;
+}  // namespace
+bool goToCoord(H p, Vec3 at, float speed, H veh, bool stopRange, uint32_t hash, float stopDistance) {
+    if (!game::nativeOk(kGoToCoord)) return false;
+    __try {
+        TASK::TASK_GO_TO_COORD_ANY_MEANS(E(p), toVector3(at), speed, E(veh), stopRange ? TRUE : FALSE,
+                                         static_cast<Hash>(hash), stopDistance);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool faceCoord(H p, Vec3 at, int ms) {
+    if (!game::nativeOk(kFaceCoord)) return false;
+    __try {
+        TASK::TASK_TURN_PED_TO_FACE_COORD(E(p), toVector3(at), ms);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+bool taskClimb(H p, bool force) {
+    if (!game::nativeOk(0xBCAEED0E7626033Dull)) return false;
+    __try {
+        TASK::TASK_CLIMB(E(p), force ? TRUE : FALSE);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
 void leaveVehicle(H p) { TASK::TASK_LEAVE_ANY_VEHICLE(E(p), 0, 0); }
 bool putInVehicle(H p, H v, int seat) {
     PED::SET_PED_INTO_VEHICLE(E(p), E(v), seat);

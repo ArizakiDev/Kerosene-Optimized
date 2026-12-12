@@ -407,7 +407,14 @@ bool isBodyguard(const engine::Handle& e);
 void spawnSquad(int n);
 void dismissAll();
 void logState();
+void logEsp();           // lab bg esp: ESP ped flags and side/group, to explain auto-attack skips
 void labTrace(bool on);  // lab bg trace on|off: what each guard does in a fight, in ViceHook.log
+void labInside();        // lab bg inside: one interior probe dump (natives/roof/verdict/hysteresis)
+void labStation(int mode = -1, int count = -1);  // lab bg station [wait|patrol|off] [N]; -1: dump only
+void labArm();                                   // lab bg arm: selected set and what each guard actually has
+void labRearm();                                 // lab bg rearm: queue a re-arm of every guard
+void labPath();                                  // lab bg path: climb/vault state and raw shape-test cells
+void labClimb(const std::string& mode, int drop);  // lab bg climb on|off|drop N
   // lab: each guard's group, relationship, distance, combat state
 }  // namespace bodyguards
 namespace peds {
@@ -423,6 +430,12 @@ bool enabled();
 }  // namespace speedometer
 // Visuals: ped and vehicle ESP, waypoint marker, crosshair, radar, info panel (visuals.cpp).
 namespace visuals {
+// Bodyguards reads the ESP's existing ped snapshot through these plain types (no link header, no hook code).
+constexpr int kPedCatGang = 1;  // GANG in visuals.cpp's PedCat enum
+struct PedFlags { engine::Handle h; float d; bool hostile, shooting, dead, inVeh; int cat; };
+void forPeds(std::function<void(const PedFlags&)> cb);  // nearest first, within vis_ped_dist, at most 64
+bool pedEspOn();                                       // vis_ped is enabled
+int pedEspRange();                                     // vis_ped_dist
 void load();       // settings.ini: vis_*
 int buildMenu();
 void tick(double now);

@@ -49,13 +49,45 @@ Handle player();                                    // the ped you control
 Handle playerVehicle();                             // the vehicle you're using, or none
 int wantedLevel();
 bool playerShooting();
-Handle aimedEntity();                               // what you're free-aiming at right now
+Handle aimedEntity();                               // what you're aiming at right now (free aim, lock-on, cone)
 Handle recentAimedPed(double maxAgeSeconds);        // the ped you aim at, or aimed at within that time
+void aimDiagnostics(int* free, int* lock, int* cone, int* how);  // flags from the last aim probe
 std::vector<Handle> nearbyPeds(float radius, int max);  // not you, not other players; nearest first
 std::vector<Handle> nearbyVehicles(float radius, int max);  // not the one you're in; nearest first
 std::vector<Handle> pedsNear(Handle ped, int max);       // the game's nearby list of any ped (yours is short, ~16)
 std::vector<Handle> vehiclesNear(Handle ped, int max);   // the vehicles in that ped's nearby list
 bool groundZ(Vec3 at, float* z);
+// Is the player inside? Four probes: the interior id/room/scene natives (unverified in this game, so each one is
+// fault-guarded) and a roof test: groundZ always probes from z=1000, so a ground above the player means cover.
+// A positive native sample needs 2 of 3 probes to agree. If the natives fault or disagree with the outdoors roof
+// test, fallback is set and positive follows the roof test. Neither probe answering leaves positive false and
+// nativeAnswered/roofKnown false; a caller can then keep doing what it was doing.
+struct Inside {
+    int id = 0;               // GET_INTERIOR_FROM_ENTITY (0: none)
+    int valid = 0;            // IS_VALID_INTERIOR(id)
+    uint64_t room = 0;        // GET_ROOM_KEY_FROM_ENTITY
+    int scene = 0;            // IS_INTERIOR_SCENE
+    float roofZ = 0;          // ground probe from z=1000
+    bool roof = false;        // roofZ > player z + 2.5 m
+    bool roofKnown = false;   // the ground probe answered
+    bool nativeAnswered = false;  // at least one of the three interior natives answered
+    bool fallback = false;    // natives faulted or were outvoted by the outdoor roof test
+    bool positive = false;    // inside by the 2-of-3 vote, or by the roof test in fallback
+};
+bool inside(Inside* out);
+// One LOS shape probe. Raw result cells are kept for the lab: only the SDK's status==2 hit bit and the
+// reported end point are interpreted beyond logging.
+struct ShapeResult {
+    int status = 0;
+    bool answered = false;
+    bool hit = false;
+    alignas(16) uint64_t hitRaw[2] = {}, endRaw[2] = {}, normalRaw[2] = {}, entityRaw[2] = {};
+    Vec3 point;
+    float distance = -1.f;
+};
+// ignore: the entity the ray starts inside and must not hit. Default is the player, which is right for the aim
+// probe; climb probes start at a guard, so they pass that guard.
+bool losProbe(Vec3 from, Vec3 to, ShapeResult* out, Handle ignore = {});
 bool waypoint(Vec3* out);                           // false: no waypoint set (z may be 0: not loaded yet)
 void clock(int* hours, int* minutes);               // the game's time of day
 bool playerAiming();                                // free aiming with a weapon (corroborated, not verified)
@@ -91,6 +123,8 @@ bool damagedByAnyPed(Handle e);
 bool damagedBy(Handle victim, Handle attacker);
 void clearDamage(Handle e);                         // forget who last hurt it
 void shieldFrom(Handle e, uint32_t side);           // nobody in that relationship group can hurt it
+bool setCanClimb(Handle e, bool on);                // SET_CAN_CLIMB_ON_ENTITY (fault-guarded)
+bool setCanAutoVault(Handle e, bool on);            // SET_CAN_AUTO_VAULT_ON_ENTITY (fault-guarded)
 }  // namespace entity
 
 // ---- peds ------------------------------------------------------------------------------------
@@ -99,6 +133,11 @@ bool isPlayer(Handle p);
 bool isHuman(Handle p);                             // false for animals (the Animations page filters on it)
 bool isRagdoll(Handle p);
 bool isFalling(Handle p);
+bool isClimbing(Handle p);                          // IS_PED_CLIMBING (fault-guarded)
+bool isVaulting(Handle p);                          // IS_PED_VAULTING (fault-guarded)
+bool inWater(Handle p);                             // IS_ENTITY_IN_WATER (fault-guarded)
+bool isSwimming(Handle p);                          // IS_PED_SWIMMING (fault-guarded)
+float heightAboveGround(Handle p);                  // GET_ENTITY_HEIGHT_ABOVE_GROUND; -1 when it faults
 bool isShooting(Handle p);
 bool isFleeing(Handle p);
 bool inCombatWith(Handle p, Handle target);
@@ -115,12 +154,21 @@ void resistKnockdown(Handle p);                     // bullet hits and bumps don
 void giveWeaponSet(Handle p, int index);            // the game's loadouts, see weaponSetNames()
 const char* const* weaponSetNames();
 int weaponSetCount();
+bool hasWeapon(Handle p, uint32_t hash);            // guarded HAS_PED_GOT_WEAPON
+uint32_t heldWeapon(Handle p);                      // guarded _GET_PED_CURRENT_HELD_WEAPON; 0 if it faults
+bool setCurrentWeapon(Handle p, uint32_t hash);     // guarded SET_CURRENT_PED_WEAPON
+void setCombatAbility(Handle p, int ability);       // guarded SET_PED_COMBAT_ABILITY
+void setCombatRange(Handle p, int range);           // guarded SET_PED_COMBAT_RANGE
+bool giveWeaponItem(Handle p, uint32_t hash);       // worker fiber only: item-async give with ammo, may wait
 
 // Tasks
 void clearTasks(Handle p, bool immediately);
 void fight(Handle p, Handle target);
 void follow(Handle p, Handle leader, Vec3 offset, float pace);  // pace: 1 walk, 2 run, 3 sprint
 void standStill(Handle p);
+bool goToCoord(Handle p, Vec3 at, float speed, Handle veh = Handle{}, bool stopRange = false, uint32_t hash = 0, float stopDistance = 0.f);
+bool faceCoord(Handle p, Vec3 at, int ms);
+bool taskClimb(Handle p, bool force);               // TASK_CLIMB (fault-guarded); needs a climbable surface
 void leaveVehicle(Handle p);
 bool putInVehicle(Handle p, Handle vehicle, int seat);
 void registerTarget(Handle p, Handle target);       // tells a fighting ped about another enemy
