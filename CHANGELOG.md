@@ -16,6 +16,15 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 - Faster: in any language but English, every label, description and footer is now found with one hash lookup instead of
   building a key string and searching a sorted map for each of them on every frame.
 - French: the new rows and Auto Heal are translated.
+## Unreleased
+
+**Heat works while the wanted stars are still on.**
+
+Fixed
+- **Heat did nothing while the wanted stars were still on** ([#113](https://github.com/ACDevkit/Kerosene/issues/113)). Clear
+  Identification and the icon switches said "No heat", and Clear Heat found nothing to clear, until the stars were gone.
+  The police records were there, but their second count (+0xC0) only reaches the first one once the chase ends: 6 / 1
+  or 6 / 5 during it. A record is now taken with a second count from 1 up to the first.
 
 ## 0.11.0-alpha (2026-12-11)
 

@@ -1021,7 +1021,7 @@ static void simRecord(uint8_t* r, bool car) {
     simAt(r, 0x30) = 0x2A7DE5DD; simAt(r, 0x38) = 0xD7476291;      // shirt, trousers
     simAt(r, 0x3C) = 0xA00FC1E4;                                   // weapon group (not touched)
     if (car) { simAt(r, 0x70) = 0xB2380F78; simAt(r, 0x74) = 0x01A1AE9A; }
-    simAt(r, 0xC0) = 6; simAt(r, 0xC4) = 6;                        // a count, twice
+    simAt(r, 0xC0) = 6; simAt(r, 0xC4) = 6;                        // a count, and a second one up to it (6 / 6 in the heat)
     simAt(r, 0xD0) = 0x79899614; simAt(r, 0xD4) = 0x6B1418B5;      // heat tier 3, and its tag
 }
 static int heatRun() {
@@ -1050,9 +1050,9 @@ static int heatRun() {
 
     // Two records of one heat (one seen in a car), and two look-alikes that aren't records.
     uint8_t* a = mem + 0x1000; uint8_t* b = mem + 0x40000; uint8_t* d1 = mem + 0x80000; uint8_t* d2 = mem + 0x90000;
-    simRecord(a, true); simRecord(b, false);
+    simRecord(a, true); simRecord(b, false); simAt(b, 0xC4) = 1;     // b: 6 / 1, as while the stars are still on (#113)
     simRecord(d1, false); simAt(d1, 0x04) = 7;                     // wrong head
-    simRecord(d2, false); simAt(d2, 0xC4) = 5;                     // the count's two copies differ
+    simRecord(d2, false); simAt(d2, 0xC4) = 7;                     // the second count above the first
     n0 = g_notes.size();
     CHECK(flip("Clear Identification"), "Clear Identification");
     frames(30);
