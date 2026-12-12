@@ -599,6 +599,14 @@ void open() {
 namespace {
 std::function<void(int, int)> g_pick;  // pickRow (Key Bindings): the next Enter / A on a row picks it instead of running it
 }  // namespace
+void openAt(int id) {
+    g_nav.clear();
+    push(0);
+    if (id > 0) push(id);
+    g_open = true;
+    reloadThemes();
+    g_snap = true;
+}
 void close() {
     g_open = false;
     g_blockLinger = true;
@@ -1288,6 +1296,8 @@ static void updateInput(double now) {
     const WORD livePad = WORD(g_padNow & ~g_padSwallow);
     auto navPad = [&](int vk, WORD bit) -> std::pair<bool, bool> {
         if ((menuPad & bit) && (livePad & (menuPad & ~bit))) return {false, false};
+        const int quickPad = quick::padCombo();  // the same for the Quick Menu's combo
+        if ((quickPad & bit) && (livePad & (quickPad & ~bit))) return {false, false};
         return {g_down[vk], g_pressedNow[vk]};
     };
     auto raw = [&](int b) -> std::pair<bool, bool> {  // {held, pressed this frame}
@@ -1877,6 +1887,8 @@ void navigate() {
             return;
         }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
+        // Q (pad: X / square): this row on the Quick Menu, or off it.
+        if (!g_pick && (g_pressedNow[kQuickKey] || (g_padNow & ~g_padPrev & 0x4000))) { quick::toggle(f.menu, f.sel); return; }
     }
     if (g_btn[B_BACK].pressed) pop();
 }
@@ -2640,7 +2652,10 @@ void tick(double now, float dt) {
         textInputFrame();
         pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
     } else {
-        if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
+        if (quick::page() > 0 && quick::openPressed()) {
+            if (g_open && currentMenu() == quick::page()) close();
+            else openAt(quick::page());
+        } else if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
         newTick(now);
         // Every key while a hotkey is being set, and (0.11.0) while the Esc that cleared one is held and half a second

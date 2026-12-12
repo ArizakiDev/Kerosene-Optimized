@@ -250,9 +250,11 @@ int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
 int currentRow();                   // the selected row of the current menu, or -1
 void setToggle(Item& it, bool on);  // as a press in the menu: the EXP / N/A gates, then the row's change code
+constexpr int kQuickKey = 'Q';      // Q on a row of the open menu puts it on the Quick Menu (quick.cpp)
 constexpr int kFavoriteKey = 'F';   // F on an on/off row of the open menu makes it a favorite (favorites.cpp)
 extern std::function<bool(int menu, int row)> rowMarked;  // set by favorites.cpp: a mark before a row's label
 void push(int id);
+void openAt(int id);       // open the menu straight on this page (Back goes to the main menu)
 void pop();
 void open();
 void close();

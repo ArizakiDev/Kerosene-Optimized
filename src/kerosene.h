@@ -444,6 +444,18 @@ void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
 }  // namespace noclip
+// Quick Menu (quick.cpp, Syarx, pull request #64): up to ten rows you pick with Q (pad: X), opened with one key or pad combo.
+namespace quick {
+int buildMenu();                    // the Quick Menu page
+int buildSettings();                // Settings > Quick Menu
+int page();                         // the Quick Menu page's id (-1 before buildMenu)
+int key();                          // the key that opens it, 0: none (kept from the game while the menu is open)
+void toggle(int menu, int row);     // Q / pad X on a row: on the Quick Menu, or off it
+bool openPressed();                 // its key or pad combo went down this frame
+WORD padCombo();                    // its pad combo (XINPUT_GAMEPAD_* bits), 0: none
+void readSettings(const util::Ini& ini);
+void writeSettings(util::Ini& ini);
+}  // namespace quick
 namespace favorites { void load(); int buildMenu(); void tick(); }  // F on on/off rows; all on or off at once (favorites.cpp)
 // First Person: the game's own first-person view (firstperson.cpp). Build 1.0.2.1 only, checked and guarded.
 namespace firstperson {
