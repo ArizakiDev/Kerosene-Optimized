@@ -42,6 +42,7 @@ void buildMenus() {
     const int mission = world::buildMission();
     const int addonsM = addons::buildMenu();
     const int settingsM = settingsm::buildMenu();
+    const int favoritesM = favorites::buildMenu();
     (void)locs;
 
     ui::get(spawnerM)
@@ -58,6 +59,7 @@ void buildMenus() {
     ui::get(home).rebuild = [=](ui::Menu& m) {
         m.link("Player", playerM, "God mode, health and abilities, the wanted level and heat, movement (noclip, run speed, super "
                "jump), your clothes, becoming anyone, animations, first person, cash, Jason and Lucia.")
+            .link("Favorites", favoritesM, "The on/off rows you made favorites with F, on any page: all on with one row, and all off again.")
             .link("Weapons", weaponsM, "Every weapon by name, loadouts, infinite ammo, explosive rounds and gun modes.")
             .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, Vehicle Modifications (paint, presets, a police siren, nitrous), performance, "
                   "Grip, Vehicle Jump, fuel and keys, the speedometer.")
@@ -93,6 +95,7 @@ void uiMain() {
     remember::load();
     speedometer::load();
     visuals::load();
+    favorites::load();
     models::load();
     bookmarks::load();
     locations::load();
@@ -133,6 +136,7 @@ void uiMain() {
                 ui::settings.cleanMode = !ui::settings.cleanMode;
                 if (!ui::settings.cleanMode) util::notify("Clean recording mode off");
             }
+            favorites::tick();  // before the features: what it switches takes effect this frame
             // Reload Plugins' pad combo (0.11.0): its key is ViceHook's own, which reloads by itself.
             if (ui::hotkeyPressed(ui::Hotkey::ReloadPlugins)) {
                 util::log("hotkeys: Reload Plugins (pad)");

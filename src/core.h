@@ -201,7 +201,7 @@ struct Item {
     std::string rightHint;               // what it does, for the footer ("Save Here")
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
     std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
-    std::string key;                     // the row's name in settings.ini (Remember Options): its English label (saveAs())
+    std::string key;                     // the row's name in settings.ini (Remember Options, Favorites): its English label (saveAs())
     bool remember = true;                // Remember Options keeps this row's value between sessions (noSave(): it doesn't)
     bool quiet = false;                  // Remember Options sets the value back without running fn (quietRestore())
     const char* newIn = nullptr;         // NEW tag (markNew()): shown while Kerosene is this version, until you've seen it
@@ -247,6 +247,10 @@ struct Menu {
 
 int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
+int currentRow();                   // the selected row of the current menu, or -1
+void setToggle(Item& it, bool on);  // as a press in the menu: the EXP / N/A gates, then the row's change code
+constexpr int kFavoriteKey = 'F';   // F on an on/off row of the open menu makes it a favorite (favorites.cpp)
+extern std::function<bool(int menu, int row)> rowMarked;  // set by favorites.cpp: a mark before a row's label
 void push(int id);
 void pop();
 void open();

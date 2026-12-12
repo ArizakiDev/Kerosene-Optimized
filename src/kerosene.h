@@ -18,6 +18,7 @@
 //   noclip.cpp     Noclip (on foot and in vehicles)
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
+//   favorites.cpp  Favorites: F on an on/off row, then all of them on or off at once
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
@@ -395,6 +396,7 @@ void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
 }  // namespace noclip
+namespace favorites { void load(); int buildMenu(); void tick(); }  // F on on/off rows; all on or off at once (favorites.cpp)
 // First Person: the game's own first-person view (firstperson.cpp). Build 1.0.2.1 only, checked and guarded.
 namespace firstperson {
 bool supported(std::string* why = nullptr);

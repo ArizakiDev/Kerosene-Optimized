@@ -359,6 +359,8 @@ static void refreshThemeLists(const std::vector<std::string>& names) {
             if (it.i == &settings.accent) it.opts = names;
 }
 int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
+int currentRow() { return g_nav.empty() ? -1 : g_nav.back().sel; }
+std::function<bool(int menu, int row)> rowMarked;
 std::string pageName(int id) {
     if (id < 0 || id >= int(g_menus.size())) return std::string();
     const Menu& m = g_menus[size_t(id)];
@@ -2384,6 +2386,10 @@ void drawMenu() {
             float end = drawValue(it, right, rowY, cy, sel);
             uint32_t col = it.badge == Badge::NA ? th::TextMuted : sel ? th::TextSel : th::Text;
             if (it.type == Type::Info && !sel) col = th::TextDim;
+            if (rowMarked && rowMarked(f.menu, idx)) {  // a favorite: a small accent square before its label
+                rect(lx, cy - PY(3), PX(6), PY(6), acc);
+                lx += PX(12);
+            }
             // NEW tags: a pill after the name (the row, or the new page it opens), else a dot (something new further in).
             const bool linkTarget = it.type == Type::Link && it.target >= 0 && it.target < int(g_menus.size());
             const bool pill = rowIsNew(f.menu, it) || (linkTarget && pageIsNew(it.target));
@@ -2519,6 +2525,10 @@ void drawMenu() {
     g_alpha = 1.f;
 }
 }  // namespace
+
+void setToggle(Item& it, bool on) {
+    if (it.type == Type::Toggle && it.b && *it.b != on) adjust(it, +1);
+}
 
 // ---------------------------------------------------------------------------------------------
 //  Frame

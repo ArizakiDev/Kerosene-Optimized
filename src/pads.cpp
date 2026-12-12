@@ -603,7 +603,7 @@ void useStub(StubData* d) {
 // Up to 0.10.1 the open menu kept the whole keyboard from the game (ViceHook's blockGameInput hides every key from
 // GetAsyncKeyState): you couldn't walk or drive with WASD while it was open. As in the VISE port (Kerosene-VISE
 // src/vise/vise_input.cpp, plan step 5, tested on every layer it scanned): with the menu open only the keys the menu
-// uses are kept from the game (arrows, numpad 0 2 4 5 6 8, Enter, Backspace and the menu key); typing in a text box,
+// uses are kept from the game (arrows, numpad 0 2 4 5 6 8, Enter, Backspace, F for Favorites and the menu key); typing in a text box,
 // setting a hotkey, freecam and noclip still keep every key. Every way a layer reads the keyboard is covered:
 //   GetAsyncKeyState, GetKeyState   (larp and its forks poll every key with GetAsyncKeyState)  a blocked key reads 0
 //   GetKeyboardState                a blocked key isn't held (its toggle bit stays)
@@ -759,6 +759,7 @@ void addMenuKeys(BYTE* bits) {
                                 VK_NUMPAD0, VK_NUMPAD2, VK_NUMPAD4, VK_NUMPAD5, VK_NUMPAD6, VK_NUMPAD8,
                                 VK_OEM_MINUS};  // - : Back too (0.11.0)
     for (int vk : kKeys) bits[vk >> 3] |= BYTE(1 << (vk & 7));
+    bits[ui::kFavoriteKey >> 3] |= BYTE(1 << (ui::kFavoriteKey & 7));  // F on a row makes it a favorite (favorites.cpp)
     const int menu = ui::hotkey(ui::Hotkey::Menu);
     if (menu > 0 && menu < 256) bits[menu >> 3] |= BYTE(1 << (menu & 7));
 }
@@ -1413,7 +1414,7 @@ void scanTick() {
     const wchar_t* exeName = wcsrchr(exe, L'\\');
     if (keys > g_keyImports) {
         g_keyImports = keys;
-        util::log("keyboard: with the menu open only its keys (arrows, numpad, Enter, Backspace, %s) are kept from the game, "
+        util::log("keyboard: with the menu open only its keys (arrows, numpad, Enter, Backspace, F, %s) are kept from the game, "
                   "WASD and the rest still reach it: %d keyboard import(s) of %s", ui::keyName(ui::hotkey(ui::Hotkey::Menu)).c_str(),
                   keys, util::toUtf8(exeName ? exeName + 1 : exe).c_str());
     }
