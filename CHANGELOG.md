@@ -5,9 +5,26 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.13.0-alpha (2026-12-12)
+
+**Quick Menu, saved clothing pieces, body shape on NPCs, Persian.**
+
+Added
+- **Quick Menu.** Q (pad: X) on any row adds it, up to ten, with its own key or pad combo (Syarx, #64).
+- **Saved Pieces.** Keep a piece that is not in the catalog, rename or delete it later (woxa99, #74).
+- **Body Shape on NPCs,** with ten preset slots per model (woxa99, #74).
+- **Persian,** with the menu laid out right to left (Danny Shirely, #99).
+
+Changed
+- **Wearing Now** switches a piece off and back on in place. Take Off Everything becomes Put Clothes Back, and restores
+  what was worn (MaximiliumM, #83).
+- **Simplified Chinese** uses the game's own names (lixiangwuxian, #50).
+
+Also in the source: the Stash Bag example addon (Maxello1, #122) and notes for running under larp on a Mac (#79).
+
 ## 0.12.0-alpha (2026-12-12)
 
-**The Kerosene-Optimized release: 0.11.0 plus the community's open pull requests and fixes for open issues.**
+**0.11.0 with the community pull requests and a few fixes of our own.**
 
 Not tested in game: it compiles, and the locale and changelog checks pass. Treat every new row as experimental.
 
@@ -22,9 +39,6 @@ From this fork: Auto Heal; Armour Never Drops; Vehicle > Auto Flip, Keep Clean, 
 every frame, as in #107 by menger288), Freeze Vehicle, Invisible Vehicle; Movement > Explosive Landing (asked for in
 #126); Advanced > Factory Reset (#101); faster translated menu. The update check and update.bat now look at
 ArizakiDev/Kerosene-Optimized, not the original project.
-
-Not merged: #50, #63, #64, #65, #74, #82, #83, #99 (conflicts that need their authors), #98 (same job as #125),
-#107 (covered by Stay On Bikes), #122 (draft), #79 (documentation for a third-party hook).
 
 ### From this fork in detail
 
