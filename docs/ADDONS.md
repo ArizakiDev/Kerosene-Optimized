@@ -68,9 +68,9 @@ Open `ViceHook.log` (next to `ViceHook.dll`) and look for lines starting with `a
 
 ## Try the examples
 
-The Kerosene source has two example addons in `examples\`. Each folder has a `build.bat`: double-click it and it builds
-the `.asi` next to it. You need the same as for building Kerosene: Visual Studio 2022 or newer (Community is free) or
-the Build Tools, with the **Desktop development with C++** workload. Then install the `.asi` as above.
+The Kerosene source has example addons in `examples\`. Each folder includes a Windows build script. You need the
+same as for building Kerosene: Visual Studio 2022 or newer (Community is free) or the Build Tools, with the
+**Desktop development with C++** workload. Then install the `.asi` as above.
 
 - **Example Addon** (`examples\example-addon`, builds `ExampleAddon.asi`): one of each kind of row, a counter that
   runs every frame, settings that are kept between sessions (change *Speed*, wait a moment, press **Insert**: it's still there),
@@ -83,6 +83,11 @@ the Build Tools, with the **Desktop development with C++** workload. Then instal
   the top of the screen counts down to the next one. You can pick which effects are in, change the timing, or fire one
   by hand. *Turn Everything Off* stops it. Meant for offline story mode. It's the example of an addon that changes the
   game itself, so it builds against the ViceHook SDK that ships with Kerosene in `sdk\vicehook`.
+
+- **Stash Bag Addon** (`examples\stash-bag-addon`, builds `build\StashBag.asi`): inspects an equipped stash bag
+  and adds 1, 10, 50, 100, or 1,000 loot units through the game inventory. The add-on verifies how many units the
+  same bag received. For story mode on Xbox game build 1.0.2.1.
+  [Build and test instructions](../examples/stash-bag-addon/README.md).
 
 ## Make your first addon
 
