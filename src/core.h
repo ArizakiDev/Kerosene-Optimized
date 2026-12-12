@@ -131,6 +131,8 @@ const std::string& language();
 std::vector<std::string> languages();             // the Language list: each language's own name
 int languageIndex(std::string_view code);         // its place in languages(); 0 (English) for an unknown code
 const char* languageCode(int index);              // "en-US", "zh-CN", "fr-FR"... (English for a bad index)
+bool isRtl();                             // the selected language reads right to left (Persian)
+std::string forDisplay(const std::string& s);  // marks a right-to-left string's base direction for the overlay font
 std::string tr(std::string_view source);
 std::string heading(std::string_view source);     // tr(), in capitals the selected language's way (a page title)
 const char* plural(long long n);                  // "s" for an English plural of n, "" in other languages
@@ -197,8 +199,8 @@ struct Item {
     int target = -1;
     Badge badge = Badge::None;
     std::function<std::string()> value;  // optional right-hand text (Action/Info/Link)
-    std::function<void()> onRight;       // optional second action, on one press of Right (woxa99, #20): Saved NPCs
-    std::string rightHint;               // what it does, for the footer ("Save Here")
+    std::function<void()> onLeft, onRight;  // optional actions on a single Left or Right press
+    std::string leftHint, rightHint;        // labels for the controls in the footer
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
     std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
     std::string key;                     // the row's name in settings.ini (Remember Options, Favorites): its English label (saveAs())
@@ -235,7 +237,8 @@ struct Menu {
     Menu& exp();                       // marks the last item experimental (EXP badge)
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
-    Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
+    Menu& left(std::function<void()> fn, std::string hint = "Action");
+    Menu& right(std::function<void()> fn, std::string hint = "Action");
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
     Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
@@ -249,9 +252,11 @@ int create(const char* title, const char* image = nullptr);
 Menu& get(int id);
 int currentRow();                   // the selected row of the current menu, or -1
 void setToggle(Item& it, bool on);  // as a press in the menu: the EXP / N/A gates, then the row's change code
+constexpr int kQuickKey = 'Q';      // Q on a row of the open menu puts it on the Quick Menu (quick.cpp)
 constexpr int kFavoriteKey = 'F';   // F on an on/off row of the open menu makes it a favorite (favorites.cpp)
 extern std::function<bool(int menu, int row)> rowMarked;  // set by favorites.cpp: a mark before a row's label
 void push(int id);
+void openAt(int id);       // open the menu straight on this page (Back goes to the main menu)
 void pop();
 void open();
 void close();
@@ -444,3 +449,4 @@ void reset();      // Turn Everything Off / Unload: every visual off, Hide From 
 bool showInClean();  // "Show In Clean Mode": visuals (and Map ESP blips) stay on in Clean Recording Mode
 void dumpMinimap();  // lab mmdump: what Game Minimap Blips sees (every police ped, and the counts) to ViceHook.log
 }  // namespace visuals
+

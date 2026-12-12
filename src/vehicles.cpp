@@ -811,7 +811,7 @@ int buildSpawner() {
     };
     ui::get(g_searchMenu).rebuild = [](ui::Menu& m) {
         m.action("Search...", "Type part of a model name, e.g. \"dom\" for every Dominator.", [] { searchPrompt(g_searchMenu); })
-            .val([] { return ui::get(g_searchMenu).filter.empty() ? std::string("(type)") : "\"" + ui::get(g_searchMenu).filter + "\""; });
+            .val([] { return ui::get(g_searchMenu).filter.empty() ? i18n::tr("(type)") : "\"" + ui::get(g_searchMenu).filter + "\""; });
         if (ui::get(g_searchMenu).filter.empty()) return;
         std::vector<int> all(models::list(models::VEHICLES).size());
         for (size_t i = 0; i < all.size(); ++i) all[i] = int(i);

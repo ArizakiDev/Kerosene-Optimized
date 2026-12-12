@@ -414,6 +414,10 @@ Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *t
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
 Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *this; }
 Menu& Menu::onEnter(std::function<void()> fn) { if (!items.empty()) items.back().enter = std::move(fn); return *this; }
+Menu& Menu::left(std::function<void()> fn, std::string hint) {
+    if (!items.empty()) items.back().onLeft = std::move(fn), items.back().leftHint = std::move(hint);
+    return *this;
+}
 Menu& Menu::noSave() { if (!items.empty()) items.back().remember = false; return *this; }
 Menu& Menu::quietRestore() { if (!items.empty()) items.back().quiet = true; return *this; }
 Menu& Menu::saveAs(std::string key) { if (!items.empty()) items.back().key = std::move(key); return *this; }
@@ -595,6 +599,14 @@ void open() {
 namespace {
 std::function<void(int, int)> g_pick;  // pickRow (Key Bindings): the next Enter / A on a row picks it instead of running it
 }  // namespace
+void openAt(int id) {
+    g_nav.clear();
+    push(0);
+    if (id > 0) push(id);
+    g_open = true;
+    reloadThemes();
+    g_snap = true;
+}
 void close() {
     g_open = false;
     g_blockLinger = true;
@@ -1284,6 +1296,8 @@ static void updateInput(double now) {
     const WORD livePad = WORD(g_padNow & ~g_padSwallow);
     auto navPad = [&](int vk, WORD bit) -> std::pair<bool, bool> {
         if ((menuPad & bit) && (livePad & (menuPad & ~bit))) return {false, false};
+        const int quickPad = quick::padCombo();  // the same for the Quick Menu's combo
+        if ((quickPad & bit) && (livePad & (quickPad & ~bit))) return {false, false};
         return {g_down[vk], g_pressedNow[vk]};
     };
     auto raw = [&](int b) -> std::pair<bool, bool> {  // {held, pressed this frame}
@@ -1433,6 +1447,13 @@ bool textInputActive() { return g_text.active; }
 // ---------------------------------------------------------------------------------------------
 namespace {
 float g_winW = 1920.f, g_winH = 1080.f, g_alpha = 1.f;
+// Right-to-left menus (Persian): while drawMenu builds the menu, x is mirrored inside the menu's own box, and text
+// alignment with it. Glyphs are never flipped: a right-aligned label at x becomes a left-aligned one at the mirrored
+// x, so the row's contents swap sides while every string still reads the right way round.
+bool g_mirror = false;
+float g_mirrorL = 0.f, g_mirrorR = 1.f;
+float MirrorX(float x, float w = 0.f) { return g_mirror ? (g_mirrorL + g_mirrorR - x - w) : x; }
+int MirrorAlign(int align) { return !g_mirror ? align : (align == 0 ? 2 : align == 2 ? 0 : align); }
 
 void updateWindowMetrics() {
     HWND fg = GetForegroundWindow();
@@ -1460,6 +1481,7 @@ float winAspect() { return g_winW / g_winH; }
 void rect(float x, float y, float w, float h, uint32_t c) {
     c = Faded(c);
     if ((c & 0xFFu) == 0) return;
+    x = MirrorX(x, w);
     float x0 = SnapX(x), y0 = SnapY(y), x1 = SnapX(x + w), y1 = SnapY(y + h);
     if (x1 <= x0) x1 = x0 + PX(1);
     if (y1 <= y0) y1 = y0 + PY(1);
@@ -1469,7 +1491,13 @@ void rect(float x, float y, float w, float h, uint32_t c) {
 void text(const std::string& s, float x, float cy, float size, uint32_t c, int align) {
     c = Faded(c);
     if ((c & 0xFFu) == 0 || s.empty()) return;
-    drawText(s.c_str(), x, cy - size * (th::CapCentre - settings.textNudge), size, c, align);
+    const std::string shown = i18n::forDisplay(s);  // base direction for Persian: see i18n::forDisplay
+    drawText(shown.c_str(), MirrorX(x), cy - size * (th::CapCentre - settings.textNudge), size, c, MirrorAlign(align));
+}
+
+// drawImage with the menu mirror applied (the picture itself is never flipped).
+void image(int texture, float x, float y, float w, float h, float opacity) {
+    drawImage(texture, MirrorX(x, w), y, w, h, opacity);
 }
 
 namespace {
@@ -1722,7 +1750,9 @@ float width(const std::string& s, float capH) {
 // Draws s with its capitals centred on cy; align 0 left, 1 centre, 2 right.
 void draw(const std::string& s, float x, float cy, float capH, Set set, float opacity, int align) {
     const float sy = capH / g_cap, sx = sy * (g_winH / g_winW);
-    float pen = x - (align == 1 ? width(s, capH) * 0.5f : align == 2 ? width(s, capH) : 0.f);
+    const float W = width(s, capH);
+    float pen = x - (align == 1 ? W * 0.5f : align == 2 ? W : 0.f);
+    pen = MirrorX(pen, W);  // right-to-left menus: the title block sits on the other side too
     const float top = SnapY(cy - (g_baseline - g_cap * 0.5f) * sy);
     for (size_t i = 0; i < s.size(); ++i) {
         const unsigned char c = (unsigned char)s[i];
@@ -1844,22 +1874,26 @@ void navigate() {
             done(f.menu, f.sel);
             return;
         }
-        if (it.onRight && g_btn[B_RIGHT].pressed && !g_btn[B_SELECT].pressed) {
+        const bool leftAction = it.onLeft && g_btn[B_LEFT].pressed;
+        const bool rightAction = it.onRight && g_btn[B_RIGHT].pressed;
+        if ((leftAction || rightAction) && !g_btn[B_SELECT].pressed) {
             if (gateExperimental(it)) {
-                auto action = it.onRight;  // a copy: the action may rebuild the menu, which replaces this item
+                auto action = leftAction ? it.onLeft : it.onRight;  // the action may rebuild the menu and replace this item
                 action();
             }
             return;
         }
+        const bool left = !it.onLeft && g_btn[B_LEFT].fired;
+        const bool right = !it.onRight && g_btn[B_RIGHT].fired;
         if (it.adjustable()) {
-            // One of the two: an adjustment may refresh the page, and `it` is gone after that.
-            if (g_btn[B_LEFT].fired) adjust(it, -1);
-            else if (g_btn[B_RIGHT].fired) adjust(it, +1);
+            // An adjustment may refresh the page and replace this item.
+            if (left) adjust(it, -1);
+            else if (right) adjust(it, +1);
         } else if (n > th::MaxVisible) {
-            // Long lists: Left / Right jump a page.
+            // Long lists: directions without a row action jump a page.
             int page = th::MaxVisible - 1;
-            if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
-            if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
+            if (left) { f.sel = std::max(0, f.sel - page); g_snap = true; }
+            if (right) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
         }
         if (g_btn[B_SELECT].pressed && g_pick && items[size_t(f.sel)].type != Type::Link) {
@@ -1869,6 +1903,8 @@ void navigate() {
             return;
         }
         if (g_btn[B_SELECT].pressed) { activate(items[size_t(f.sel)]); return; }  // may push / pop
+        // Q (pad: X / square): this row on the Quick Menu, or off it.
+        if (!g_pick && (g_pressedNow[kQuickKey] || (g_padNow & ~g_padPrev & 0x4000))) { quick::toggle(f.menu, f.sel); return; }
     }
     if (g_btn[B_BACK].pressed) pop();
 }
@@ -1987,6 +2023,7 @@ void badge(const char* txt, float right, float cy, uint32_t col, uint32_t textCo
 // Draws the right side of a row; returns where the label must end.
 float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     const uint32_t acc = accent();
+    const bool rtl = i18n::isRtl();  // menu mirroring in drawMenu puts these blocks on the left; keep the arrows' meaning
     float end = right;
     if (it.badge == Badge::NA) {
         const std::string na = i18n::tr("N/A");
@@ -2010,26 +2047,27 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
     case Type::Float: {
         float bw = th::SliderBoxW, bx = right - bw, t = fraction(it);
         uint32_t chev = sel ? acc : th::TextMuted;
-        text("<", bx, cy, th::TextRow, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
-        text(">", right, cy, th::TextRow, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
+        text(rtl ? ">" : "<", bx, cy, th::TextRow, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
+        text(rtl ? "<" : ">", right, cy, th::TextRow, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
         text(valueText(it), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
         float barX = bx + PX(14), barW = bw - PX(28), barY = rowY + th::RowH - PY(5);
         rect(barX, barY, barW, PY(2), th::Track);
-        rect(barX, barY, std::max(PX(2), barW * t), PY(2), sel ? acc : WithA(acc, 0x70));
+        const float fw = std::max(PX(2), barW * t);
+        rect(rtl ? barX + barW - fw : barX, barY, fw, PY(2), sel ? acc : WithA(acc, 0x70));
         end = bx - PX(8);
         break;
     }
     case Type::List: {
         float bw = th::ListBoxW, bx = right - bw;
         uint32_t chev = sel ? acc : th::TextMuted;
-        text("<", bx, cy, th::TextRow, chev, 0);
-        text(">", right, cy, th::TextRow, chev, 2);
+        text(rtl ? ">" : "<", bx, cy, th::TextRow, chev, 0);
+        text(rtl ? "<" : ">", right, cy, th::TextRow, chev, 2);
         text(fit(valueText(it), bw - PX(30), th::TextRow), bx + bw * 0.5f, cy, th::TextRow, sel ? th::TextSel : th::Text, 1);
         end = bx - PX(8);
         break;
     }
     case Type::Link: {
-        text(">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
+        text(rtl ? "<" : ">", right, cy, th::TextRow, sel ? acc : th::TextMuted, 2);
         end = right - PX(18);
         std::string v = it.value ? it.value() : std::string();
         if (!v.empty()) {
@@ -2279,6 +2317,10 @@ void drawMenu() {
     g_alpha = ease;
     const float x = settings.x - (1.f - ease) * 0.015f, w = settings.width;
     float y = settings.y;
+    // Right-to-left language: mirror everything this menu draws inside [x, x + w] (see MirrorX).
+    g_mirror = i18n::isRtl();
+    g_mirrorL = x;
+    g_mirrorR = x + w;
     Frame& f = g_nav.back();
     Menu& m = get(f.menu);
     const int n = int(m.items.size());
@@ -2297,7 +2339,7 @@ void drawMenu() {
         }
     }
     vgrad(x, y, w, th::BannerH, builtinXmas ? xmas::BannerTop : th::BannerTop, builtinXmas ? xmas::BannerBottom : th::BannerBottom);
-    if (g_look.banner >= 0) drawImage(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
+    if (g_look.banner >= 0) image(g_look.banner, x, y, w, th::BannerH, g_alpha * g_look.bannerAlpha);
     // The holiday banner (0.11.0): its pictures when Kerosene\xmas has them, else the plain snow.
     const bool holiday = builtinXmas && xmas::fancy(), fancySnow = snowOn && xmas::fancy();
     const float xt = xmas::clock(snowOn);
@@ -2316,7 +2358,7 @@ void drawMenu() {
     if (logo >= 0) {
         float lh = th::BannerH * 0.70f * g_look.logoScale, lw = lh * logoAspect * (g_winH / g_winW);
         if (lw > w * 0.80f) { lw = w * 0.80f; lh = lw / (logoAspect * (g_winH / g_winW)); }
-        drawImage(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
+        image(logo, SnapX(x + (w - lw) * 0.5f), SnapY(y + (th::BannerH - lh) * 0.45f), lw, lh, g_alpha);
     } else {
         float cx = x + w * 0.5f, cy = y + th::BannerH * 0.46f;
         text("KEROSENE", cx + PX(3), cy + PY(3), 0.044f, WithA(acc2, 0xB0), 1);
@@ -2367,7 +2409,7 @@ void drawMenu() {
     int tt = g_look.pageTitles ? titleTex(m) : -1;
     if (tt >= 0) {
         float h = th::TitleH * 0.66f, tw = h * th::TitleAspect * (g_winH / g_winW);
-        drawImage(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
+        image(tt, SnapX(x + th::PadX), SnapY(tcy - h * 0.5f), tw, h, g_alpha);
     } else {
         std::string title = g_nav.size() == 1 ? i18n::tr("MAIN MENU") : i18n::heading(m.title);
         if (pd::ready() && !hasNonAscii(title)) {
@@ -2395,12 +2437,12 @@ void drawMenu() {
     const float listH = float(std::max(vis, 1)) * th::RowH;
     const bool scroll = n > th::MaxVisible;
     rect(x, y, w, listH, th::Panel);
-    if (g_look.background >= 0) drawImage(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
+    if (g_look.background >= 0) image(g_look.background, x, y, w, listH, g_alpha * g_look.backgroundAlpha);
     if (n == 0) {
         text(i18n::tr(m.filter.empty() ? "(empty)" : "(no matches)"), x + w * 0.5f, y + th::RowH * 0.5f, th::TextRow, th::TextMuted, 1);
     } else {
         float hy = y + g_hl * th::RowH;
-        if (g_look.selection >= 0) drawImage(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
+        if (g_look.selection >= 0) image(g_look.selection, x, hy, w, th::RowH, g_alpha * g_look.selectionAlpha);
         else hgrad(x, hy, w, th::RowH, WithA(selc, 0x58), WithA(selc, 0x1C));
         if (g_look.selBar) {
             rect(x, hy, PX(4), th::RowH, selc);
@@ -2479,7 +2521,7 @@ void drawMenu() {
     float lineH = descSize * 1.38f;
     float descH = PY(12) + lineH * float(std::max<size_t>(lines.size(), 1));
     rect(x, y, w, descH, th::DescBg);
-    if (g_look.description >= 0) drawImage(g_look.description, x, y, w, descH, g_alpha);
+    if (g_look.description >= 0) image(g_look.description, x, y, w, descH, g_alpha);
     hgrad(x, y, w, PY(1), WithA(acc, 0xA0), WithA(acc2, 0x40));
     rect(x, y + PY(6), PX(2), descH - PY(12), acc2);
     for (size_t i = 0; i < lines.size(); ++i)
@@ -2488,27 +2530,34 @@ void drawMenu() {
 
     // 6. Footer
     if (settings.showHints) {
-        bool adj = cur && cur->adjustable();
+        const bool adj = cur && cur->adjustable();
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
-        const bool alternate = cur && (bool(cur->onRight) || pickLink);
+        const bool leftAction = cur && bool(cur->onLeft);
+        const bool rightAction = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
-        bool page = !adj && !alternate && n > th::MaxVisible;
+        const bool page = !adj && !leftAction && !rightAction && n > th::MaxVisible;
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
-        if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
+        if (g_look.footer >= 0) image(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
+        const float hintWidth = w / (leftAction && rightAction ? 3.f : 2.f);
+        footerCell(i18n::tr(g_usingPad ? "D-Pad: Navigate" : "Up/Down: Navigate").c_str(), x, hintWidth, r1, true);
+        if (leftAction)
+            footerCell((i18n::tr(g_usingPad ? "D-Pad Left" : "Left") + ": " + i18n::tr(cur->leftHint)).c_str(),
+                       x + hintWidth, hintWidth, r1, true);
+        if (rightAction)
+            footerCell((i18n::tr(g_usingPad ? "D-Pad Right" : "Right") + ": " + i18n::tr(rightHint)).c_str(),
+                       x + hintWidth * (leftAction ? 2.f : 1.f), hintWidth, r1, true);
+        if (!leftAction && !rightAction) {
+            const char* hint = g_usingPad ? (page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust") : (page ? "Left/Right: Page" : "Left/Right: Adjust");
+            footerCell(i18n::tr(hint).c_str(), x + hintWidth, hintWidth, r1, adj || page);
+        }
         if (!g_usingPad) {
-            footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust")).c_str(),
-                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(i18n::tr(g_pick ? "Enter: Bind This Row" : "Enter: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Backspace / -: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
-            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
-                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
             // position: the bottom button selects, as A does on Xbox). The translated Xbox labels with the button swapped.
             const int fam = util::padFamily();
@@ -2554,6 +2603,7 @@ void drawMenu() {
         text(i18n::tr("Type or Ctrl+V to paste, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
     }
     g_alpha = 1.f;
+    g_mirror = false;
 }
 }  // namespace
 
@@ -2625,7 +2675,10 @@ void tick(double now, float dt) {
         textInputFrame();
         pads::block(VH_BLOCK_KEYBOARD | VH_BLOCK_PAD_NAV);  // typing: every key
     } else {
-        if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
+        if (quick::page() > 0 && quick::openPressed()) {
+            if (g_open && currentMenu() == quick::page()) close();
+            else openAt(quick::page());
+        } else if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
         newTick(now);
         // Every key while a hotkey is being set, and (0.11.0) while the Esc that cleared one is held and half a second
@@ -2658,3 +2711,4 @@ void tick(double now, float dt) {
 }
 
 }  // namespace ui
+

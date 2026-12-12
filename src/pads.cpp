@@ -760,8 +760,11 @@ void addMenuKeys(BYTE* bits) {
                                 VK_OEM_MINUS};  // - : Back too (0.11.0)
     for (int vk : kKeys) bits[vk >> 3] |= BYTE(1 << (vk & 7));
     bits[ui::kFavoriteKey >> 3] |= BYTE(1 << (ui::kFavoriteKey & 7));  // F on a row makes it a favorite (favorites.cpp)
+    bits[ui::kQuickKey >> 3] |= BYTE(1 << (ui::kQuickKey & 7));        // Q: on / off the Quick Menu (quick.cpp)
     const int menu = ui::hotkey(ui::Hotkey::Menu);
     if (menu > 0 && menu < 256) bits[menu >> 3] |= BYTE(1 << (menu & 7));
+    const int quickKey = quick::key();
+    if (quickKey > 0 && quickKey < 256) bits[quickKey >> 3] |= BYTE(1 << (quickKey & 7));
 }
 void addAllKeys(BYTE* bits) {
     for (int vk = 0x08; vk < 0xFF; ++vk) bits[vk >> 3] |= BYTE(1 << (vk & 7));

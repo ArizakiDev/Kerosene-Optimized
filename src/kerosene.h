@@ -444,6 +444,18 @@ void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
 }  // namespace noclip
+// Quick Menu (quick.cpp, Syarx, pull request #64): up to ten rows you pick with Q (pad: X), opened with one key or pad combo.
+namespace quick {
+int buildMenu();                    // the Quick Menu page
+int buildSettings();                // Settings > Quick Menu
+int page();                         // the Quick Menu page's id (-1 before buildMenu)
+int key();                          // the key that opens it, 0: none (kept from the game while the menu is open)
+void toggle(int menu, int row);     // Q / pad X on a row: on the Quick Menu, or off it
+bool openPressed();                 // its key or pad combo went down this frame
+WORD padCombo();                    // its pad combo (XINPUT_GAMEPAD_* bits), 0: none
+void readSettings(const util::Ini& ini);
+void writeSettings(util::Ini& ini);
+}  // namespace quick
 namespace favorites { void load(); int buildMenu(); void tick(); }  // F on on/off rows; all on or off at once (favorites.cpp)
 // First Person: the game's own first-person view (firstperson.cpp). Build 1.0.2.1 only, checked and guarded.
 namespace firstperson {
@@ -717,11 +729,14 @@ std::string list(const std::vector<uint32_t>& categories);
 // KLVS and Z-ROX; the body controls' names from SixNG by holdmysocks. Build 1.0.2.1 only, every call guarded.
 namespace bodyshape {
 int buildMenu();                       // the Body Shape page (linked from the Wardrobe)
+void editPlayer();
+void editNpc(const Ped& p);
 bool supported(std::string* why = nullptr);
 void tick(double now);                 // UI fiber, every frame: holds what is set (nothing when nothing is)
 void off();                            // Unload Kerosene: the character's own body back, settings saved
 void shutdown(bool processExit);       // DllMain detach: our pose callbacks off (no game calls; waits unless the game is exiting)
-void simSet(bool on, int who);         // the simulator only: the menu acts as if the game were there (who 0 Jason, 1 Lucia)
+void simSet(bool on, int who);         // simulator only (who 0 Jason, 1 Lucia)
+void simNpc(uint64_t model);           // simulator only: select an NPC model for the Body Shape menu
 }  // namespace bodyshape
 // Character looks (looks.cpp, 0.10.0, pull request #26 by dschmidt10): any ped in one of its own model's looks
 // (outfit:<model>#look=N), including looks the game never picks at random (cs_mandy's look 1). Build 1.0.2.1 only:
