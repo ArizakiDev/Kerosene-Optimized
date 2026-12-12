@@ -794,6 +794,19 @@ void backTick(double now) {
     // the guard back when it is needed again.
     if (w < 0 || g_st[w].on || !g_back[w].guard || g_back[w].restored || g_back[w].paused || g_applying || jobs::busy()) return;
     if (now - g_controlSince < kAfterControl || CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) return;
+    // A look of the lead's own model (Jason wearing a Jason look): its pieces are the lead's own head and body, so there
+    // is nothing foreign to take off, and guarding them rebuilds the lead forever. Drop the guard.
+    {
+        const uint64_t own = game::modelOf(me);
+        const uint64_t worn = g_back[w].donorModel ? g_back[w].donorModel : g_st[w].model;
+        if (own && worn == own) {
+            util::log("way back: %s's look was of their own model: nothing to guard", whoName(w));
+            g_back[w].guard = false;
+            g_back[w].donor.clear(), g_back[w].donorModel = 0, g_back[w].donorLook = -1;
+            save();
+            return;
+        }
+    }
     if (g_back[w].donor.empty() && g_st[w].model && !g_back[w].learning) {
         // The look's pieces not read yet (a look worn before this build, or the other lead): read once, as a job.
         g_back[w].learning = true;
