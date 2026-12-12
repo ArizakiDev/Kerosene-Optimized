@@ -414,6 +414,10 @@ Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *t
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
 Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *this; }
 Menu& Menu::onEnter(std::function<void()> fn) { if (!items.empty()) items.back().enter = std::move(fn); return *this; }
+Menu& Menu::left(std::function<void()> fn, std::string hint) {
+    if (!items.empty()) items.back().onLeft = std::move(fn), items.back().leftHint = std::move(hint);
+    return *this;
+}
 Menu& Menu::noSave() { if (!items.empty()) items.back().remember = false; return *this; }
 Menu& Menu::quietRestore() { if (!items.empty()) items.back().quiet = true; return *this; }
 Menu& Menu::saveAs(std::string key) { if (!items.empty()) items.back().key = std::move(key); return *this; }
@@ -1844,22 +1848,26 @@ void navigate() {
             done(f.menu, f.sel);
             return;
         }
-        if (it.onRight && g_btn[B_RIGHT].pressed && !g_btn[B_SELECT].pressed) {
+        const bool leftAction = it.onLeft && g_btn[B_LEFT].pressed;
+        const bool rightAction = it.onRight && g_btn[B_RIGHT].pressed;
+        if ((leftAction || rightAction) && !g_btn[B_SELECT].pressed) {
             if (gateExperimental(it)) {
-                auto action = it.onRight;  // a copy: the action may rebuild the menu, which replaces this item
+                auto action = leftAction ? it.onLeft : it.onRight;  // the action may rebuild the menu and replace this item
                 action();
             }
             return;
         }
+        const bool left = !it.onLeft && g_btn[B_LEFT].fired;
+        const bool right = !it.onRight && g_btn[B_RIGHT].fired;
         if (it.adjustable()) {
-            // One of the two: an adjustment may refresh the page, and `it` is gone after that.
-            if (g_btn[B_LEFT].fired) adjust(it, -1);
-            else if (g_btn[B_RIGHT].fired) adjust(it, +1);
+            // An adjustment may refresh the page and replace this item.
+            if (left) adjust(it, -1);
+            else if (right) adjust(it, +1);
         } else if (n > th::MaxVisible) {
-            // Long lists: Left / Right jump a page.
+            // Long lists: directions without a row action jump a page.
             int page = th::MaxVisible - 1;
-            if (g_btn[B_LEFT].fired) { f.sel = std::max(0, f.sel - page); g_snap = true; }
-            if (!it.onRight && g_btn[B_RIGHT].fired) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
+            if (left) { f.sel = std::max(0, f.sel - page); g_snap = true; }
+            if (right) { f.sel = std::min(n - 1, f.sel + page); g_snap = true; }
             clampScroll(f, n);
         }
         if (g_btn[B_SELECT].pressed && g_pick && items[size_t(f.sel)].type != Type::Link) {
@@ -2488,27 +2496,34 @@ void drawMenu() {
 
     // 6. Footer
     if (settings.showHints) {
-        bool adj = cur && cur->adjustable();
+        const bool adj = cur && cur->adjustable();
         const bool pickLink = g_pick && cur && cur->type == Type::Link;  // Key Bindings: Right binds the page
-        const bool alternate = cur && (bool(cur->onRight) || pickLink);
+        const bool leftAction = cur && bool(cur->onLeft);
+        const bool rightAction = cur && (bool(cur->onRight) || pickLink);
         const std::string rightHint = pickLink ? std::string("Bind This Page") : cur ? cur->rightHint : std::string();
-        bool page = !adj && !alternate && n > th::MaxVisible;
+        const bool page = !adj && !leftAction && !rightAction && n > th::MaxVisible;
         float fh = th::FooterRowH;
         rect(x, y, w, fh * 2.f + PY(4), th::FooterBg);
         if (g_look.footer >= 0) drawImage(g_look.footer, x, y, w, fh * 2.f + PY(4), g_alpha);
         hgrad(x, y + fh * 2.f + PY(2), w, PY(2), acc, acc2);
         float r1 = y + PY(2) + fh * 0.5f, r2 = r1 + fh;
+        const float hintWidth = w / (leftAction && rightAction ? 3.f : 2.f);
+        footerCell(i18n::tr(g_usingPad ? "D-Pad: Navigate" : "Up/Down: Navigate").c_str(), x, hintWidth, r1, true);
+        if (leftAction)
+            footerCell((i18n::tr(g_usingPad ? "D-Pad Left" : "Left") + ": " + i18n::tr(cur->leftHint)).c_str(),
+                       x + hintWidth, hintWidth, r1, true);
+        if (rightAction)
+            footerCell((i18n::tr(g_usingPad ? "D-Pad Right" : "Right") + ": " + i18n::tr(rightHint)).c_str(),
+                       x + hintWidth * (leftAction ? 2.f : 1.f), hintWidth, r1, true);
+        if (!leftAction && !rightAction) {
+            const char* hint = g_usingPad ? (page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust") : (page ? "Left/Right: Page" : "Left/Right: Adjust");
+            footerCell(i18n::tr(hint).c_str(), x + hintWidth, hintWidth, r1, adj || page);
+        }
         if (!g_usingPad) {
-            footerCell(i18n::tr("Up/Down: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell((alternate ? i18n::tr("Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "Left/Right: Page" : "Left/Right: Adjust")).c_str(),
-                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             footerCell(i18n::tr(g_pick ? "Enter: Bind This Row" : "Enter: Select").c_str(), x, w / 3.f, r2, true);
             footerCell(i18n::tr("Backspace / -: Back").c_str(), x + w / 3.f, w / 3.f, r2, true);
             footerCell((keyName(hotkey(Hotkey::Menu)) + ": " + i18n::tr("Close")).c_str(), x + w * 2.f / 3.f, w / 3.f, r2, true);
         } else {
-            footerCell(i18n::tr("D-Pad: Navigate").c_str(), x, w * 0.5f, r1, true);
-            footerCell((alternate ? i18n::tr("D-Pad Right") + ": " + i18n::tr(rightHint) : i18n::tr(page ? "D-Pad L/R: Page" : "D-Pad L/R: Adjust")).c_str(),
-                       x + w * 0.5f, w * 0.5f, r1, adj || page || alternate);
             // The labels of the pad in use: Xbox A / B / RB, PlayStation cross / circle / R1, Nintendo B / A / R (by
             // position: the bottom button selects, as A does on Xbox). The translated Xbox labels with the button swapped.
             const int fam = util::padFamily();
@@ -2658,3 +2673,4 @@ void tick(double now, float dt) {
 }
 
 }  // namespace ui
+

@@ -350,6 +350,7 @@ struct Composed { bool built = false; double seconds = 0; std::vector<uint32_t> 
 Composed composeStory(const Ped& sp, const std::vector<uint32_t>& items, const std::vector<uint32_t>& live);
 bool takeOffPed(const Ped p, const std::string who, const uint32_t item, const uint32_t cat, const std::string name, bool quiet = false);
 bool wearOnPed(const Ped p, const std::string who, const uint32_t id, const std::string name, bool quiet = false, uint32_t pack = 0);
+Ped storyLiveTarget();
 std::set<uint32_t> g_giveRefused;  // asked once per session: the give wait is 2 s
 // #75: the outfit's live-look pieces on the story character, checked after the wardrobe's build has landed (dressStoryLive).
 struct LiveResult { int put = 0, off = 0, rounds = 0; std::vector<uint32_t> missing; };
@@ -1166,6 +1167,7 @@ enum class Live { Self, Npc, Story };  // Story (#40): Jason's or Lucia's own pe
 Live g_liveMode = Live::Self;
 Ped g_npc;                     // the NPC Inspector's ped, for Live::Npc
 int g_liveMenu = -1, g_liveWearing = -1, g_liveClothing = -1, g_liveBody = -1, g_liveCat = -1, g_liveOutfits = -1, g_liveLooks = -1;
+int g_savedPiecesMenus[2] = {-1, -1}, g_storySavedPiecesMenus[2] = {-1, -1};
 int g_outfitSave = -1, g_outfitDelete = -1;  // the outfit slots' Save Current As... and Delete pages
 // Extra Pieces (0.11.0): the pieces outside the catalog, grouped (a category, -2 story outfit pieces, -3 phone cases,
 // -1 the kit pieces the game's tables don't place), for Jason / Lucia (g_extraStory) or the live pages' ped.
@@ -1278,14 +1280,124 @@ const std::vector<int>& liveCounts(const Body& b) {
     return g_counts;
 }
 
-// A piece's name: the catalog's, else its category ("jackets piece 0x12345678").
-std::string pieceName(uint32_t item, uint32_t cat) {
-    if (const CatItem* c = catalog(item)) return label(*c);
-    if (const ExtraItem* x = extra(item)) return xlabel(*x);
+std::string pieceCategoryName(uint32_t cat) {
     std::string n = metaped::name(cat);
     for (const char* pre : {"proxy", "alt"})
         if (n.rfind(pre, 0) == 0 && n.size() > strlen(pre)) n = n.substr(strlen(pre));
-    return util::fmt(i18n::tr("%s piece %08X").c_str(), n.c_str(), item);
+    return n;
+}
+
+struct CatalogPiece {
+    uint32_t cat;
+    metaped::PieceKey key;
+    std::string name;
+};
+
+std::wstring savedPiecesPath() { return util::dataDir() + L"saved_pieces.ini"; }
+
+bool validCatalogKey(uint32_t item, const metaped::PieceKey& key) {
+    return item && uint32_t(key.lo) == item && (key.hi >> 24) == 0xFF && key.gender >= 0 && key.gender <= 1;
+}
+
+std::map<uint32_t, CatalogPiece>& savedCatalog() {
+    static auto pieces = [] {
+        std::map<uint32_t, CatalogPiece> out;
+        util::Ini ini;
+        ini.load(savedPiecesPath());
+        for (const auto& [id, value] : ini.kv) {
+            unsigned int cat = 0, hi = 0;
+            unsigned long long lo = 0;
+            int nameAt = 0;
+            if (sscanf(value.c_str(), "%8x|%16llx:%8x|%n", &cat, &lo, &hi, &nameAt) != 3 ||
+                nameAt != 35 || !metaped::listable(cat) || metaped::bodyPart(cat)) continue;
+            const uint32_t item = uint32_t(lo);
+            const metaped::PieceKey key{lo, hi, int((hi >> 4) & 0xF)};
+            if (id != util::fmt("%08X", item) || !validCatalogKey(item, key) || catalog(item) || isBody(item)) continue;
+            std::string name = value.substr(size_t(nameAt));
+            if (!name.empty()) out.emplace(item, CatalogPiece{cat, key, std::move(name)});
+        }
+        return out;
+    }();
+    return pieces;
+}
+
+const CatalogPiece* savedCatalogPiece(uint32_t item) {
+    const auto& pieces = savedCatalog();
+    const auto it = pieces.find(item);
+    return it != pieces.end() ? &it->second : nullptr;
+}
+
+// Catalog edits share the worker queue with capture jobs. Update the menu's copy only after the file is saved.
+bool writeCatalogPiece(uint32_t item, const CatalogPiece* piece) {
+    auto& catalog = savedCatalog();
+    util::Ini ini;
+    const std::wstring path = savedPiecesPath();
+    ini.load(path);
+    const std::string id = util::fmt("%08X", item);
+    if (piece) {
+        ini.set(id, util::fmt("%08X|%016llX:%08X|%s", piece->cat, (unsigned long long)piece->key.lo, piece->key.hi, piece->name.c_str()));
+    } else {
+        const auto row = std::find_if(ini.kv.begin(), ini.kv.end(), [&id](const auto& entry) { return entry.first == id; });
+        if (row != ini.kv.end()) ini.kv.erase(row);
+    }
+    if (!ini.save(path, "# Kerosene saved clothing pieces: item=category|piece key|name\n")) {
+        util::notify("%s", i18n::tr("Could not write saved_pieces.ini.").c_str());
+        return false;
+    }
+    if (piece) catalog.insert_or_assign(item, *piece);
+    else catalog.erase(item);
+    return true;
+}
+
+void renameCatalogPiece(uint32_t item) {
+    const CatalogPiece* piece = savedCatalogPiece(item);
+    if (!piece) return;
+    ui::textInput("Rename saved piece:", piece->name, [item](const std::string& name) {
+        if (name.empty()) return;
+        jobs::post(i18n::tr("Renaming saved piece").c_str(), [item, name] {
+            const CatalogPiece* saved = savedCatalogPiece(item);
+            if (!saved || saved->name == name) return;
+            CatalogPiece renamed = *saved;
+            renamed.name = name;
+            if (!writeCatalogPiece(item, &renamed)) return;
+            util::notify(i18n::tr("Renamed saved piece to %s.").c_str(), name.c_str());
+            ui::refresh();
+        });
+    });
+}
+
+void deleteCatalogPiece(uint32_t item) {
+    const CatalogPiece* piece = savedCatalogPiece(item);
+    if (!piece) return;
+    static uint32_t pending = 0;
+    static double confirmUntil = 0;
+    const double now = util::now();
+    if (pending != item || now >= confirmUntil) {
+        pending = item;
+        confirmUntil = now + 3.0;
+        return util::notify(i18n::tr("Press Left again within 3 s to delete %s.").c_str(), piece->name.c_str());
+    }
+    pending = 0;
+    jobs::post(i18n::tr("Deleting saved piece").c_str(), [item] {
+        const CatalogPiece* saved = savedCatalogPiece(item);
+        if (!saved) return;
+        const std::string name = saved->name;
+        if (!writeCatalogPiece(item, nullptr)) return;
+        util::notify(i18n::tr("Deleted %s from Saved Pieces.").c_str(), name.c_str());
+        ui::refresh();
+    });
+}
+
+int savedPieceGroup(uint32_t cat) {
+    const std::string name = pieceCategoryName(cat);
+    return metaped::hair(cat) || name == "piercings" || name == "hairaccessories" || name == "haircaps" ? 1 : 0;
+}
+
+std::string pieceName(uint32_t item, uint32_t cat) {
+    if (const CatItem* c = catalog(item)) return label(*c);
+    if (const CatalogPiece* c = savedCatalogPiece(item)) return c->name;
+    if (const ExtraItem* x = extra(item)) return xlabel(*x);
+    return util::fmt(i18n::tr("%s piece %08X").c_str(), pieceCategoryName(cat).c_str(), item);
 }
 
 // What a ped wears, one row per piece (the game's alt / proxy copies of a piece share its item), body and face left out.
@@ -1382,6 +1494,34 @@ std::vector<char> loadAll(const std::vector<metaped::PieceKey>& keys, double lim
     }
     return ok;
 }
+
+void saveCatalogPiece(const Ped& p, uint32_t item) {
+    if (p != liveTarget() || !alive(p)) return util::notify("%s", i18n::tr("This character is no longer selected.").c_str());
+    const std::vector<Piece> on = piecesOn(p);
+    const auto it = std::find_if(on.begin(), on.end(), [item](const Piece& q) { return q.item == item; });
+    if (it == on.end()) return util::notify("%s", i18n::tr("This piece is no longer being worn.").c_str());
+    if (catalog(item) || isBody(item) || !metaped::listable(it->cat)) return;
+
+    metaped::PieceKey key = it->key;
+    if (!validCatalogKey(item, key)) metaped::pieceKey(p, item, &key);
+    if (!validCatalogKey(item, key))
+        return util::notify("%s", i18n::tr("This piece has no individual key. Use Outfits or Character Looks to save the full look.").c_str());
+
+    const std::string defaultName = pieceName(item, it->cat);
+    ui::textInput("Name this saved piece:", defaultName, [p, item, cat = it->cat, key, defaultName](const std::string& input) {
+        const std::string name = input.empty() ? defaultName : input;
+        jobs::post(i18n::tr("Checking clothing piece").c_str(), [p, item, cat, key, name] {
+            if (!alive(p)) return util::notify("%s", i18n::tr("This character is no longer available.").c_str());
+            if (!loadAll({allLods(key)}, kLoadWait, p, nullptr)[0])
+                return util::notify(i18n::tr("%s could not be loaded as a separate piece.").c_str(), name.c_str());
+            const CatalogPiece piece{cat, key, name};
+            if (!writeCatalogPiece(item, &piece)) return;
+            util::notify(i18n::tr("Saved %s to the catalog.").c_str(), name.c_str());
+            ui::refresh();
+        });
+    });
+}
+
 // Worker fiber: load these keys together and put them on p. Pieces that went on; *missing: the ones that didn't.
 int wearKeys(const Ped& p, const std::vector<metaped::PieceKey>& keys, std::vector<uint32_t>* missing) {
     std::vector<metaped::PieceKey> k;
@@ -1420,6 +1560,8 @@ std::vector<uint32_t> coveredBy(const Ped& p, uint32_t id, bool story) {
     return off;
 }
 
+bool keyFor(const Ped& p, const metaped::PieceKey& k, metaped::PieceKey* out, std::string* why = nullptr);
+
 // Worker fiber: one catalog piece onto p. quiet (#75: an outfit puts several on and reports once): no notifications.
 // True when the game took the piece (whether or not it shows yet).
 // The key of a piece outside the catalog (kExtras): the game's key builder only knows catalog items, so it's made the way
@@ -1440,7 +1582,11 @@ bool wearOnPed(const Ped p, const std::string who, const uint32_t id, const std:
     std::string why;
     if (!alive(p)) return say(util::fmt(i18n::tr("%s is gone").c_str(), who.c_str()));
     metaped::PieceKey k;
-    if (pack ? !extraKey(p, id, pack, &k) : !metaped::pieceKey(p, id, &k, &why) && !(catalog(id) == nullptr && extraKey(p, id, 0, &k))) {
+    const CatalogPiece* saved = pack ? nullptr : savedCatalogPiece(id);
+    const bool hasKey = pack    ? extraKey(p, id, pack, &k)
+                        : saved ? keyFor(p, saved->key, &k, &why)
+                                : metaped::pieceKey(p, id, &k, &why) || (catalog(id) == nullptr && extraKey(p, id, 0, &k));
+    if (!hasKey) {
         util::log("wardrobe: %s on %s: no key: %s", name.c_str(), who.c_str(), why.c_str());
         return say(util::fmt(i18n::tr("%s: %s can't go on: %s").c_str(), who.c_str(), name.c_str(), why.c_str()));
     }
@@ -1909,10 +2055,10 @@ Outfit capture(const Ped& p, bool sameModelLook = true) {
 }
 // The key of `k`'s piece for p's body: the same key when it was made for the same body, else built again for p (the
 // same item and pack). False: the piece has no version for that body.
-bool keyFor(const Ped& p, const metaped::PieceKey& k, metaped::PieceKey* out) {
+bool keyFor(const Ped& p, const metaped::PieceKey& k, metaped::PieceKey* out, std::string* why) {
     if (k.hi && int((k.hi & 0xFF) >> 4) == metaped::bodyGender(p)) { *out = k; return true; }  // key byte 8: gender << 4 | 1
     if (k.hi && metaped::pieceKey(p, uint32_t(k.lo), out, nullptr, uint32_t(k.lo >> 32))) return true;  // its pack, this body
-    return metaped::pieceKey(p, uint32_t(k.lo), out, nullptr);                                        // the default pack
+    return metaped::pieceKey(p, uint32_t(k.lo), out, why);                                            // the default pack
 }
 // Worker fiber: dress p in an outfit (a saved one, or another ped's look), 1:1: its look first when it has one, then
 // every listed piece the outfit doesn't have off, and the pieces it has that p lacks on. Covering clothes on a ped with
@@ -2223,6 +2369,7 @@ std::string modelName(const Ped& p) {
 }
 
 void addLiveCategories(ui::Menu& m, int group, const Body& body) {
+    m.link("Saved Pieces", g_savedPiecesMenus[group], i18n::tr("Individual pieces saved from Wearing Now."));
     const std::vector<int>& count = liveCounts(body);
     for (int c = 0; c < kCatCount; ++c) {
         if (kCats[c].group != group || !count[size_t(c)]) continue;
@@ -2242,15 +2389,13 @@ void addLiveCategories(ui::Menu& m, int group, const Body& body) {
 }
 
 // The rows of the live wardrobe page (the Wardrobe for a model you became, or NPC Inspector > Clothing).
-void liveRows(ui::Menu& m) {
+void liveRows(ui::Menu& m, int shape) {
     const Ped p = liveTarget();
     const bool ok = alive(p);
     std::string why;
     const bool can = metaped::canWear(&why);
-    m.info(g_liveMode == Live::Self ? "Character" : "Ped",
-           g_liveMode == Live::Self ? "The model you control (became in Model Changer). Jason and Lucia use their own wardrobe here."
-                                    : "The ped selected in the NPC Inspector (or the one you spawned last with the Ped Spawner).",
-           [] { return pedLabel(liveTarget()); });
+    m.info(ok ? pedLabel(p) : i18n::tr("No NPC selected"),
+           g_liveMode == Live::Self ? "The model you control." : "The selected NPC.");
     if (g_liveMode == Live::Npc)  // from woxa99's pull request #20
         m.action(i18n::tr("Select Nearest Ped"), i18n::tr("Dress someone else on this page: the person you face within 10 m, else the "
                  "nearest within 40 m. They become the NPC Inspector's ped too."), [] {
@@ -2262,7 +2407,7 @@ void liveRows(ui::Menu& m) {
             ui::refresh();
         });
     if (!can) m.info("Clothing", why, [] { return i18n::tr("unavailable"); }).na();
-    m.link("Wearing Now", g_liveWearing, i18n::tr("Every piece on this ped, its own clothes included. Select one to take it off."))
+    m.link("Wearing Now", g_liveWearing, i18n::tr("Select a piece to take it off. Press Right to save a piece missing from the catalog."))
         .val([] {
             static double at = 0;
             static Ped who;
@@ -2314,6 +2459,10 @@ void liveRows(ui::Menu& m) {
         .exp();
     m.link("Clothing", g_liveClothing, "Every top, jacket, pair of pants, shoes, hat, glasses, jewellery... Select any piece to put it on.");
     m.link("Hair & Body", g_liveBody, "Hairstyles, hair colour, facial hair, makeup, nails, tattoos, piercings, grills. Select any one to put it on.");
+    m.link("Body Shape", shape, "Adjust this NPC's body size, fat, muscle, face, clothes fit and bounce.", [] {
+        if (g_liveMode == Live::Self) bodyshape::editPlayer();
+        else bodyshape::editNpc(liveTarget());
+    }).exp();
     m.link("Outfits", g_liveOutfits, i18n::tr("Saved outfits of any model, every piece 1:1: wear one, and a ped of another model becomes that model in it. Save what this ped wears in any slot (15, more at the bottom)."));
     if (g_liveMode == Live::Npc) {
         m.action(i18n::tr("Dress Like Me"), i18n::tr("Puts what you're wearing on this ped. Pieces made for the other body are made for its body; "
@@ -2350,19 +2499,36 @@ void liveRows(ui::Menu& m) {
            [] { return std::string("EXP"); });
 }
 
-void buildLiveMenus() {
+void selectStorySavedPiece(const Ped& p, uint32_t item, uint32_t cat, bool wearing, const std::string& name) {
+    if (!alive(p) || p != storyLiveTarget()) return util::notify("%s", i18n::tr("The selected story character isn't available.").c_str());
+    std::string why;
+    if (!metaped::canWear(&why)) return util::notify("%s", i18n::tr(why).c_str());
+    const std::string who = whoLabel();
+    if (!wearing && p == game::me()) keepOff("you put something on");
+    jobs::post((i18n::tr(wearing ? "Undressing" : "Dressing") + " " + who).c_str(), [p, item, cat, wearing, name, who] {
+        if (p != storyLiveTarget() || !alive(p)) return util::notify("%s", i18n::tr("The selected story character isn't available.").c_str());
+        if (wearing) takeOffPed(p, who, item, cat, name);
+        else wearOnPed(p, who, item, name);
+    });
+}
+
+void buildLiveMenus(int shape) {
     g_liveMenu = wardrobe::pedClothingMenu();
     g_liveWearing = ui::create("Wearing Now", "wardrobe_live_wearing");
     g_liveClothing = ui::create("Clothing", "wardrobe_live_clothing");
     g_liveBody = ui::create("Hair & Body", "wardrobe_live_body");
+    g_savedPiecesMenus[0] = ui::create("Saved Pieces", "wardrobe_saved_clothing");
+    g_savedPiecesMenus[1] = ui::create("Saved Pieces", "wardrobe_saved_hair_body");
+    g_storySavedPiecesMenus[0] = ui::create("Saved Pieces", "wardrobe_story_saved_clothing");
+    g_storySavedPiecesMenus[1] = ui::create("Saved Pieces", "wardrobe_story_saved_hair_body");
     g_liveCat = ui::create("Category", "wardrobe_live_category");
     g_liveOutfits = ui::create("Outfits", "wardrobe_live_outfits");
     g_liveLooks = ui::create("Character Looks", "wardrobe_live_looks");
     g_outfitSave = ui::create("Save Current As", "wardrobe_outfit_save");
     g_outfitDelete = ui::create("Delete an Outfit", "wardrobe_outfit_delete");
-    ui::get(g_liveMenu).rebuild = [](ui::Menu& m) {
+    ui::get(g_liveMenu).rebuild = [shape](ui::Menu& m) {
         g_liveMode = Live::Npc;
-        liveRows(m);
+        liveRows(m, shape);
     };
     ui::get(g_liveClothing).rebuild = [](ui::Menu& m) {
         addLiveCategories(m, 0, liveBody());
@@ -2427,6 +2593,43 @@ void buildLiveMenus() {
         }
     };
     ui::get(g_liveBody).rebuild = [](ui::Menu& m) { addLiveCategories(m, 1, liveBody()); };
+    for (int group = 0; group < 2; ++group) {
+        auto savedRows = [group](ui::Menu& m, bool story) {
+            m.action(i18n::tr("Search Saved Pieces"), i18n::tr("Filter by name or item ID."), [] { search(ui::currentMenu()); });
+            if (!m.filter.empty())
+                m.action("Clear Search", "Show all saved pieces.", [] { ui::get(ui::currentMenu()).filter.clear(); ui::refresh(); });
+            const std::string filter = util::lower(m.filter);
+            const Ped target = story ? storyLiveTarget() : liveTarget();
+            const std::vector<Piece> on = alive(target) ? piecesOn(target) : std::vector<Piece>{};
+            size_t count = 0;
+            for (const auto& entry : savedCatalog()) {
+                const uint32_t item = entry.first;
+                const CatalogPiece& c = entry.second;
+                if (savedPieceGroup(c.cat) != group) continue;
+                if (!filter.empty() && util::lower(c.name).find(filter) == std::string::npos &&
+                    util::fmt("0x%08x", item).find(filter) == std::string::npos) continue;
+                const auto worn = std::find_if(on.begin(), on.end(), [item](const Piece& q) { return q.item == item; });
+                const bool wearing = worn != on.end();
+                const uint32_t cat = wearing ? worn->cat : c.cat;
+                m.action(c.name, util::fmt(i18n::tr(wearing ? "%s. Select to take it off. Item 0x%08X." : "%s. Select to put it on. Item 0x%08X.").c_str(),
+                                           pieceCategoryName(cat).c_str(), item),
+                         [story, target, item, cat, wearing, name = c.name] {
+                             if (story) selectStorySavedPiece(target, item, cat, wearing, name);
+                             else if (wearing) liveOff(item, cat, name);
+                             else livePut(item, name);
+                         })
+                    .val([wearing] { return i18n::tr(wearing ? "Wearing" : "Put On"); })
+                    .left([item] { deleteCatalogPiece(item); }, "Delete")
+                    .right([item] { renameCatalogPiece(item); }, "Rename");
+                ++count;
+            }
+            if (!count)
+                m.info(i18n::tr(filter.empty() ? "No saved pieces" : "No matching pieces"),
+                       i18n::tr(filter.empty() ? "Press Right on an uncatalogued piece in an NPC's Wearing Now page to save it." : "Try a different search."));
+        };
+        ui::get(g_savedPiecesMenus[group]).rebuild = [savedRows](ui::Menu& m) { savedRows(m, false); };
+        ui::get(g_storySavedPiecesMenus[group]).rebuild = [savedRows](ui::Menu& m) { savedRows(m, true); };
+    }
     ui::get(g_liveCat).rebuild = [](ui::Menu& m) {
         if (g_liveCatIdx < 0 || g_liveCatIdx >= kCatCount) return;
         const Body body = liveBody();
@@ -2466,6 +2669,8 @@ void buildLiveMenus() {
             m.action(l, util::fmt(i18n::tr("%s. Select to take it off. Item 0x%08X.").c_str(), metaped::name(q.cat).c_str(), q.item),
                      [item, cat, l] { liveOff(item, cat, l); })
                 .val([byKerosene] { return i18n::tr(byKerosene ? "Put On" : "Own"); });
+            if (!catalog(item) && !isBody(item) && metaped::listable(cat))
+                m.right([p, item] { saveCatalogPiece(p, item); }, i18n::tr("Save to Catalog"));
         }
     };
     // Character Looks (0.10.0, pull request #26 by dschmidt10): the model's own looks, any one of them on the ped.
@@ -2597,8 +2802,17 @@ void buildLiveMenus() {
     };
 }
 
+Ped storyLiveTarget() {
+    const uint32_t hash = charHash();
+    const Ped p = PERSCHAR::_GET_PERSCHAR_PED_INDEX(PERSCHAR::VI_GET_PERSISTENT_CHARACTER(hash));
+    if (game::exists(p)) return p;
+    const Ped me = game::me();
+    return game::basePed() == me && game::originalCharacter() == hash ? me : Ped{};
+}
+
 void storyLiveWear(uint32_t id, std::string name) {
-    const Ped p = storyPed();
+    const Ped p = storyLiveTarget();
+    if (!alive(p)) return util::notify("%s", i18n::tr("The selected story character isn't available.").c_str());
     util::log("wardrobe: the game wouldn't add %08X to %s's wardrobe: putting it on the live look", id, whoName());
     unequipReplaced(id);  // the wardrobe pieces it replaces are off in the wardrobe too, so a later wardrobe change keeps it off them
     reload();
@@ -2626,7 +2840,7 @@ bool lookShowing(const Ped& p, int index) {
 }
 std::vector<std::pair<uint32_t, uint32_t>> storyLivePieces() {
     std::vector<std::pair<uint32_t, uint32_t>> out;
-    const Ped p = storyPed();
+    const Ped p = storyLiveTarget();
     if (!game::exists(p)) return out;
     auto it = g_peds.find(pedKey(p));
     if (it == g_peds.end() || it->second.added.empty() || it->second.ped != p) return out;
@@ -2816,7 +3030,7 @@ void phoneCase(uint32_t id, std::string name) {
     });
 }
 void storyLiveOff(uint32_t item, uint32_t cat, std::string name) {
-    const Ped p = storyPed();
+    const Ped p = storyLiveTarget();
     const std::string who = whoLabel();
     jobs::post((i18n::tr("Undressing") + " " + who).c_str(), [p, who, item, cat, name] { takeOffPed(p, who, item, cat, name); });
 }
@@ -3098,9 +3312,9 @@ int buildMenu() {
     g_outfitsMenu = ui::create("Outfits", "wardrobe_outfits");
     g_storySave = ui::create("Save Current As", "wardrobe_outfits_save");
     g_storyDelete = ui::create("Delete an Outfit", "wardrobe_outfits_delete");
-    buildLiveMenus();
     buildLayersMenu();
-    const int shape = bodyshape::buildMenu();  // 0.10.0: Jason's and Lucia's body, face, fit and bounce
+    const int shape = bodyshape::buildMenu();
+    buildLiveMenus(shape);
 
     ui::get(id).rebuild = [clothing, body, shape](ui::Menu& m) {
         // A model you became in Model Changer has no wardrobe: the same page, on its live look (0.10.0).
@@ -3108,7 +3322,7 @@ int buildMenu() {
         if (game::exists(me) && game::basePed() != me) {  // you became another ped (Model Changer)
             g_liveMode = Live::Self;
             g_lastMe = me;
-            liveRows(m);
+            liveRows(m, shape);
             return;
         }
         g_liveMode = Live::Self;  // back from Character Looks (Live::Story): the live pages never keep aiming at the story ped
@@ -3152,7 +3366,7 @@ int buildMenu() {
         m.link("Body Layers", g_layersMenu, "Every layer of the body that isn't clothing (pubic and body hair, brows, lashes, skin details): select one "
                "to take it off, again to put it back. It stays off until you put it back.").exp();
         m.link("Body Shape", shape, "Reshape the character you play: fat and muscle per body part, chest, hips, butt, body size, face shape, "
-               "clothes fit and bounce. Jason and Lucia each keep their own.").exp();
+               "clothes fit and bounce. Jason and Lucia each keep their own.", [] { bodyshape::editPlayer(); }).exp();
         m.link("Outfits", g_outfitsMenu, "Save what you're wearing, change back, or go back to the original outfit.");
         m.action("Restore Story Outfit", "Put back the mission outfit that was on before the first wardrobe change (the prison jumpsuit, for example).",
                  [] { restoreStoryOutfit(); });
@@ -3173,13 +3387,19 @@ int buildMenu() {
     ui::get(clothing).rebuild = [](ui::Menu& m) {
         reload();
         header(m);
+        m.link("Saved Pieces", g_storySavedPiecesMenus[0], i18n::tr("Put shared catalog pieces on the selected character."));
         addCategories(m, 0);
         m.link("Extra Pieces", g_extraMenu, i18n::tr("Pieces the game has outside its clothing catalog: from its kit tables and Jason's and Lucia's "
                "story outfit sets, and the phone cases. They go on the live look (phone cases on the phone)."), [] { g_extraStory = true; })
             .exp()
             .markNew("0.11.0");
     };
-    ui::get(body).rebuild = [](ui::Menu& m) { reload(); header(m); addCategories(m, 1); };
+    ui::get(body).rebuild = [](ui::Menu& m) {
+        reload();
+        header(m);
+        m.link("Saved Pieces", g_storySavedPiecesMenus[1], i18n::tr("Put shared catalog pieces on the selected character."));
+        addCategories(m, 1);
+    };
 
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         if (g_cat < 0 || g_cat >= kCatCount) return;
@@ -3229,7 +3449,7 @@ int buildMenu() {
         reload();
         header(m);
         for (const auto& [item, cat] : storyLivePieces()) {  // on the live look, not in the wardrobe (0.10.0)
-            const std::string l = itemName(item);  // a catalog piece or an extra piece (0.11.0)
+            const std::string l = savedCatalogPiece(item) ? pieceName(item, cat) : itemName(item);
             const uint32_t it = item, ct = cat;
             m.action(l, util::fmt(i18n::tr("Put on by Kerosene, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X.").c_str(), item),
                      [it, ct, l] { storyLiveOff(it, ct, l); })
@@ -3835,3 +4055,4 @@ void testStoryLook(int index) { g_liveMode = Live::Story; liveLook(index); }
 int testStoryLastLook() { return game::exists(persPed()) ? lastLook(persPed()) : -1; }
 
 }  // namespace wardrobe
+
