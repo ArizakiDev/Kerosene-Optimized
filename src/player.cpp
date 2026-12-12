@@ -13,7 +13,7 @@ namespace {
 State S;
 double g_nextSlow = 0;
 double g_lastTick = 0;  // Run Speed frame time
-double g_nextAutoHeal = 0;
+double g_nextAutoHeal = 0, g_nextKeepArmour = 0;
 int g_savedMaxWanted = -1;
 
 void fillVitals(const Ped& p) {
@@ -869,6 +869,9 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .toggle("Auto Heal", &S.autoHeal, "Your health goes back to full whenever it falls under the level below. Unlike God Mode you can still be hurt and "
                 "you still see the damage, you just recover at once. It never revives a dead character.")
         .integer("Auto Heal Below", &S.autoHealBelow, 10, 90, 10, "%d%%", "The health level, as a percentage of your maximum, under which Auto Heal steps in.")
+        .toggle("Armour Never Drops", &S.keepArmour, "While you wear armour, it's topped back up to full twice a second, so it never "
+                "runs out. It doesn't put a vest on you: use Armour Vest first.")
+        .markNew("0.11.1")
         .action("Armour Vest", "Gives you armour and fills it, whoever you are: the game's armour profile first, then if that "
                 "isn't enough a Body Armor vest (Jason or Lucia through their wardrobe, anyone else on their look). Already "
                 "armoured: refills it.", [] { armourVest(); })
@@ -1063,6 +1066,11 @@ void tick(double now) {
         if (hp > 0 && mx > 0 && hp * 100 < mx * S.autoHealBelow) ENTITY::SET_ENTITY_HEALTH(p, mx, Entity{}, FALSE, FALSE);
     }
     if (S.regen) regenTick(p, now);
+    if (S.keepArmour && now >= g_nextKeepArmour && g_vest == Vest::Idle) {  // only a vest you already have: never starts one
+        g_nextKeepArmour = now + 0.5;
+        const float mx = armourMax(p);
+        if (mx > 0 && PED::VI_GET_PED_VITAL(p, kArmourVital) < mx) PED::VI_SET_PED_VITAL(p, mx, kArmourVital);
+    }
     vestTick(p, now);
     if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
         g_nextFocus = now + 0.25;

@@ -21,6 +21,8 @@
 #include <cstring>
 #include <iterator>
 #include <map>
+#include <unordered_map>
+#include <cstdlib>
 
 namespace i18n {
 namespace {
@@ -41,7 +43,10 @@ constexpr Language kLanguages[] = {
     {"tr-TR", "T\xC3\xBCrk\xC3\xA7" "e"},                                   // Türkçe
 };
 std::string g_language = "en-US";
-std::map<std::string, std::string> g_active;  // the selected language's entries; empty for English
+std::unordered_map<std::string, std::string> g_active;  // the selected language's name.* entries; empty for English
+// The selected language's menu texts ("text.<FNV-1a of the English>" keys) by that hash itself: tr() runs for every label,
+// description and footer on every frame, so it looks one up with a hash and no key string (no snprintf, no allocation).
+std::unordered_map<uint64_t, std::string> g_texts;
 
 uint64_t fnv1a(std::string_view s) {
     uint64_t h = 14695981039346656037ull;
@@ -50,12 +55,6 @@ uint64_t fnv1a(std::string_view s) {
         h *= 1099511628211ull;
     }
     return h;
-}
-
-std::string textKey(std::string_view source) {
-    char b[32];
-    snprintf(b, sizeof(b), "text.%016llX", static_cast<unsigned long long>(fnv1a(source)));
-    return b;
 }
 
 std::map<std::string, std::string> readLocale(const std::string& file) {
@@ -127,6 +126,7 @@ bool hasPercentN(const std::string& s) {
 bool setLanguage(const std::string& requested) {
     const std::string selected = languageCode(languageIndex(requested));
     g_active.clear();
+    g_texts.clear();
     if (selected != "en-US") {
         const std::map<std::string, std::string> english = readLocale("en-US.ini");
         int dropped = 0;
@@ -141,9 +141,15 @@ bool setLanguage(const std::string& requested) {
                     continue;
                 }
             }
+            // "text.<16 hex digits>" keys go to the hash table tr() reads; the rest (name.*) stay keyed by string.
+            if (p.first.size() == 21 && p.first.compare(0, 5, "text.") == 0) {
+                char* end = nullptr;
+                const uint64_t h = std::strtoull(p.first.c_str() + 5, &end, 16);
+                if (end && *end == 0) { g_texts[h] = p.second; continue; }
+            }
             g_active[p.first] = p.second;
         }
-        util::log("i18n: %s loaded, %zu entries (%d dropped for a format mismatch)", selected.c_str(), g_active.size(), dropped);
+        util::log("i18n: %s loaded, %zu entries (%d dropped for a format mismatch)", selected.c_str(), g_active.size() + g_texts.size(), dropped);
     }
     g_language = selected;
     return selected == requested || requested.empty();
@@ -201,8 +207,9 @@ std::string tr(std::string_view source) {
     if (source.empty()) return {};
     // English (no entries loaded): nothing to look up. This runs for every label, description and footer the menu
     // draws each frame, so skipping the hash, the key string and the map search is a saving on every one of them.
-    if (g_active.empty()) return std::string(source);
-    return lookup(textKey(source), source);
+    if (g_texts.empty()) return std::string(source);
+    const auto it = g_texts.find(fnv1a(source));
+    return it == g_texts.end() ? std::string(source) : it->second;
 }
 
 std::string name(const char* domain, std::string_view id, std::string_view fallback) {

@@ -47,6 +47,10 @@ bool g_spawnJob = false;
 
 // ---- options state ----
 bool g_god = false, g_autoRepair = false;
+// 0.11.1: more of Protection & Repair. Each one is applied on the half-second pass only while it's on, and undone when it goes off.
+bool g_autoFlip = false, g_keepClean = false, g_engineOn = false, g_stayOn = false, g_hideVeh = false, g_freezeVeh = false;
+int g_flipVotes = 0;   // consecutive checks the vehicle was found upside down (Auto Flip waits for two, so a roll in a jump isn't undone)
+Vehicle g_hidden;      // the vehicle Invisible Vehicle hid, so it's shown again when you leave it or switch the option off
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
 double g_nextSlow = 0;
@@ -903,7 +907,8 @@ int buildOptions() {
               "(police and taxi versions too), the tracker, a police siren, nitrous.")
         .link("Performance", perfM, "Engine power, top speed, Grip (a downforce), Max Performance, a speed boost and a dead stop.")
         .link("Vehicle Jump", jumpM, "The vehicle you drive hops 1-10 m on a key you pick, the same height on a bike or a truck.")
-        .link("Protection & Repair", protM, "Indestructible, kept repaired, and fixed tyres.")
+        .link("Protection & Repair", protM, "Indestructible, kept repaired and clean, flipped back on its wheels, engine always on, "
+              "fixed tyres, stay on bikes, freeze and hide the vehicle.")
         .val([] { return std::string(g_god ? "Indestructible" : ""); })
         .link("Fuel & Keys", fuelM, "Refuel, Infinite Fuel, and starting any car without the Key Cloner.")
         .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check.")
@@ -975,6 +980,31 @@ int buildOptions() {
             }
         })
         .toggle("Auto Repair", &g_autoRepair, "Keep the vehicle you're in fully repaired.")
+        .toggle("Auto Flip", &g_autoFlip, "If your vehicle ends up on its roof or its side on the ground, it's put back on its wheels "
+                "after a second. Never in the air, so a stunt or a flight isn't undone.")
+        .markNew("0.11.1")
+        .toggle("Keep Clean", &g_keepClean, "The vehicle you're in stays spotless: its dirt is washed off twice a second.")
+        .markNew("0.11.1")
+        .toggle("Engine Always On", &g_engineOn, "The engine of the vehicle you're in stays running.")
+        .markNew("0.11.1")
+        .toggle("Stay On Bikes", &g_stayOn, "You can't be knocked off a bike or a quad by a crash or a hit.", [] {
+            const Ped p = game::me();
+            if (!g_stayOn && p.valid()) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(p, 0);
+        })
+        .markNew("0.11.1")
+        .toggle("Freeze Vehicle", &g_freezeVeh, "Locks the vehicle you're in where it is (you can still look around and get out).", [] {
+            const Vehicle v = game::vehicle();
+            if (!g_freezeVeh && v.valid()) ENTITY::FREEZE_ENTITY_POSITION(v, FALSE);
+        })
+        .noSave()  // never frozen by itself at a game start (Remember Options)
+        .markNew("0.11.1")
+        .toggle("Invisible Vehicle", &g_hideVeh, "Hides the vehicle you're in (you keep driving it). It's shown again when you switch "
+                "this off or get out.", [] {
+            if (!g_hideVeh && g_hidden.valid() && game::exists(g_hidden)) ENTITY::SET_ENTITY_VISIBLE(g_hidden, TRUE);
+            if (!g_hideVeh) g_hidden = Vehicle{};
+        })
+        .noSave()
+        .markNew("0.11.1")
         .action("Fix Tyres", "Repair every tyre.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, t);
@@ -1040,7 +1070,11 @@ void tick(double now) {
         if (vehicleJump(now, &why) == VJumpNo::Other) util::notify("%s", why.c_str());
     }
     Vehicle v = game::vehicle();
-    if (!v.valid()) { g_gripMs = -1; return; }
+    if (g_hidden.valid() && g_hidden != v) {  // you left (or changed) the vehicle Invisible Vehicle hid: it comes back
+        if (game::exists(g_hidden)) ENTITY::SET_ENTITY_VISIBLE(g_hidden, TRUE);
+        g_hidden = Vehicle{};
+    }
+    if (!v.valid()) { g_gripMs = -1; g_flipVotes = 0; return; }
     if (g_power > 0) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kPower[g_power]);
     downforce(v);
     if (now < g_nextSlow) return;
@@ -1051,6 +1085,17 @@ void tick(double now) {
         VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, FALSE);
     }
     if (g_autoRepair) repair(v);
+    if (g_keepClean) VEHICLE::SET_VEHICLE_DIRT_LEVEL(v, 0.f);
+    if (g_engineOn) VEHICLE::SET_VEHICLE_ENGINE_ON(v, TRUE, TRUE, FALSE);
+    if (g_stayOn) PED::SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE(game::me(), 1);
+    if (g_freezeVeh) ENTITY::FREEZE_ENTITY_POSITION(v, TRUE);
+    if (g_hideVeh) { ENTITY::SET_ENTITY_VISIBLE(v, FALSE); g_hidden = v; }
+    if (g_autoFlip && !ENTITY::IS_ENTITY_IN_AIR(v)) {
+        const Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
+        if (std::fabs(r.x) > 100.f || std::fabs(r.y) > 100.f) {
+            if (++g_flipVotes >= 2) { ENTITY::SET_ENTITY_ROTATION(v, game::vec(0, 0, r.z), 2, TRUE); g_flipVotes = 0; }
+        } else g_flipVotes = 0;
+    } else g_flipVotes = 0;
     static Vehicle s_topApplied;
     if (g_topSpeed > 0 && s_topApplied != v) {
         VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(g_topSpeed));  // once per vehicle you get into

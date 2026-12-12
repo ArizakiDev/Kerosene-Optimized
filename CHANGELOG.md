@@ -5,6 +5,18 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.11.1-alpha (2026-12-12)
+
+**More ways to keep your vehicle and your armour in shape, Auto Heal, and a faster translated menu.**
+
+- Vehicle > Protection & Repair: Auto Flip (back on its wheels a second after it lands upside down, never in the air), Keep
+  Clean, Engine Always On, Stay On Bikes, Freeze Vehicle and Invisible Vehicle.
+- Health & Abilities: Armour Never Drops (tops up armour you already wear) and Auto Heal with its threshold (from the
+  Kerosene-Optimized fork).
+- Faster: in any language but English, every label, description and footer is now found with one hash lookup instead of
+  building a key string and searching a sorted map for each of them on every frame.
+- French: the new rows and Auto Heal are translated.
+
 ## 0.11.0-alpha (2026-12-11)
 
 **Become anyone and keep the story, outfits that come back 1:1, any menu row on a key, Auto Drive, Super Jump, Heat,
