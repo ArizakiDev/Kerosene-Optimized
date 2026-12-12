@@ -19,6 +19,7 @@
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
 //   favorites.cpp  Favorites: F on an on/off row, then all of them on or off at once
+//   aimbot.cpp     Aim Assist: target selection, silent shots and lock indicators
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
@@ -528,6 +529,10 @@ namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
 namespace weapons  {
+constexpr uint32_t kUnarmed = 0x5595784Fu;
+uint32_t currentWeapon(const Ped& p);
+enum class ProbeResult { Incomplete, Clear, Hit };
+ProbeResult probeLine(Vector3 from, Vector3 to, const Ped& ignore, Vector3& at, Entity& hitEnt);
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
@@ -537,6 +542,15 @@ void testImpact(int mode);
 std::string giveWithFit(uint32_t weapon, int mode);  // lab wfit: one give with an explicit landing mode (0 keep, 1 swap, 2 store)
 std::string loadoutState();                         // lab loadout: what you carry, by kind and carry class
 std::string carryState(const std::string& arg);     // lab carry [on|off]
+}
+namespace aimbot {
+int buildMenu();
+void readSettings(const util::Ini& ini);
+void writeSettings(util::Ini& ini);
+void tick(double now);
+void draw();
+void reset();     // Turn Everything Off and Unload: remember that Aim Assist is off
+void shutdown();  // DLL detach: discard the lock and pending shot without writing settings
 }
 // Weapon carry limits and classes (carry.cpp): the game's 2 long guns / 2 handguns / 1 melee. Raising the limits is lab research only.
 namespace carry {

@@ -309,6 +309,7 @@ void load() {
                   ui::keyName(ui::hotkey(h)).c_str());
         util::toast("%s: %s is %s, so it's %s now", ui::hotkeyLabel(h), was.c_str(), who.c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
+    aimbot::readSettings(ini);
     addons::readSettings(ini);
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
@@ -338,6 +339,7 @@ void save() {
             ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyName(s.keys[i]) : std::string(s.keys[i] < 0 ? "none" : "auto"));
         ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] ? ui::padComboName(s.pads[i], true) : std::string(i ? "none" : "auto"));
     }
+    aimbot::writeSettings(ini);
     addons::writeSettings(ini);
     ini.save(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                      "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
@@ -439,6 +441,7 @@ int buildMenu() {
             player::reset();
             world::reset();
             visuals::reset();
+            aimbot::reset();
             npc::reset();
             vautodrive::reset();
             bodyshape::off();
@@ -498,6 +501,7 @@ int buildMenu() {
             player::reset();
             world::reset();
             visuals::reset();
+            aimbot::reset();
             npc::reset();
             vautodrive::reset();
             util::notify("All Kerosene effects off");
