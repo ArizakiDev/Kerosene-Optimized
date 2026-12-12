@@ -1363,9 +1363,31 @@ char charFor(int vk, bool shift) {
     return 0;
 }
 
+constexpr size_t kTextMax = 40;  // characters a text box takes (typed or pasted)
+
+// The clipboard's text for a text box: its first line, printable ASCII only (what typing gives; the box removes one byte
+// per Backspace), spaces at the ends trimmed. Empty when the clipboard has no text.
+std::string clipboardLine() {
+    std::string out;
+#ifdef _WIN32
+    if (!OpenClipboard(nullptr)) return out;
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT)) {
+        if (const wchar_t* w = static_cast<const wchar_t*>(GlobalLock(h))) {
+            for (size_t i = 0; w[i] && w[i] != L'\r' && w[i] != L'\n' && i < 4096; ++i)
+                if (w[i] == L'\t') out += ' ';
+                else if (w[i] >= 32 && w[i] < 127) out += char(w[i]);
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+#endif
+    return util::trim(out);
+}
+
 void textInputFrame() {
     if (!g_text.active) return;
     const bool shift = g_down[VK_SHIFT] || g_down[VK_LSHIFT] || g_down[VK_RSHIFT];
+    const bool ctrl = g_down[VK_CONTROL] || g_down[VK_LCONTROL] || g_down[VK_RCONTROL];
     for (int vk = 1; vk < 256; ++vk) {
         if (!g_pressedNow[vk]) continue;
         if (vk == VK_RETURN || vk == VK_GAMEPAD_A) {
@@ -1383,8 +1405,17 @@ void textInputFrame() {
             if (!g_text.value.empty()) g_text.value.pop_back();
             continue;
         }
+        if (ctrl) {  // Ctrl+V pastes; other Ctrl+letters type nothing (Ctrl+A isn't an "a")
+            if (vk == 'V') {
+                const std::string clip = clipboardLine();
+                const size_t room = kTextMax > g_text.value.size() ? kTextMax - g_text.value.size() : 0;
+                g_text.value += clip.substr(0, room);
+                if (clip.size() > room) util::notify("Pasted text cut to %d characters", int(kTextMax));
+            }
+            continue;
+        }
         char c = charFor(vk, shift);
-        if (c && g_text.value.size() < 40) g_text.value += c;
+        if (c && g_text.value.size() < kTextMax) g_text.value += c;
     }
 }
 }  // namespace
@@ -2520,7 +2551,7 @@ void drawMenu() {
         rect(bx + PX(12), by + PY(32), bw - PX(24), PY(28), 0x1A1428FF);
         bool caret = std::fmod(util::now(), 1.0) < 0.55;
         text(fit(g_text.value, bw - PX(48), th::TextRow) + (caret ? "|" : " "), bx + PX(20), by + PY(46), th::TextRow, th::TextSel, 0);
-        text(i18n::tr("Type, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
+        text(i18n::tr("Type or Ctrl+V to paste, Enter to save, Esc to cancel"), bx + bw - PX(12), by + PY(74), th::TextFooter, th::TextMuted, 2);
     }
     g_alpha = 1.f;
 }

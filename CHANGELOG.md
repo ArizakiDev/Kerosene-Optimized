@@ -25,6 +25,15 @@ Fixed
   Identification and the icon switches said "No heat", and Clear Heat found nothing to clear, until the stars were gone.
   The police records were there, but their second count (+0xC0) only reaches the first one once the chase ends: 6 / 1
   or 6 / 5 during it. A record is now taken with a second count from 1 up to the first.
+## Unreleased
+
+**Paste into Kerosene's text boxes with Ctrl+V.**
+
+Added
+- **Ctrl+V pastes into every text box**: Spawn by Model, the searches, names, coordinates. A model name or hash copied
+  from a note or the log (Spooner's `0x99B4D5245434442A`) goes straight in. The first line of the clipboard is pasted,
+  up to the box's 40 characters; a longer paste is cut and a notification says so. Other Ctrl+letters no longer type
+  a letter.
 
 ## 0.11.0-alpha (2026-12-11)
 
