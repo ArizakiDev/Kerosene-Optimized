@@ -17,6 +17,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `bodyshape.ini` | Body Shape (0.10.0): `jason.` / `lucia.` + `body.<control>`, `size`, `face.<slider>`, `fit.<slider>`, `bounce.<slider>` (percent, or cm for fit), `stand=0` when Stand Straight When Taller is off, and each character's own values (`base.<control id>`, `own_size`), read once; only what differs from the start is written |
 | `locations.txt` | the 1,414 named places of Locations (region, district, category, flags); add your own lines |
 | `locations_fixes.txt` | exact spots saved with Locations > Fix Last Location (they also calibrate the rest) |
+| `locations_surveyed.txt` | `id|x|y|z|heading`: the doors of walk-in hotels from the game's map data (z = the floor, heading faces the door), written by `tools/gen_surveyed.py`; not calibrated, and a fix for the same place wins |
 | `themes\*.ini` | custom themes (colours, sizes, PNG images, frame, effects); see `themes\README.txt` |
 | `locales\*.ini` | translations (0.10.0, by xuanwoa): `zh-CN.ini` is Simplified Chinese, `en-US.ini` the English key list translators work from; see [TRANSLATING.md](TRANSLATING.md) |
 | `look_items.ini` | the pieces of each look of a model, learned by Saved NPCs (0.10.1): `<model key hex>.<look> = item,item,...`; delete it to learn them again |
@@ -63,6 +64,9 @@ Bindings and Reload Plugins against a fake ViceHook that has `getHookKey` / `set
 without the game on Windows by `tests\pads\run-pads-test.cmd` (`live` shows what Kerosene reads from your pads);
 `tools\get_sdl3.cmd` puts the pinned SDL 3 in `build\sdl3\` for the larp zip. `KEROSENE_SIM_TP=1` runs the teleports (`teleport.cpp`) against simulated
 terrain (hills, a river, the sea, a place off the map) and collision that only streams in around the player: every
+(`bodyshape_test.cpp`). `KEROSENE_SIM_LAYER=larp` (or `larp-migrate`, with an
+old `settings.ini`) runs it as larp, for the hotkeys (#5). `KEROSENE_SIM_TP=1` runs the teleports (`teleport.cpp`) against simulated
+terrain (hills, a river, the sea, a building with a roof, a place off the map) and collision that only streams in around the player: every
 place in `locations.txt` has to land and hold. In game, `tpcheck nature` in `lab.run` does the same for real and logs
 each place to ViceHook.log.
 

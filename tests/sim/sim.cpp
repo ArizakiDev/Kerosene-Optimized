@@ -209,6 +209,20 @@ static float tpT(float x, float y) {
     if (x > -6500.f && x < -2000.f && y > 2000.f && y < 7500.f) return 12.f + 100.f * (1.f + std::sin(x / 700.f) * std::cos(y / 900.f));
     return 12.f;
 }
+struct TpBox { float x, y, half, height; };  // a building: flat roof `height` m above the ground
+static std::vector<TpBox> g_boxes;
+static int g_safeMode = 0;
+static bool g_wpOn = false; static float g_wp[2] = {0, 0};  // the waypoint, when a test sets one
+static uint64_t g_tallKey = 0; static const float kTallBase = 2.5f;  // a vehicle whose origin is 2.5 m above its wheels' base  // GET_SAFE_COORD_FOR_PED: 0 the street by a building, 1 FALSE, 2 a point as high as the roof, 3 a street point 60 m further, 4 walkable roofs and slopes (a query within 4 m of a roof answers the roof, one below a hill's surface a point 3.5+ m down the slope)
+static const TpBox* tpBoxAt(float x, float y) { for (auto& b : g_boxes) if (std::fabs(x - b.x) < b.half && std::fabs(y - b.y) < b.half) return &b; return nullptr; }
+static float tpS(float x, float y) { const TpBox* b = tpBoxAt(x, y); return tpT(x, y) + (b ? b->height : 0.f); }
+static bool tpSlopeBelow(float x, float y, float* ox, float* oy) {
+    for (float r = 10.f; r <= 38.f; r += 4.f) for (int a = 0; a < 24; ++a) {
+        const float px = x + r * std::cos(a * 0.2618f), py = y + r * std::sin(a * 0.2618f);
+        if (!tpBoxAt(px, py) && tpT(px, py) <= tpT(x, y) - 3.5f) { *ox = px; *oy = py; return true; }
+    }
+    return false;
+}
 static bool tpWaterAt(float x, float y, float* h) {
     if (tpOcean(x, y)) { *h = 0.f; return true; }
     if (tpRiver(x, y)) { *h = 4.f; return true; }
@@ -245,8 +259,8 @@ static void tpWorldTick() {
     if (g_wasFrozen && !m.frozen && g_flakyNext) { g_flakyNext = false; g_flakyUntil = g_simTime + 0.5; }
     g_wasFrozen = m.frozen;
     if (m.frozen) return;
-    const float lift = 1.0f;  // a ped's root, a car's origin, above the surface
-    const float T = tpT(m.x, m.y);
+    const float lift = m.model == g_tallKey ? kTallBase : 1.0f;  // a ped's root, a car's origin, above the surface
+    const float T = tpS(m.x, m.y);
     float w;
     if (tpWaterAt(m.x, m.y, &w) && m.z <= w + 0.6f && m.z > T) { m.z = w + 0.5f; return; }  // floats / swims
     const bool solid = tpLoaded(m.x, m.y) && g_simTime >= g_flakyUntil;
@@ -258,7 +272,28 @@ static bool tpNative(const std::string& n, const std::vector<uint64_t>& c, uint6
     auto put = [](uint64_t ptr, float v) { memcpy((void*)ptr, &v, 4); };
     if (n == "GET_GROUND_Z_AND_NORMAL_FOR_3D_COORD") {
         const float x = F(0, 0), y = F(0, 1);
-        if (tpLoaded(x, y)) { put(c[2], tpT(x, y)); ret[0] = 1; }
+        if (tpLoaded(x, y)) { put(c[2], tpS(x, y)); ret[0] = 1; }
+        return true;
+    }
+    if (n == "_GET_WAYPOINT_COORDS" && g_wpOn) { const float v[4] = {g_wp[0], g_wp[1], 0.f, 0.f}; memcpy(ret, v, 16); return true; }
+    if (n == "GET_MODEL_DIMENSIONS" && c.size() > 2 && c[0] == g_tallKey) {
+        const float mn[3] = {-1.2f, -3.f, -kTallBase}, mx[3] = {1.2f, 3.f, 1.f}; memcpy((void*)c[1], mn, 12); memcpy((void*)c[2], mx, 12); return true;
+    }
+    if (n == "GET_SAFE_COORD_FOR_PED") {
+        if (g_safeMode == 1) return true;
+        const float ix = F(0, 0), iy = F(0, 1), iz = F(1, 0); float x = ix, y = iy;
+        if (g_safeMode == 4) {
+            const TpBox* b = tpBoxAt(ix, iy); float sx, sy;
+            if (b && iz >= tpS(ix, iy) - 4.f) { put(c[3], ix); put(c[3] + 4, iy); put(c[3] + 8, tpS(ix, iy)); ret[0] = 1; return true; }
+            if (!b && iz < tpT(ix, iy) - 0.5f && tpSlopeBelow(ix, iy, &sx, &sy)) { put(c[3], sx); put(c[3] + 4, sy); put(c[3] + 8, tpT(sx, sy)); ret[0] = 1; return true; }
+        }
+        for (auto& b : g_boxes) if (std::fabs(ix - b.x) < b.half + 10.f && std::fabs(iy - b.y) < b.half + 10.f) {
+            const float dx = ix - b.x, dy = iy - b.y;
+            if (std::fabs(dx) >= std::fabs(dy)) x = b.x + (dx < 0 ? -1.f : 1.f) * (b.half + 2.f); else y = b.y + (dy < 0 ? -1.f : 1.f) * (b.half + 2.f);
+            break;
+        }
+        if (g_safeMode == 3) x += 60.f;
+        put(c[3], x); put(c[3] + 4, y); put(c[3] + 8, g_safeMode == 2 ? tpS(ix, iy) : tpT(x, y)); ret[0] = 1;
         return true;
     }
     if (n == "GET_WATER_HEIGHT_NO_WAVES" || n == "GET_WATER_HEIGHT") {
@@ -802,7 +837,7 @@ static int larpRun(const std::string& mode) {
 }
 
 // ------------------------------------------------------------------ 0.9.2: teleports land on the ground (KEROSENE_SIM_TP=1)
-namespace locations { bool teleportTo(const std::string& idOrName); std::string check(const std::string& category, int first, int count); }
+namespace locations { void load(); bool teleportTo(const std::string& idOrName); std::string check(const std::string& category, int first, int count); }
 namespace teleport { bool busy(); }
 namespace bookmarks { void undo(); }
 namespace jobs { bool post(const char* label, std::function<void()> fn); bool busy(); size_t queued(); }
@@ -811,12 +846,20 @@ static bool notedSince(const std::string& s, size_t from) { for (size_t i = from
 static int loggedSince(const std::string& s, double t0) { int n = 0; for (size_t i = 0; i < g_logs.size(); ++i) if (g_logT[i] >= t0 && g_logs[i].find(s) != std::string::npos) ++n; return n; }
 static int tpRun() {
     g_tpWorld = true;
-    g_vehKeys.insert(mkey("banshee"));
+    g_vehKeys.insert(mkey("banshee")); g_tallKey = mkey("mule"); g_vehKeys.insert(g_tallKey);
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 13; W[PLAYER] = pl;
+    for (float bx : {1500.f, 1800.f, 2100.f}) g_boxes.push_back({bx, -5000.f, 20.f, 30.f});
+    const float doorX = 1778.f, doorY = -5004.f, doorH = 135.f, doorZ = tpT(doorX, doorY) + 1.f;
+    const std::string fixes = g_root + "mods/Kerosene/locations_fixes.txt";
     { FILE* f = fopen((g_root + "mods/Kerosene/locations.txt").c_str(), "a");
-      fprintf(f, "LTVOID|20000|20000|0|Other|Test|Test||Off The Map|\nLTEXACT|-4000|5000|0|Other|Test|Test||Exact Test|\n"); fclose(f);
-      f = fopen((g_root + "mods/Kerosene/locations_fixes.txt").c_str(), "w");
-      fprintf(f, "LTEXACT|-4000.00|5000.00|%.2f\n", tpT(-4000.f, 5000.f) + 1.f); fclose(f); }
+      fprintf(f, "LTVOID|20000|20000|0|Other|Test|Test||Off The Map|\nLTEXACT|-4000|5000|0|Other|Test|Test||Exact Test|\n");
+      fprintf(f, "LTROOF|1500|-5000|0|Other|Test|Test||Roof Test|\nLTDOOR|1800|-5000|0|Other|Test|Test||Door Test|\n"
+                 "LTPREC|2100|-5000|0|Other|Test|Test||Fix Over Door Test|\nLTPLAIN|1500|-5500|0|Other|Test|Test||Plain Test|\n"); fclose(f);
+      f = fopen(fixes.c_str(), "w");
+      fprintf(f, "LTEXACT|-4000.00|5000.00|%.2f\nLTPREC|2100.00|-5000.00|%.2f\n", tpT(-4000.f, 5000.f) + 1.f, tpS(2100.f, -5000.f) + 1.f); fclose(f);
+      f = fopen((g_root + "mods/Kerosene/locations_surveyed.txt").c_str(), "w");
+      fprintf(f, "# id|x|y|z|heading_deg\nLTDOOR|%.2f|%.2f|%.2f|%.1f\nLTPREC|2079.00|-5005.00|%.2f|270.0\n", doorX, doorY, doorZ - 1.f, doorH, tpT(2079.f, -5005.f)); fclose(f); }
+    auto atDoor = [&](const Ent& p) { return std::hypot(p.x - doorX, p.y - doorY) < 0.3f && std::fabs(p.z - doorZ) < 0.3f && std::fabs(std::remainder(p.h - doorH * 3.14159265f / 180.f, 6.28318531f)) < 0.02f && !p.frozen; };
     printf("== 0.9.2: teleports land on the ground (simulated terrain and collision streaming)\n");
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
@@ -851,6 +894,72 @@ static int tpRun() {
       CHECK(std::fabs(p.x + 4000.f) < 0.1f && std::fabs(p.y - 5000.f) < 0.1f && std::fabs(p.z - (T + 1.f)) < 0.3f && !p.frozen,
             "a checked (fixed) spot: exactly there (z %.1f), held until loaded (%.1f s)", p.z, t); }
 
+    { W[PLAYER].h = 0.f; auto [n, t] = go("LTDOOR"); const Ent& p = playerPos();
+      CHECK(atDoor(p), "a surveyed door spot: at the door (%.0f, %.0f, z %.1f) facing %.0f deg; landed at (%.1f, %.1f, z %.1f) facing %.0f deg in %.1f s", doorX, doorY, doorZ, doorH, p.x, p.y, p.z, p.h * 180.f / 3.14159265f, t);
+      frames(180); CHECK(atDoor(playerPos()), "and held at the door 3 s later (%.1f, %.1f, z %.1f)", playerPos().x, playerPos().y, playerPos().z); }
+
+    { const float T = tpT(1500.f, -5000.f); auto [n, t] = go("LTROOF"); const Ent& p = playerPos(); const float d = std::hypot(p.x - 1500.f, p.y + 5000.f);
+      CHECK(std::fabs(p.z - (T + 1.f)) < 0.6f && d < 40.f && !tpBoxAt(p.x, p.y) && !p.frozen,
+            "a building (roof 30 m up, no fix, no survey): on the street beside it (ground %.0f), not the roof: z %.1f, %.0f m from the place (%.1f s)", T, p.z, d, t);
+      frames(180); CHECK(std::fabs(playerPos().z - (T + 1.f)) < 0.6f && !tpBoxAt(playerPos().x, playerPos().y), "and stays on the street 3 s later (z %.1f)", playerPos().z); }
+
+    for (int mode : {1, 2, 3}) { g_safeMode = mode; const float R = tpS(1500.f, -5000.f); go("LTROOF"); frames(120); const Ent& p = playerPos();
+      CHECK(std::fabs(p.z - (R + 1.f)) < 0.6f && std::hypot(p.x - 1500.f, p.y + 5000.f) < 0.5f && !p.frozen,
+            "no street spot (%s): on the roof as before and holding (z %.1f)", mode == 1 ? "the game answers FALSE" : mode == 2 ? "its point is no lower" : "its point is 82 m away", p.z); }
+    g_safeMode = 0;
+
+    { g_safeMode = 4; const float T = tpT(1500.f, -5000.f); auto [n, t] = go("LTROOF"); const Ent& p = playerPos(); const float d = std::hypot(p.x - 1500.f, p.y + 5000.f);
+      CHECK(std::fabs(p.z - (T + 1.f)) < 0.6f && d < 40.f && !tpBoxAt(p.x, p.y) && !p.frozen,
+            "a walkable roof (the game answers the roof when asked from up there): asked again from lower, on the street beside it (ground %.0f), not the roof: z %.1f, %.0f m from the place (%.1f s)", T, p.z, d, t);
+      frames(180); CHECK(std::fabs(playerPos().z - (T + 1.f)) < 0.6f && !tpBoxAt(playerPos().x, playerPos().y), "and stays on the street 3 s later (z %.1f)", playerPos().z);
+      g_safeMode = 0; }
+
+    { g_safeMode = 4; const float T = tpT(-4476.2f, 5312.8f); float sx, sy; const bool slope = tpSlopeBelow(-4476.2f, 5312.8f, &sx, &sy);
+      auto [n, t] = go("L529"); frames(180); const Ent& p = playerPos();
+      CHECK(slope && std::hypot(p.x + 4476.2f, p.y - 5312.8f) < 0.5f && std::fabs(p.z - (T + 1.f)) < 0.6f && !p.frozen,
+            "a Nature & Landmarks hill (Mount Mountain, ground %.0f) where the game, asked from below its top, answers the slope %.0f m lower: still on top, not retried from below (%.1f, %.1f, z %.1f)", T, slope ? T - tpT(sx, sy) : 0.f, p.x, p.y, p.z);
+      g_safeMode = 0; }
+
+    { auto [n, t] = go("LTPREC"); const Ent& p = playerPos();
+      CHECK(std::hypot(p.x - 2100.f, p.y + 5000.f) < 0.3f && std::fabs(p.z - (tpS(2100.f, -5000.f) + 1.f)) < 0.3f && !p.frozen,
+            "a fix wins over a surveyed spot for the same place: at the fix (%.1f, %.1f, z %.1f), not the door", p.x, p.y, p.z); }
+
+    { go("LTPLAIN"); const Ent& p = playerPos();
+      CHECK(std::hypot(p.x - 1500.f, p.y + 5500.f) < 0.5f, "surveyed spots don't calibrate the map: a plain place lands where listed (%.1f, %.1f)", p.x, p.y); }
+
+    { const float R = tpS(1505.f, -4995.f); g_wpOn = true; g_wp[0] = 1505.f; g_wp[1] = -4995.f;
+      tap(VK_F7); frames(10); const bool found = open("Teleport & Bookmarks") && selectRow("Teleport to Waypoint"); tap(VK_RETURN); tpWait(30); frames(120); tap(VK_F7); frames(5); g_wpOn = false;
+      const Ent& p = playerPos();
+      CHECK(found && std::fabs(p.z - (R + 1.f)) < 0.6f && std::hypot(p.x - 1505.f, p.y + 4995.f) < 0.5f && !p.frozen,
+            "a waypoint on a building's roof: on the roof, not moved to the street (%.1f, %.1f, z %.1f, roof %.0f)", p.x, p.y, p.z, R); }
+
+    { const float R = tpS(1495.f, -5005.f);
+      tap(VK_F7); frames(10); const bool found = selectRow("Go to Coordinates", 40) || (open("Teleport & Bookmarks") && selectRow("Go to Coordinates")); tap(VK_RETURN); frames(3);
+      type("1495 "); tap(VK_SUBTRACT); type("5005"); tap(VK_RETURN); tpWait(30); frames(120); tap(VK_F7); frames(5);
+      const Ent& p = playerPos();
+      CHECK(found && std::fabs(p.z - (R + 1.f)) < 0.6f && std::hypot(p.x - 1495.f, p.y + 5005.f) < 0.5f && !p.frozen,
+            "Go to Coordinates X Y on a building: on the roof, not moved to the street (%.1f, %.1f, z %.1f, roof %.0f)", p.x, p.y, p.z, R); }
+
+    { g_safeMode = 4; const float R = tpS(1505.f, -4995.f); g_wpOn = true; g_wp[0] = 1505.f; g_wp[1] = -4995.f;
+      tap(VK_F7); frames(10); const bool found = selectRow("Teleport to Waypoint", 40) || (open("Teleport & Bookmarks") && selectRow("Teleport to Waypoint")); tap(VK_RETURN); tpWait(30); frames(120); tap(VK_F7); frames(5); g_wpOn = false;
+      const Ent& p = playerPos();
+      CHECK(found && std::fabs(p.z - (R + 1.f)) < 0.6f && std::hypot(p.x - 1505.f, p.y + 4995.f) < 0.5f && !p.frozen,
+            "a waypoint on a walkable roof: on the roof, not moved to the street (%.1f, %.1f, z %.1f, roof %.0f)", p.x, p.y, p.z, R);
+      const float R2 = tpS(1495.f, -5005.f);
+      tap(VK_F7); frames(10); const bool found2 = selectRow("Go to Coordinates", 40) || (open("Teleport & Bookmarks") && selectRow("Go to Coordinates")); tap(VK_RETURN); frames(3);
+      type("1495 "); tap(VK_SUBTRACT); type("5005"); tap(VK_RETURN); tpWait(30); frames(120); tap(VK_F7); frames(5);
+      const Ent& q = playerPos();
+      CHECK(found2 && std::fabs(q.z - (R2 + 1.f)) < 0.6f && std::hypot(q.x - 1495.f, q.y + 5005.f) < 0.5f && !q.frozen,
+            "Go to Coordinates X Y on a walkable roof: on the roof, not moved to the street (%.1f, %.1f, z %.1f, roof %.0f)", q.x, q.y, q.z, R2);
+      g_safeMode = 0; }
+
+    { const Ent at = playerPos(); g_playerVeh = newEnt(1, g_tallKey, at.x + 3.f, at.y, at.z, 0.f); frames(5);
+      auto [n, t] = go("LTDOOR"); const float F = doorZ - 1.f; const Ent& v = W[g_playerVeh];
+      CHECK(v.z > F + kTallBase - 0.1f && v.z < F + kTallBase + 0.6f && std::hypot(v.x - doorX, v.y - doorY) < 0.5f && !v.frozen && alive(g_playerVeh),
+            "in a vehicle (origin %.1f m above its base) to a surveyed door: on the door's floor at z %.1f (floor %.0f), at (%.1f, %.1f) in %.1f s", kTallBase, v.z, F, v.x, v.y, t);
+      frames(120); CHECK(std::fabs(W[g_playerVeh].z - (F + kTallBase)) < 0.7f, "the vehicle stays on the floor (z %.1f)", W[g_playerVeh].z);
+      W[PLAYER].x = v.x + 2.f; W[PLAYER].y = v.y; W[PLAYER].z = v.z; g_playerVeh = 0; frames(5); }
+
     { frames(5); g_flakyNext = true; const double t0 = g_simTime; auto [n, t] = go("L1851"); frames(240); const float T = tpT(-4315.8f, 3220.5f);
       CHECK(loggedSince("sank to", t0) >= 1 && std::fabs(playerPos().z - (T + 1.f)) < 0.6f && !W[PLAYER].frozen,
             "the ground gives way just after landing (collision not solid yet): caught, put back on top (z %.1f, ground %.0f)", playerPos().z, T); }
@@ -871,14 +980,20 @@ static int tpRun() {
         const std::string c = cat == std::string("all") ? std::string() : std::string(cat);
         jobs::post("check", [c] { summary = locations::check(c, 0, 100000); done = true; });
         while (!done && g_simTime - t0 < 20000) frame();
-        int ok = 0, bad = 0; std::string firstBad;
+        int ok = 0, bad = 0; std::string bads;
         for (size_t i = 0; i < g_logs.size(); ++i) if (g_logT[i] > t0 && g_logs[i].find("tpcheck: ") != std::string::npos) {
             const bool good = g_logs[i].find("): ok") != std::string::npos;
-            ok += good; bad += !good; if (!good && firstBad.empty()) firstBad = g_logs[i]; }
+            ok += good; bad += !good; if (!good) bads += "\n        " + g_logs[i]; }
         printf("    %s\n", summary.c_str());
         const int expectBad = c.empty() ? 1 : 0;  // "all" includes the off-the-map test place
-        CHECK(done && bad == expectBad, "every %s place lands and holds: %d ok, %d not%s%s", cat, ok, bad, bad > expectBad ? ": " : "", bad > expectBad ? firstBad.c_str() : "");
+        CHECK(done && bad == expectBad, "every %s place lands and holds: %d ok, %d not%s%s", cat, ok, bad, bad > expectBad ? ": " : "", bad > expectBad ? bads.c_str() : "");
     }
+
+    { FILE* f = fopen(fixes.c_str(), "w"); fprintf(f, "LTEXACT|-3940.00|5040.00|%.2f\n", tpT(-3940.f, 5040.f) + 1.f); fclose(f); locations::load(); frames(5);
+      go("LTPLAIN"); const Ent q = playerPos(); const float moved = std::hypot(q.x - 1500.f, q.y + 5500.f);
+      CHECK(moved > 30.f, "a fix 72 m off its listed spot calibrates the map: a plain place moved %.0f m", moved);
+      W[PLAYER].h = 0.f; auto [n, t] = go("LTDOOR"); const Ent& p = playerPos();
+      CHECK(atDoor(p), "with the map shifted, the surveyed door spot isn't moved: landed at (%.1f, %.1f, z %.1f) facing %.0f deg", p.x, p.y, p.z, p.h * 180.f / 3.14159265f); }
 
     printf("== native argument counts vs NativeDB\n");
     if (g_argMismatch.empty()) CHECK(true, "every native call pushed the cell count the NativeDB lists");

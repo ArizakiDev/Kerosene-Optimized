@@ -459,11 +459,14 @@ struct Request {
     float headingRad = 0.f;
     bool remember = true;       // Undo Last Teleport comes back to where you were
     bool quiet = false;         // no "Teleported to" notification (the log line is still written)
+    bool onSurface = false;     // Exact: to.z is the floor; the mover's own height above it is added
+    bool street = false;        // Ground: a roof gives way to the street beside the building (a place's map pin)
+    bool streetBelow = false;   // street: a walkable roof (the safe spot is on it) is asked again from below; not on hills
 };
 struct Result {
     bool ok = false;     // landed (false: nothing solid there, you were put back where you started)
     bool water = false;  // on a water surface
-    float ground = 0.f;  // the ground found (Exact: the spot's height)
+    float ground = 0.f;  // the ground stood on (Exact: the spot's height; a roof that gave way: the street)
     float z = 0.f;       // where the entity was put
     int ms = 0;          // how long finding the ground took
 };

@@ -12,10 +12,16 @@
 //     solid surface: a roof counts, as before).
 //  2. Once found, you're held just above it until the answer stays the same (more detail can still stream in, a
 //     hill's top) and the game says the collision around you has loaded, then let go with no speed.
-//  3. Water: where the game reports water above the ground found (a river, a canal, a bay), you're put on its
+//  3. A roof (a Locations place only: a waypoint or coordinates on a roof mean the roof): the probe answers the highest
+//     surface, so a building gives its roof. The game's ped navigation is asked
+//     for a safe spot on the ground there (GET_SAFE_COORD_FOR_PED); one within 40 m and at least 3 m lower is the
+//     street next to the building, and you're put there instead. A walkable roof (a rooftop bar, a pool) answers a
+//     spot on the roof: the game is asked again from under it, 8 m deeper each time. Not for Nature places: from
+//     inside a hill the answer is its slope. No answer: the roof stays.
+//  4. Water: where the game reports water above the ground found (a river, a canal, a bay), you're put on its
 //     surface. Ground below sea level with no water reported (the sea bed) counts as the sea.
-//  4. If the ground never comes (off the map), you're put back where you started, never left in the air or dropped.
-//  5. For 2.5 s after landing you're watched: if you sink through the ground anyway (collision still loading), you're
+//  5. If the ground never comes (off the map), you're put back where you started, never left in the air or dropped.
+//  6. For 2.5 s after landing you're watched: if you sink through the ground anyway (collision still loading), you're
 //     put back on top and held again, twice at most, then taken back to where you started.
 //
 // Exact spots (a bookmark, a fixed location, coordinates with a height, Undo) go straight to their spot, held there
@@ -126,6 +132,41 @@ bool holdUntilLoaded(const Entity& e, Vector3 p, int minMs, int maxMs, const Req
         if (t >= maxMs) return false;
         WAIT(0);
     }
+}
+
+// The street beside a building whose roof the probe found: the game's safe ped spot on the ground near x, y, if it's
+// close and clearly lower than `ground`. A walkable roof answers a spot on the roof itself; with `below`, the game is
+// asked again from under the roof, deeper each time, until a spot is lower. Worker fiber.
+constexpr float kStreetMaxGap = 40.f, kStreetMinDrop = 3.f, kStreetStep = 8.f;
+constexpr int kStreetSteps = 6;
+constexpr int kSafeNotInterior = 4, kSafeNotWater = 8;  // GTA V's GSC_FLAG_* values (unchecked in GTA VI)
+bool streetBeside(float x, float y, float ground, bool below, Vector3* out) {
+    static const bool have = [] {
+        const bool ok = game::nativeOk(0x75BE663549E37178ull);
+        if (!ok) util::log("teleport: GET_SAFE_COORD_FOR_PED isn't in this game build: buildings keep their roof landing");
+        return ok;
+    }();
+    if (!have) return false;
+    std::string why;
+    for (int i = 0; i <= (below ? kStreetSteps : 0); ++i) {
+        const float askZ = ground - i * kStreetStep;
+        alignas(16) float s[4] = {};
+        char buf[160];
+        if (!PATHFIND::GET_SAFE_COORD_FOR_PED(game::vec(x, y, askZ), TRUE, reinterpret_cast<Any>(s), kSafeNotInterior | kSafeNotWater))
+            std::snprintf(buf, sizeof buf, " [from %.0f: no spot]", askZ);
+        else if (!std::isfinite(s[0]) || !std::isfinite(s[1]) || !std::isfinite(s[2]))
+            std::snprintf(buf, sizeof buf, " [from %.0f: a non-number]", askZ);
+        else if (const float gap = std::hypot(s[0] - x, s[1] - y); gap > kStreetMaxGap || s[2] > ground - kStreetMinDrop)
+            std::snprintf(buf, sizeof buf, " [from %.0f: (%.1f, %.1f, %.1f), %.0f m away, %.1f m lower]", askZ, s[0], s[1], s[2], gap, ground - s[2]);
+        else {
+            *out = game::vec(s[0], s[1], s[2]);
+            return true;
+        }
+        why += buf;
+    }
+    util::log("teleport: street check at (%.1f, %.1f) ground %.1f: GET_SAFE_COORD_FOR_PED gave no lower spot within %.0f m, kept:%s",
+              x, y, ground, kStreetMaxGap, why.c_str());
+    return false;
 }
 
 struct Landing { bool ok = false, water = false, seaLevel = false; float ground = 0.f, z = 0.f; int ms = 0; float heldAt = 0.f; bool gameSaid = false; };
@@ -243,6 +284,7 @@ static Result landImpl(Request r) {
     const float x = r.to.x, y = r.to.y;
 
     if (r.mode == Mode::Exact) {
+        if (r.onSurface) r.to.z += lift(e);
         const double start = util::now();
         bool gameSaid = false;
         const bool loaded = holdUntilLoaded(e, r.to, kExactMinMs, kExactMaxMs, &r, &gameSaid);
@@ -268,18 +310,23 @@ static Result landImpl(Request r) {
         return out;
     }
     const float up = L.water && game::isPed(e) ? 0.5f : lift(e);
-    const Vector3 at = game::vec(x, y, L.z + up);
+    Vector3 surf = game::vec(x, y, L.z);
+    if (r.street && !L.water && streetBeside(x, y, L.ground, r.streetBelow, &surf))
+        util::log("teleport: %s: ground %.1f is a roof: the street at (%.1f, %.1f, %.1f) instead", label.c_str(), L.ground, surf.x,
+                  surf.y, surf.z);
+    const Vector3 at = game::vec(surf.x, surf.y, surf.z + up);
+    const float sinkFloor = L.water ? std::min(L.ground, L.z) - 10.f : surf.z - 4.f;
     game::teleport(e, at);
     face(e, r);
     release(e);
     const std::string waterNote = !L.water ? std::string() : L.seaLevel ? std::string(", sea level") : util::fmt(", water %.1f", L.z);
     util::log("teleport: %s: (%.1f, %.1f) ground %.1f%s found in %d ms (held at %.0f m, collision %s), put at %.1f", label.c_str(), x, y,
               L.ground, waterNote.c_str(), L.ms, L.heldAt, L.gameSaid ? "reported loaded" : "found by probe", at.z);
-    watch(e, at, (L.water ? std::min(L.ground, L.z) - 10.f : L.ground - 4.f), home, homeHeading, label);
+    watch(e, at, sinkFloor, home, homeHeading, label);
     if (!r.quiet) util::notify(i18n::tr(L.water ? "Teleported to %s (in the water)" : "Teleported to %s").c_str(), label.c_str());
     out.ok = true;
     out.water = L.water;
-    out.ground = L.ground;
+    out.ground = L.water ? L.ground : surf.z;
     out.z = at.z;
     return out;
 }

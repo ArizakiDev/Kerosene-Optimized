@@ -812,6 +812,22 @@ Developer notes
   `KEROSENE_UPDATE_FEED`).
 - Logs: `pads:` and `keyboard:` lines say how input reaches the menu and the game; `vehicle mods:` lines say what was
   painted or fitted, and `vmods:` the paint catalog count per slot.
+## Unreleased
+
+**Locations land at hotel doors and beside buildings, not on their roofs.**
+
+Fixed
+- **Locations put you on the roof of hotels and other buildings.** A Locations place is a map pin with no height, and
+  the ground probe answers the highest surface there: a building's roof. Now a roof gives way to the street beside the
+  building: the game's ped navigation is asked for a safe spot on the ground (`GET_SAFE_COORD_FOR_PED`); one within 40 m
+  and at least 3 m lower is used. A walkable roof (a rooftop bar, a pool deck) answers a spot on the roof, so it is asked
+  again from under the roof, 8 m deeper each time. Never for Nature & Landmarks places (from inside a hill the answer is
+  its slope). No answer: the roof stays, and the log says why. Waypoints and coordinates are unchanged.
+
+Added
+- **Walk-in hotels land at their door, facing it** (`locations_surveyed.txt`, 7 hotels, X Hotel among them): door spots from
+  the game's own map data, written by `tools/gen_surveyed.py`. A Fix Last Location for the same place still wins, and
+  the calibration neither moves nor uses these spots.
 
 ## 0.10.1-alpha (2026-12-09)
 

@@ -111,6 +111,37 @@ folder.
   1,424 animations, NPC Inspector
 - **Menu:** Favorites (F on any on/off row, then all of them on or off with one row), Remember Options,
   Key Bindings, hotkeys on keyboard or pad, 8 languages, custom themes, addons
+- **Spawning:** all 327 vehicles of the game in its own categories, 20 police, coast guard, military and taxi versions
+  (Police Lowline, Stanier, Buffalo, Granger, Lurepredator...), and 2,535 peds, plus a player model changer (become
+  any ped and keep control), **Play as Nearest NPC** (take over a person in the street and switch back, 0.10.1), **Copy Nearest NPC**
+  (become a copy of anyone near you, a story scene's cast too, 0.10.1), **Saved NPCs** (twenty people kept with their exact outfit, spawned again whenever you like, 0.10.1) and **Saved
+  Character Looks** (star a model's look with Right in Character Looks, spawn or become it later, 0.10.1). 310 of the peds are animals, by class (mammals, birds, reptiles, fish...) and habitat
+  (land, water, sky); as one you can attack, jump, call and, as a bird, fly (Animal Controls, 0.10.0).
+  Every vehicle goes to a clear spot (never into another car), one at a time with Despawn Previous, or parked side by
+  side up to a limit without it. Spawned vehicles come without a tracker (No Trackers, on by default), and Vehicle
+  Options > Remove Tracker takes it off any car you're in. They start without the Key Cloner too (No Key Needed), and
+  Vehicle Options has Unlock (No Key), Refuel and Infinite Fuel (0.10.1)
+- **Player and weapons:** god mode, No Ragdoll (explosions included), Run Speed up to 5x, Unlimited Focus and Refill Focus (0.10.1), invisibility, the wanted level up to 6 stars with a lock, Jason's and Lucia's **Criminal Profile** and their **Relationship** (set and lock them, 0.10.1), Noclip, First Person (even in vehicles), cash and bank (with Lock Cash and Lock BuckMe), every weapon by name, infinite ammo, explosive / incendiary rounds, one-hit kills, **Loadouts**
+- **Bodyguards:** armed guards that follow you, ride with you and stay and fight, and never turn on you (police outfits can't be guards in this game)
+- **Wardrobe:** the game's whole 6,311-piece clothing catalog by name, for anyone: Jason and Lucia from their wardrobe,
+  and since 0.10.0 any other ped (NPCs, peds you spawn, a model you became) on its live look. Put any piece on, owned or
+  not, or take any piece off where they stand, see everything they wear (an NPC's own clothes too), Take Off Everything, Stay
+  Undressed, Put Clothes Back, saved outfits, and copy a look between you and an NPC (the path for any ped by [nvianin](https://github.com/nvianin)).
+  **Character Looks** puts any of a model's own looks on it, even ones the game never picks (Mandy's look 1; by
+  [dschmidt10](https://github.com/dschmidt10)). **Body Shape** (0.10.0, EXP) reshapes Jason and Lucia: Body Fat and
+  Body Muscle, 36 body sliders (chest, belly, hips and butt, legs, arms, back), Body Size, 30 face sliders, Clothes Fit
+  and Bounce, each character with their own (from the [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor))
+- **NPC Inspector:** scan nearby peds, then freeze, clone, arm, swap outfits, **dress them** (Clothing: the whole
+  wardrobe for that ped), make them flee / attack, or **play as them** (Play As Selected Ped, 0.10.1)
+- **Director tools:** freecam, Ghost Observer, Clean Recording Mode for OBS, slow-mo, time of day, every
+  weather type of the game (set at once and kept), rain, wind and snow (EXP), Speedometer, Visuals and Game Minimap Blips
+- **World:** Clear Area, Reveal Map (0.10.1), freeze traffic, riots, teleport bookmarks, 1,414 named Locations, 1,424 scenario animations.
+  Every teleport lands you on the ground (or the water), never under it; a building's roof gives way to the street
+  beside it, and the walk-in hotels land at their door
+- **Languages:** English and Simplified Chinese (Menu Settings > Language), translated by [xuanwoa](https://github.com/xuanwoa)
+- **Addons:** other people's pages in the menu. Drop an addon's `.asi` next to `Kerosene.asi` and it shows under
+  **Addons**, switched on and off in Addon Settings, with every call guarded (see [Addons](#addons))
+- Custom themes (`themes\*.ini`), keyboard and Xbox / PlayStation pads
 
 Every feature, with its status, is in [docs/FEATURES.md](docs/FEATURES.md).
 
