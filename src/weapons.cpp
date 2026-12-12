@@ -790,6 +790,7 @@ int buildMenu() {
                     else util::notify("The game didn't take the %s (the log says why)", nm.c_str());
                 });
             });
+            m.preview(h, true);
         }
     };
 

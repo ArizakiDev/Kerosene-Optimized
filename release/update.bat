@@ -9,7 +9,7 @@ rem   - finds every copy of Kerosene the way install.bat [1] finds your layers, 
 rem     installed into before (%LOCALAPPDATA%\Kerosene\installs.txt). Only mods folders that already have
 rem     Kerosene.asi count, so it never installs anywhere new (unless you paste a folder yourself);
 rem   - reads each copy's version from its Kerosene.asi;
-rem   - asks GitHub for the newest release (git.kerosene.gg, Kerosene's mirror, when GitHub doesn't answer);
+rem   - asks GitHub for the newest release;
 rem   - for older copies only: downloads the zip(s) they need over HTTPS, and checks each against the release's
 rem     SHA-256 list (Kerosene-<version>-SHA256SUMS.txt): a download that doesn't match installs nothing;
 rem   - runs the new release's own install.bat for each of those copies, so the files go where that version puts
@@ -24,6 +24,7 @@ rem    update.bat "D:\Games\larp"   only the Kerosene for this folder (the one y
 rem                                 folder Kerosene is in); installs it there if it isn't there yet
 rem    /check      only show what would be updated (downloads nothing, changes nothing)
 rem    /y          don't ask
+rem    /waitpid N  wait until process N (the game) has closed first: what Auto Update uses
 rem    /nopause    don't wait for a key at the end
 rem  Exit code: 0 updated or nothing to update, 1 something failed (it says what), 2 cancelled.
 rem =================================================================================================
@@ -42,6 +43,7 @@ set "YES="
 set "NOPAUSE="
 set "CHECK="
 set "WANT="
+set "WAITPID="
 set "MODE=auto"
 set "RC=0"
 :args
@@ -52,6 +54,7 @@ if /i "%~1"=="/nopause" set "NOPAUSE=1" & shift & goto args
 if /i "%~1"=="-nopause" set "NOPAUSE=1" & shift & goto args
 if /i "%~1"=="/check" set "CHECK=1" & shift & goto args
 if /i "%~1"=="-check" set "CHECK=1" & shift & goto args
+if /i "%~1"=="/waitpid" set "WAITPID=%~2" & shift & shift & goto args
 set "WANT=%~1"
 shift
 goto args
@@ -85,6 +88,7 @@ if "%MODE%"=="quit" goto cancelled
 if "%MODE%"=="paste" call :ask_folder
 if "%MODE%"=="paste" if not defined WANT goto cancelled
 
+if defined WAITPID call :wait_game
 if not defined CHECK call :closed
 if "%RC%"=="1" goto end
 if defined CHECK if not defined DET goto check_needs_det
@@ -167,7 +171,7 @@ goto report_next
 echo.
 if %NFAIL% GTR 0 set "RC=1"
 if %NFAIL% GTR 0 echo  Not everything was updated. Close the game and run update.bat again, or download the newest zip
-if %NFAIL% GTR 0 echo  from https://kerosene.gg/download/ and run its install.bat. Help: https://kerosene.gg/support/
+if %NFAIL% GTR 0 echo  from https://github.com/ArizakiDev/Kerosene-Optimized/releases and run its install.bat. Help: https://github.com/ArizakiDev/Kerosene-Optimized/issues
 if %NFAIL%==0 echo  Done: Kerosene %REL_VER%. Start the game: a message says "Kerosene v%REL_VER% ready".
 goto end
 
@@ -213,9 +217,9 @@ if "%RC%"=="1" goto failed
 goto plan
 
 :offline
-echo    Couldn't get the newest release from GitHub or git.kerosene.gg: no internet, both are down right
+echo    Couldn't get the newest release from GitHub: no internet, it is down right
 echo    now, or no release there has its SHA-256 list yet.
-echo  Nothing was changed. Try again later, or download the newest zip from https://kerosene.gg/download/
+echo  Nothing was changed. Try again later, or download the newest zip from https://github.com/ArizakiDev/Kerosene-Optimized/releases
 echo  and run its install.bat.
 set "RC=1"
 goto end
@@ -232,7 +236,7 @@ set "RC=1"
 goto end
 
 :failed
-echo  Nothing was changed. Help: https://kerosene.gg/support/
+echo  Nothing was changed. Help: https://github.com/ArizakiDev/Kerosene-Optimized/issues
 set "RC=1"
 goto end
 
@@ -309,6 +313,13 @@ echo.
 exit /b 0
 
 rem ---- The game must be closed: its files can't be replaced while it runs ---------------------------
+:wait_game
+echo  Waiting for the game to close, then updating. Keep this window open.
+:wait_game_again
+tasklist /nh /fi "PID eq %WAITPID%" 2>nul | find /i ".exe" >nul || exit /b 0
+ping -n 4 127.0.0.1 >nul
+goto wait_game_again
+
 :closed
 set "PROCS=victory.exe foxhound.exe OceanDrive.exe darner.exe larp.exe vodka.exe MiniXS.exe bandaid.exe"
 if defined KEROSENE_UPDATE_PROCS set "PROCS=%KEROSENE_UPDATE_PROCS%"
@@ -322,7 +333,7 @@ pause >nul
 echo.
 goto closed
 
-rem ---- The newest release with both zips and its SHA-256 list (REL_*): GitHub, else git.kerosene.gg -------
+rem ---- The newest release with both zips and its SHA-256 list (REL_*): GitHub -------
 rem Releases are listed (not just "latest", which leaves out pre-releases), and the highest version wins.
 :release
 for %%V in (VER FROM VD_URL VD_SIZE VD_NAME LARP_URL LARP_SIZE LARP_NAME SUMS_URL SUMS_SIZE SUMS_NAME) do set "REL_%%V="

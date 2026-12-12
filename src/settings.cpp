@@ -279,6 +279,8 @@ void load() {
     s.experimental = ini.geti("experimental", s.experimental) != 0;
     s.newTags = ini.geti("new_tags", s.newTags) != 0;
     updates::enabled() = ini.geti("update_check", 1) != 0;
+    updates::autoInstall() = ini.geti("auto_update", 1) != 0;
+    preview::enabled() = ini.geti("spawn_preview", 1) != 0;
     ui::setSeenNewList(ini.get("new_seen"));
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         const ui::Hotkey h = ui::Hotkey(i);
@@ -345,6 +347,8 @@ void save() {
     ini.seti("experimental", s.experimental);
     ini.seti("new_tags", s.newTags);
     ini.seti("update_check", updates::enabled());
+    ini.seti("auto_update", updates::autoInstall());
+    ini.seti("spawn_preview", preview::enabled());
     ini.set("new_seen", ui::seenNewList());
     for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
         if (i != int(ui::Hotkey::ReloadPlugins))  // ViceHook keeps that key (ViceHook.ini [keys] reload_key)
@@ -431,12 +435,18 @@ int buildMenu() {
         .markNew("0.12.0")
         .toggle("Check for Updates", &updates::enabled(), "A few seconds after the game starts, Kerosene asks this fork's "
                 "GitHub page for the latest release: up to date, the version in the banner turns green; an update is out, it "
-                "turns red and a notification says which. Only the release's version number is read; nothing is downloaded "
-                "or sent.", [] {
+                "turns red and a notification says which. Only the release's version number is read.", [] {
             save();
             if (updates::enabled()) updates::checkNow();
         })
         .markNew("0.11.0")
+        .toggle("Auto Update", &updates::autoInstall(), "When a newer release of this fork is out, update.bat waits for you to "
+                "close the game, then downloads it, checks it against the release's SHA-256 list and installs it. Your settings "
+                "and saves stay. Needs Check for Updates.", [] { save(); })
+        .markNew("0.14.0")
+        .toggle("Spawn Preview", &preview::enabled(), "A see-through model turns in front of you while a vehicle, a ped, an object or "
+                "a weapon is highlighted in the menu. It goes when you spawn, move on or close the menu.", [] { save(); })
+        .markNew("0.14.0")
         .action("Latest Release", "The latest release, as GitHub said at this start. Press to check "
                 "again.", [] {
             if (!updates::enabled()) return util::notify("Check for Updates is off");
@@ -454,6 +464,7 @@ int buildMenu() {
             addons::event(KEROSENE_EVENT_DATA_RELOADED);
         })
         .action("Unload Kerosene", "Turns everything off and ignores the menu key until the game restarts (or ViceHook's Insert reload).", [] {
+            preview::clear();
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
@@ -624,6 +635,8 @@ int buildMenu() {
 
     ui::get(about)
         .info("Kerosene", "A story-mode menu for GTA VI, built on the ViceHook SDK.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+        .info("This Edition", "Kerosene Optimized, by ArizakiDev: github.com/ArizakiDev/Kerosene-Optimized. Based on Kerosene by "
+              "ACDevkit and its contributors (MIT).", [] { return std::string("ArizakiDev"); })
         .info("Target", "", [] { return std::string(KEROSENE_GAME_BUILD_STR); })
         .info("ViceHook", "Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).")
         .info("GTA VI NativeDB", "Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.")

@@ -20,14 +20,14 @@ A story-mode menu for **GTA VI** (Xbox Series build **1.0.2.1**) running under *
 **larp** (CNF, and its forks: GIMZZY's build, larp-amd, Nerr, MiniXS, LarpCity, bandaid), **Ocean Drive** or **Vodka**,
 built on the **ViceHook** SDK. Offline only.
 
-**[Download the latest release](https://kerosene.gg/download/)** · [kerosene.gg](https://kerosene.gg) · **Source:** [GitHub](https://github.com/ACDevkit/Kerosene) (mirror: [git.kerosene.gg/ACDevKit/Kerosene](https://git.kerosene.gg/ACDevKit/Kerosene))
+**[Download the latest release](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest)** · [kerosene.gg](https://kerosene.gg) · **Source:** [GitHub](https://github.com/ACDevkit/Kerosene) (mirror: [git.kerosene.gg/ACDevKit/Kerosene](https://git.kerosene.gg/ACDevKit/Kerosene))
 
 **Community:** [Discord](https://discord.gg/sDN7XhsYy7) · [Fluxer](https://fluxer.gg/FzUNNmdM) · [YouTube](https://www.youtube.com/@GetKerosene) · [X](https://x.com/KEROSENEGG)
 
 | Your build | You download |
 |---|---|
-| **VIctory**, **foxhound**, **Ocean Drive**, **darner** | [`Kerosene-<version>-victory-darner.zip`](https://kerosene.gg/download/victory-darner) |
-| **larp** (CNF) and its forks: GIMZZY's build, **larp-amd**, **Nerr**, **MiniXS**, LarpCity, **bandaid**; also **Vodka** | `Kerosene-<version>-larp.zip` from [kerosene.gg/download](https://kerosene.gg/download/) |
+| **VIctory**, **foxhound**, **Ocean Drive**, **darner** | [`Kerosene-<version>-victory-darner.zip`](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest) |
+| **larp** (CNF) and its forks: GIMZZY's build, **larp-amd**, **Nerr**, **MiniXS**, LarpCity, **bandaid**; also **Vodka** | `Kerosene-<version>-larp.zip` from [this repository's releases](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest) |
 
 Not sure? Download either one and run `install.bat`: it finds your game and tells you if it's the wrong zip.
 
@@ -74,7 +74,7 @@ Every change, with credits, is in the [changelog](CHANGELOG.md).
 
 ## Install
 
-1. Download the zip for your build (the table at the top) from [kerosene.gg/download](https://kerosene.gg/download/).
+1. Download the zip for your build (the table at the top) from [this repository's releases](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest).
 2. Extract it and double-click **`install.bat`**: **[1]** finds your game, or **[2]** drag in the file you start the
    game with. It backs up what it replaces, needs no admin rights and nothing from the internet.
 3. Start the game and press the menu key:

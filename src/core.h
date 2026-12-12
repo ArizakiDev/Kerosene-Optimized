@@ -208,6 +208,8 @@ struct Item {
     bool quiet = false;                  // Remember Options sets the value back without running fn (quietRestore())
     const char* newIn = nullptr;         // NEW tag (markNew()): shown while Kerosene is this version, until you've seen it
     const char* rememberAs = nullptr;    // Remember Options keeps it under this page's name (rememberUnder(): a row moved off it)
+    uint64_t previewKey = 0;             // Spawn Preview: the model (or weapon) shown while the row is highlighted
+    bool previewWeapon = false;
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -234,6 +236,7 @@ struct Menu {
                std::function<void()> onChange = {});
     Menu& link(std::string label, int target, std::string desc, std::function<void()> before = {});
     Menu& info(std::string label, std::string desc, std::function<std::string()> value = {});
+    Menu& preview(uint64_t key, bool weapon = false);  // the last item shows this while highlighted (preview.cpp)
     Menu& exp();                       // marks the last item experimental (EXP badge)
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
