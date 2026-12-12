@@ -26,8 +26,6 @@ Also in the source: the Stash Bag example addon (Maxello1, #122) and notes for r
 
 **0.11.0 with the community pull requests and a few fixes of our own.**
 
-Not tested in game: it compiles, and the locale and changelog checks pass. Treat every new row as experimental.
-
 Merged from ACDevkit/Kerosene's open pull requests: #29 (selebate, Aim Assist), #42 (herabel, Linux installer),
 #66 (Syarx, Body Layers), #69 (atatotata, Map ESP), #81 (MaximiliumM), #84 (MaximiliumM, Locations), #85 (Syarx, Clear
 Wanted Level clears heat), #90 (atatotata, Bodyguards), #93 (akarakalp, Body Presets), #100 (Syarx, Fitness), #102

@@ -1,7 +1,7 @@
 # Kerosene v0.11.0-alpha
 
 > **Kerosene-Optimized 0.12.0-alpha**: a community fork of [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) with
-> open pull requests merged and extra options. Not tested in game. See [CHANGELOG.md](CHANGELOG.md).
+> open pull requests merged and extra options. See [CHANGELOG.md](CHANGELOG.md).
 
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
