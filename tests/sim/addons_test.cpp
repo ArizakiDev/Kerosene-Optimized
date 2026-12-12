@@ -140,6 +140,40 @@ static int32_t KEROSENE_CALL failInfo(KeroseneAddonInfoV1* o) { fakeInfo(o); str
 static int gFailInits = 0;
 static int32_t KEROSENE_CALL failInit(const KeroseneApiV1*) { ++gFailInits; return KEROSENE_ERROR; }
 
+// An addon that spawns through Kerosene (ABI 1.2): only from inside its own job.
+struct Spawner {
+    const KeroseneApiV1* api = nullptr;
+    uint64_t vkey = 0, pkey = 0, veh[2] = {}, ped[2] = {}, extra[2] = {};
+    int32_t rv = -1, rp = -1, rBad = -1, rExtra = -1;
+    int told = 0, jobsDone = 0, tickTries = 0, tickRefused = 0;
+    bool tickTry = false, badZeroed = false;
+};
+static Spawner gP;
+static int32_t KEROSENE_CALL spInfo(KeroseneAddonInfoV1* o) { fakeInfo(o); strcpy(o->id, "test.spawner"); strcpy(o->name, "Spawner Addon"); o->abi_minor = 2; return KEROSENE_OK; }
+static void KEROSENE_CALL spEvent(void*, const KeroEventV1* e) { if (e->type == KEROSENE_EVENT_ENTITY_SPAWNED) ++gP.told; }
+static void KEROSENE_CALL spTick(void*, double) {
+    if (!gP.tickTry) return;
+    uint64_t h[2];
+    ++gP.tickTries;
+    gP.tickRefused += gP.api->spawn_vehicle(gP.api->context, gP.vkey, 1.f, 2.f, 3.f, 0.f, h) == KEROSENE_NOT_IN_JOB;
+}
+static int32_t KEROSENE_CALL spInit(const KeroseneApiV1* a) {
+    gP.api = a;
+    if (!KEROSENE_API_HAS(a, spawn_vehicle) || !KEROSENE_API_HAS(a, spawn_ped)) return KEROSENE_UNSUPPORTED_ABI;
+    a->subscribe(a->context, KEROSENE_EVENT_ENTITY_SPAWNED, spEvent, nullptr);
+    a->register_tick(a->context, spTick, nullptr);
+    return KEROSENE_OK;
+}
+static void KEROSENE_CALL spBoth(void*) {
+    gP.rv = gP.api->spawn_vehicle(gP.api->context, gP.vkey, 110.f, 200.f, 30.f, 0.f, gP.veh);
+    gP.rp = gP.api->spawn_ped(gP.api->context, gP.pkey, 111.f, 200.f, 30.f, 1.5f, gP.ped);
+    uint64_t h[2] = {7, 7};
+    gP.rBad = gP.api->spawn_vehicle(gP.api->context, 0, 1.f, 2.f, 3.f, 0.f, h);
+    gP.badZeroed = h[0] == 0 && h[1] == 0;
+    ++gP.jobsDone;
+}
+static void KEROSENE_CALL spExtra(void*) { gP.rExtra = gP.api->spawn_vehicle(gP.api->context, gP.vkey, 112.f, 200.f, 30.f, 0.f, gP.extra); ++gP.jobsDone; }
+
 void simTap(int vk);
 void simType(const char* s);
 static char gTyped[200] = "";
@@ -532,6 +566,42 @@ void addonsTest(int& pass, int& fail, void (*frames)(int), const std::vector<std
             CHECK(!(gA.api->get_state(gA.api->context) & KEROSENE_STATE_MENU_OPEN), "the state says the menu is closed");
             ui::open(); frames(2);
             CHECK(gA.api->get_state(gA.api->context) & KEROSENE_STATE_MENU_OPEN, "and open");
+        }
+        // Spawning through Kerosene (ABI 1.2).
+        {
+            addons::Module sp{spInfo, spInit, nullptr, 0x7A00, "spawner.asi"};
+            CHECK(addons::load(sp), "an addon built for API 1.2 loads and finds spawn_vehicle and spawn_ped");
+            CHECK(gA.api->abi_minor == 2 && KEROSENE_API_HAS(gA.api, spawn_ped) && gA.api->spawn_ped, "an addon built for 1.1 gets the 1.2 table too");
+            gP.vkey = models::list(models::VEHICLES)[0].key;
+            for (const auto& m : models::list(models::PEDS)) if (m.state == 1) { gP.pkey = m.key; break; }
+            uint64_t h[2] = {7, 7};
+            CHECK(gP.api->spawn_vehicle(gP.api->context, gP.vkey, 1.f, 2.f, 3.f, 0.f, h) == KEROSENE_NOT_IN_JOB && h[0] == 0 && h[1] == 0,
+                  "outside a job a spawn is refused with NOT_IN_JOB and the handle zeroed");
+            CHECK(gA.api->spawn_vehicle(gP.api->context, gP.vkey, 1.f, 2.f, 3.f, 0.f, h) == KEROSENE_NOT_IN_JOB, "so is a call from another addon's context");
+            const int others0 = gA.spawned;
+            gP.tickTry = true;
+            CHECK(gP.api->post_job(gP.api->context, "spawn test", spBoth, nullptr) == KEROSENE_OK, "a spawn job is posted");
+            frames(80);
+            gP.tickTry = false;
+            CHECK(gP.jobsDone == 1 && gP.rv == KEROSENE_OK && gP.rp == KEROSENE_OK, "inside its job spawn_vehicle and spawn_ped work (%d, %d)", gP.rv, gP.rp);
+            CHECK(game::exists(Entity{gP.veh[0], gP.veh[1]}) && game::exists(Entity{gP.ped[0], gP.ped[1]}), "and hand back handles of entities that exist");
+            CHECK(game::spawnedByKerosene(Entity{gP.veh[0], gP.veh[1]}), "the entity counts as Kerosene's (Clear Area removes it)");
+            CHECK(gP.rBad == KEROSENE_BAD_ARG && gP.badZeroed, "a model key of 0 is refused with BAD_ARG");
+            CHECK(gP.tickTries > 0 && gP.tickRefused == gP.tickTries, "while the job waits for the game, the addon's tick still can't spawn (%d of %d refused)", gP.tickRefused, gP.tickTries);
+            CHECK(gA.spawned == others0 + 2 && gP.told == 0, "other addons are told of both spawns, the one that spawned is not (%d, %d)", gA.spawned - others0, gP.told);
+            // The limit: alive spawns per addon. Deleted ones stop counting.
+            { util::Ini x; x.set("addon_max_spawns", "2"); addons::readSettings(x); }
+            gP.api->post_job(gP.api->context, "spawn test", spExtra, nullptr);
+            frames(80);
+            CHECK(gP.rExtra == KEROSENE_LIMIT && gP.extra[0] == 0 && gP.extra[1] == 0, "Max Spawned Entities 2: a third is refused with LIMIT (%d)", gP.rExtra);
+            { int n = 0; for (auto& l : logs) n += l.find("addon test.spawner: the limit for spawned entities is reached") != std::string::npos; CHECK(n == 1, "and the limit is logged once (%d)", n); }
+            { Entity p{gP.ped[0], gP.ped[1]}; game::deleteEntity(p); }
+            gP.api->post_job(gP.api->context, "spawn test", spExtra, nullptr);
+            frames(80);
+            CHECK(gP.rExtra == KEROSENE_OK, "after one is deleted there is room again (%d)", gP.rExtra);
+            { util::Ini x; x.set("addon_max_spawns", "99999"); addons::readSettings(x); util::Ini o; addons::writeSettings(o);
+              CHECK(o.get("addon_max_spawns") == "512", "the spawn limit is clamped when read (%s)", o.get("addon_max_spawns").c_str()); }
+            { util::Ini d; addons::readSettings(d); }  // back to the defaults
         }
         // Vehicles, peds and scenarios from addons.
         {

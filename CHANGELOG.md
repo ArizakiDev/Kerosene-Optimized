@@ -689,6 +689,15 @@ Changed
 - **Body Shape and animal attacks checked in game.** Wardrobe > Body Shape works on 1.0.2.1 (2026-12-11, under Vodka),
   and so do becoming a bird and Animal Controls' attack; the docs say so. Both stay EXP for what's still unchecked
   (Animal Controls' jump, call and flying) and for Body Shape's known limits.
+## Unreleased
+
+Added
+- **Addon API 1.2: `spawn_vehicle` and `spawn_ped`.** An addon can create vehicles and peds through Kerosene's own
+  spawner instead of carrying a copy of it (which Kerosene stops as a second copy of itself). Called from inside one
+  of the addon's `post_job` jobs only (`KEROSENE_NOT_IN_JOB` elsewhere); the entity reference comes back as `{a, b}`.
+  At most 64 of an addon's spawns alive at once (*Addon Settings > Limits > Max Spawned Entities*, `addon_max_spawns`).
+  Other addons get `KEROSENE_EVENT_ENTITY_SPAWNED` for them, the addon that spawned doesn't. Addons built for 1.0 and
+  1.1 keep working. See docs/ADDONS.md, *Spawning vehicles and peds*.
 
 ## 0.10.2-alpha (2026-12-10)
 

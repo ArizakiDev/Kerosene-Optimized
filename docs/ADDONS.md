@@ -3,6 +3,8 @@
 An **addon** adds its own pages and options to Kerosene's menu. It's a separate `.asi` file, made by you or someone
 else, that sits next to `Kerosene.asi`; its pages show under **Addons** on the main menu (above Settings, once an addon is loaded), beside Kerosene's own. Addons
 work in Kerosene 0.10.0 and later (addon API 1.1). The addon API, its examples and its test are by
+else, that sits next to `Kerosene.asi`; its pages show under **Addons** on the main menu, beside Kerosene's own. Addons
+work in Kerosene 0.10.0 and later (addon API 1.1; API 1.2 adds spawning vehicles and peds). The addon API, its examples and its test are by
 [NaVAWU](https://github.com/NaVAWU) ([pull request #30](https://github.com/ACDevkit/Kerosene/pull/30)).
 
 This page has three parts: [using addons](#using-addons) (installing one, switching it on and off),
@@ -41,7 +43,7 @@ to forget its settings. Updating Kerosene (with `install.bat` or by hand) leaves
 | **Addons Enabled** | Master switch. Off: every addon is stopped, and none is started |
 | **Save Addon Values** | Lets addons remember their settings between sessions (in their folder under `mods\Kerosene\addons`). Off: every addon starts from its own defaults |
 | **Rescan Addons** | Looks for new addons now (Kerosene also looks at start, after 5 and 30 seconds, then every 2 minutes) |
-| **Limits** | How much one addon may use: jobs, items, pages, events, notifications, log lines, list entries |
+| **Limits** | How much one addon may use: jobs, items, pages, events, notifications, log lines, list entries, spawned vehicles and peds |
 | **Fault Limit**, **Fault Window** | How many crashes, in how many seconds, switch an addon off (3 in 30 s) |
 | **Slow Callback Warning** | Writes a line to `ViceHook.log` when an addon takes longer than this (5 ms) |
 | one row per addon | Switches it on or off. **Status** below it says *Active*, *Off*, *Faulted* (switched off after crashing), *Failed* (it refused to start) or *Gone* (its file was unloaded); **Last error** says what went wrong |
@@ -254,8 +256,8 @@ kerosene_addon_shutdown         when it's switched off or Kerosene is unloaded; 
 - **Limits.** Everything an addon can pile up is limited, and the player can change each limit in *Addon Settings >
   Limits*: pending jobs (8; addons together never take the last 8 of the worker's 32 places, which stay Kerosene's),
   rows shown on a page (128), pages (32), event subscriptions (32), events waiting for delivery (64), one notification
-  per 400 ms and 40 log lines per 10 s, and 2,000 list entries of each kind. A call over a limit fails (it returns 0,
-  or `KEROSENE_QUEUE_FULL` for jobs) and a line is logged once.
+  per 400 ms and 40 log lines per 10 s, 2,000 list entries of each kind, and 64 spawned vehicles and peds alive at once.
+  A call over a limit fails (it returns 0, `KEROSENE_QUEUE_FULL` for jobs or `KEROSENE_LIMIT`) and a line is logged once.
 - **Handles.** A page (`KeroMenu`) or row (`KeroItem`) handle is a number that is only valid for your addon, until it
   stops; build everything again in `kerosene_addon_init`. A removed row's handle is never reused.
 - **Going away.** Switching an addon off calls its `kerosene_addon_shutdown` and hides its pages; switching it on
@@ -289,6 +291,7 @@ The exact signature and limits of every call are in `include\kerosene_addon.h`.
 | `item_set_saved` | keeps a row's value between sessions (see below) |
 | `register_tick` | a function that runs every frame (one per addon; null removes it) |
 | `post_job` | runs a function on the worker fiber, where it may `WAIT` |
+| `spawn_vehicle`, `spawn_ped` | (1.2) create a vehicle or ped through Kerosene's own spawner, from inside one of your jobs only (see below) |
 | `subscribe`, `unsubscribe` | events (see below) |
 | `get_state` | flags: `KEROSENE_STATE_MENU_OPEN`, `KEROSENE_STATE_CLEAN_MODE`, `KEROSENE_STATE_HIDDEN_FROM_CAPTURE` |
 | `get_data_dir` | your own folder, `mods\Kerosene\addons\<id>\`, made if missing: keep your files there |
@@ -327,6 +330,56 @@ mix with Kerosene's own or replace them. Kerosene checks every added model like 
 rejects. A 4th column (a vehicle setup) is ignored in addon files. Everything an addon added goes away when it is
 switched off or stops. At most 2,000 of each kind per addon (*Addon Settings > Limits > Max Data Entries*).
 
+### Spawning vehicles and peds
+
+API 1.2 lets an addon create vehicles and peds the way Kerosene's own spawners do, instead of carrying its own copy of
+that code (a plugin that contains Kerosene's code is stopped, see the tips above):
+
+    int32_t spawn_vehicle(ctx, uint64_t model_key, float x, float y, float z, float heading, uint64_t out_handle[2]);
+    int32_t spawn_ped(ctx, uint64_t model_key, float x, float y, float z, float heading, uint64_t out_handle[2]);
+
+`model_key` is the game's 64-bit model key: the `0xKEY` column of `vehicles.txt` and `peds.txt`, the `model` of a
+`KeroEntitySpawnedV1`, or MurmurHash3 x64-128 (seed 0) of the lowercase model name, low 64 bits. `x, y, z` are game
+coordinates and `heading` is in the game's unit (radians). On `KEROSENE_OK`, `out_handle` gets the 16-byte entity
+reference `{a, b}` (the same two numbers as `entity` in `KeroEntitySpawnedV1`, and as ViceHook's `Entity`); on
+anything else it is zeroed.
+
+- **Only from inside one of your jobs.** Creating waits for the game for a few frames, so the call must be made from a
+  function you posted with `post_job`, while it runs. It returns when the entity exists, or with `KEROSENE_ERROR` if the
+  game didn't make it within about 300 frames. From a tick, a row's function, an event or anywhere else it returns
+  `KEROSENE_NOT_IN_JOB` and does nothing.
+- **What you get.** The entity is visible, a mission entity (the game doesn't despawn it) and counts as made by
+  Kerosene, so *World > Clear Area* removes it. Nothing else is done to it: a vehicle has no driver and keeps its
+  default look, a ped has no task. It's yours to keep or delete.
+- **Limit.** An addon may have 64 of its spawns alive at once (*Addon Settings > Limits > Max Spawned Entities*); above
+  that the call returns `KEROSENE_LIMIT`. Deleted or despawned ones stop counting. The job it runs in counts as one of
+  your pending jobs, as always.
+- **Events.** Other addons get `KEROSENE_EVENT_ENTITY_SPAWNED` for it. The addon that called is not told: it already
+  has the handle.
+- Only build 1.0.2.1 of the game is known (as for Kerosene's own spawners).
+
+Check `KEROSENE_API_HAS(api, spawn_vehicle)` (or `spawn_ped`) first, and keep a fallback if your addon must also run on
+Kerosene 0.10.2 and older. An example with the ViceHook SDK for the player's position (`kCarKey` stands for the key of
+the car you want):
+
+```cpp
+static uint64_t g_car[2];  // {a, b}: put it in a ViceHook Entity to use it with natives
+
+static void spawnCar(void*) {                  // a job: runs on the worker fiber
+    const Ped me = PLAYER::PLAYER_PED_ID();
+    const Vector3 at = ENTITY::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(me, Vector3{0.f, 6.f, 0.5f});
+    const int32_t r = g_api->spawn_vehicle(g_api->context, kCarKey, at.x, at.y, at.z, ENTITY::GET_ENTITY_HEADING(me), g_car);
+    if (r != KEROSENE_OK) g_api->notify(g_api->context, r == KEROSENE_LIMIT ? "Too many spawned" : "Spawn failed");
+}
+
+static void onSpawnCar(void*) {                // a row's function: on the menu fiber, so post a job
+    g_api->post_job(g_api->context, "Spawning a car", spawnCar, nullptr);
+}
+
+// in kerosene_addon_init:
+if (KEROSENE_API_HAS(api, spawn_vehicle)) api->add_action(c, page, "Spawn Car", "A car in front of you.", onSpawnCar, nullptr);
+```
+
 ### Events
 
 An addon can be told when something happens, instead of checking every frame. `subscribe(ctx, type, fn, user)`
@@ -335,7 +388,7 @@ returns a handle (0 on failure), `unsubscribe(ctx, handle)` drops it.
 | Event | Data |
 |---|---|
 | `KEROSENE_EVENT_MENU_OPENED`, `_MENU_CLOSED` | none |
-| `KEROSENE_EVENT_ENTITY_SPAWNED` | `KeroEntitySpawnedV1`: kind (ped or vehicle), model key, entity reference. Only for peds and vehicles Kerosene creates (not the ped made for the player's own body on a model change: that is `PLAYER_MODEL_CHANGED`) |
+| `KEROSENE_EVENT_ENTITY_SPAWNED` | `KeroEntitySpawnedV1`: kind (ped or vehicle), model key, entity reference. Only for peds and vehicles Kerosene creates (not the ped made for the player's own body on a model change: that is `PLAYER_MODEL_CHANGED`), including other addons' `spawn_vehicle` / `spawn_ped` calls, but not your own |
 | `KEROSENE_EVENT_PLAYER_MODEL_CHANGED` | `KeroModelChangedV1`: old and new model key (the model changer, and going back) |
 | `KEROSENE_EVENT_EFFECTS_OFF` | none: *Turn Everything Off* was used; switch off what your addon applies |
 | `KEROSENE_EVENT_DATA_RELOADED` | none: *Reload Data Files* finished |
@@ -351,5 +404,5 @@ entity may stop existing later. A crash in an event function counts like any oth
 Everything in *Addon Settings* is saved in `Kerosene\settings.ini`: `addons_enabled`, `addon_save_values`,
 `addon_fault_limit` (1-10), `addon_fault_window` (5-120 s), `addon_slow_ms` (0-50, 0 is off), `addon_job_cap`,
 `addon_max_items`, `addon_max_pages`, `addon_max_subscriptions`, `addon_max_events`, `addon_notify_ms`,
-`addon_log_lines`, `addon_max_data`, and `addon_disabled=id,id` (the addons you switched off). Values outside the
+`addon_log_lines`, `addon_max_data`, `addon_max_spawns` (1-512), and `addon_disabled=id,id` (the addons you switched off). Values outside the
 allowed range are brought back into it when the file is read.

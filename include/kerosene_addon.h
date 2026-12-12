@@ -1,5 +1,5 @@
-/* Kerosene addon API, version 1.1 (Kerosene 0.10.0 and later). See docs/ADDONS.md.
- * By NaVAWU (github.com/NaVAWU), pull request #30.
+/* Kerosene addon API, version 1.2 (1.0 and 1.1: Kerosene 0.10.0 and later). See docs/ADDONS.md.
+ * By NaVAWU (github.com/NaVAWU), pull request #30. 1.2 adds spawn_vehicle and spawn_ped.
  * An addon exports kerosene_addon_info and kerosene_addon_init (required) and kerosene_addon_shutdown (optional).
  * Everything runs on Kerosene's UI fiber: return quickly and never wait. Use post_job for work that must wait. */
 #ifndef KEROSENE_ADDON_H
@@ -14,7 +14,7 @@ extern "C" {
 
 /* The API table only grows within a major version; check api->size before using newer fields. */
 #define KEROSENE_ADDON_ABI_MAJOR 1u
-#define KEROSENE_ADDON_ABI_MINOR 1u
+#define KEROSENE_ADDON_ABI_MINOR 2u
 
 #if defined(_WIN32)
 #define KEROSENE_CALL __cdecl
@@ -34,7 +34,8 @@ enum {
     KEROSENE_UNSUPPORTED_ABI = 5,  /* built for an ABI Kerosene doesn't support */
     KEROSENE_DUPLICATE_ID = 6,  /* another addon already uses this id */
     KEROSENE_LIMIT = 7,  /* a size or count limit was reached */
-    KEROSENE_NOT_ACTIVE = 8  /* the addon is off, faulted or going away */
+    KEROSENE_NOT_ACTIVE = 8,  /* the addon is off, faulted or going away */
+    KEROSENE_NOT_IN_JOB = 9   /* (ABI 1.2) the call must be made from inside one of your post_job jobs */
 };
 
 /* Why kerosene_addon_init is being called (api->init_reason). */
@@ -246,6 +247,18 @@ typedef struct KeroseneApiV1 {
      * unique on their page and don't rename them. If a value was saved, it replaces the one you created the item with,
      * and your callback is called with it on the next tick (not inside init). The user can turn this off in Addon Settings. */
     int32_t(KEROSENE_CALL* item_set_saved)(void* ctx, KeroItem item, int32_t saved);
+
+    /* Spawning (ABI 1.2): check KEROSENE_API_HAS(api, spawn_vehicle) first. Creates a vehicle or ped through Kerosene's own
+     * spawner (the one its Vehicle Spawner and Ped Spawner use): model_key is the 64-bit model key, x, y, z game
+     * coordinates, heading in the game's unit (radians). The entity is a mission entity (it doesn't despawn), counts as
+     * spawned by Kerosene (World > Clear Area removes it) and is yours to delete. On KEROSENE_OK out_handle gets the
+     * game's 16-byte entity reference {a, b}, as in KeroEntitySpawnedV1; on failure it is zeroed.
+     * Only from inside a job you posted with post_job: creating waits frames on the worker fiber, and the call returns
+     * when the entity exists (or after about 300 frames with KEROSENE_ERROR). Anywhere else it returns
+     * KEROSENE_NOT_IN_JOB and does nothing. KEROSENE_LIMIT: you already have Max Spawned Entities alive (Addon Settings >
+     * Limits). Other addons get KEROSENE_EVENT_ENTITY_SPAWNED for it; the addon that called is not told (it has the handle). */
+    int32_t(KEROSENE_CALL* spawn_vehicle)(void* ctx, uint64_t model_key, float x, float y, float z, float heading, uint64_t out_handle[2]);
+    int32_t(KEROSENE_CALL* spawn_ped)(void* ctx, uint64_t model_key, float x, float y, float z, float heading, uint64_t out_handle[2]);
 } KeroseneApiV1;
 
 typedef int32_t(KEROSENE_CALL* KeroseneAddonInfoFn)(KeroseneAddonInfoV1* out);
