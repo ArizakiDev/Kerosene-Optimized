@@ -8,8 +8,8 @@
 //
 // What it does and doesn't do, so nothing mistakes it for something else: one HTTPS GET per server through Windows'
 // own WinHTTP, the standard proxy settings, a User-Agent naming Kerosene and its version, a few KB read at most. It
-// downloads nothing else, writes nothing, starts no process, and sends nothing about you. Settings > Advanced > Check
-// for Updates switches it off (update_check=0).
+// downloads nothing else and sends nothing about you. With Auto Update on and a newer release out, it starts update.bat
+// (queueInstall below), which installs after the game closes. Settings > Advanced: Check for Updates, Auto Update.
 //
 // The thread never touches the game or the menu: it leaves its answer in an atomic, and tick() (UI fiber) reads it. It
 // holds a reference to Kerosene's own module while it runs, so a ViceHook reload can't unmap the code under it, and
@@ -36,6 +36,7 @@ std::atomic<int> g_run{int(Run::Idle)};
 char g_tag[64] = {};        // the latest release's tag (the thread writes it before g_run turns Done)
 char g_from[48] = {};       // which server answered
 bool g_enabled = true;
+bool g_auto = true;         // Auto Update: install a newer release once the game closes
 bool g_told = false;        // the notification, once a start
 bool g_read = false;        // this check's answer has been read (tick)
 double g_startAt = -1.0;
@@ -135,7 +136,7 @@ struct Answer { int status = 0; std::string body, location; };
 
 // One HTTPS GET. Redirects aren't followed (the third source reads where it would go). False: no answer at all.
 bool get(const wchar_t* host, const wchar_t* path, Answer* out) {
-    static const std::wstring agent = util::toWide("Kerosene/" KEROSENE_VERSION_STRING " (update check; https://kerosene.gg)");
+    static const std::wstring agent = util::toWide("Kerosene/" KEROSENE_VERSION_STRING " (update check; https://github.com/ArizakiDev/Kerosene-Optimized)");
     HINTERNET s = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!s) s = WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);  // before Windows 8.1
     if (!s) return false;
@@ -221,6 +222,35 @@ bool launch() {
 }
 #endif
 
+// Auto Update (0.14.0): update.bat (in the Kerosene folder) is started once, in its own minimised window. It waits for
+// this game to close, then does what a double-click does: newest release of this fork, checked against its SHA-256 list.
+bool queueInstall() {
+#if defined(_WIN32) && defined(_MSC_VER)
+    if (GetEnvironmentVariableW(L"KEROSENE_UPDATE_QUEUED", nullptr, 0)) return true;  // once a game, plugin reloads included
+    wchar_t self[MAX_PATH] = {}, sys[MAX_PATH] = {};
+    if (!g_self || !GetModuleFileNameW(g_self, self, MAX_PATH) || !GetSystemDirectoryW(sys, MAX_PATH)) return false;
+    std::wstring mods(self);
+    mods.erase(mods.find_last_of(L'\\'));
+    const std::wstring bat = util::dataDir() + L"update.bat";
+    if (GetFileAttributesW(bat.c_str()) == INVALID_FILE_ATTRIBUTES) return false;
+    const std::wstring cmd = std::wstring(sys) + L"\\cmd.exe";
+    std::wstring line = L"\"" + cmd + L"\" /d /s /c \"\"" + bat + L"\" /y /waitpid " + std::to_wstring(GetCurrentProcessId()) +
+                        L" \"" + mods + L"\"\"";
+    STARTUPINFOW si = {};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESHOWWINDOW;
+    si.wShowWindow = SW_SHOWMINNOACTIVE;
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(cmd.c_str(), &line[0], nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) return false;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    SetEnvironmentVariableW(L"KEROSENE_UPDATE_QUEUED", L"1");
+    return true;
+#else
+    return false;
+#endif
+}
+
 void finish() {
     Version cur, latest;
     if (!g_tag[0] || !parse(KEROSENE_VERSION_STRING, &cur) || !parse(g_tag, &latest)) {
@@ -234,13 +264,19 @@ void finish() {
               c > 0 ? "an update is out" : c == 0 ? "up to date" : "this build is newer");
     if (g_state == State::Outdated && !g_told) {
         g_told = true;
-        util::notify(i18n::tr("Kerosene %s is out (you have v%s): kerosene.gg/download, or update.bat in the Kerosene folder").c_str(),
-                     latestText().c_str(), KEROSENE_VERSION_STRING);
+        if (g_auto && queueInstall()) {
+            util::log("updates: update.bat is waiting for the game to close");
+            util::notify(i18n::tr("Kerosene %s is out: it installs itself when you close the game").c_str(), latestText().c_str());
+        } else {
+            util::notify(i18n::tr("Kerosene %s is out (you have v%s): run update.bat in the Kerosene folder").c_str(),
+                         latestText().c_str(), KEROSENE_VERSION_STRING);
+        }
     }
 }
 }  // namespace
 
 bool& enabled() { return g_enabled; }
+bool& autoInstall() { return g_auto; }
 State state() { return g_state; }
 std::string latestText() {
     if (!g_tag[0]) return {};

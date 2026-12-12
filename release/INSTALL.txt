@@ -125,8 +125,8 @@ UPDATING
 Since 0.10.2: double-click update.bat. It's in the zip, and in the Kerosene folder of every install (for
 example %LOCALAPPDATA%\victory\mods\Kerosene\update.bat). Close the game first. It finds every copy of Kerosene
 on this PC (where install.bat puts it, and every folder install.bat installed into), shows which version each has,
-and asks before changing anything. Copies that are older get the newest release from GitHub (or git.kerosene.gg, its
-mirror): it downloads only the zip they need, checks it against the release's SHA-256 list, and runs that release's
+and asks before changing anything. Copies that are older get the newest release from this fork's GitHub releases:
+it downloads only the zip they need, checks it against the release's SHA-256 list, and runs that release's
 own install.bat for each copy, so your settings, bookmarks and outfits are kept and the old files go to the
 Kerosene-backup folder. It never installs anywhere new unless you paste a folder ([2], or update.bat "<folder>"),
 and never puts an older version over a newer one. update.bat /check only shows what it would do.

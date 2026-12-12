@@ -5,6 +5,20 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+## 0.14.0-alpha (2026-12-12)
+
+**Spawn preview and automatic updates.**
+
+Added
+- **Spawn Preview.** Highlight a vehicle, ped, object or weapon and a see-through copy turns in front of you. For a
+  weapon, a stand-in ped holds it. Off in Settings > Advanced.
+- **Auto Update.** When a newer release of this fork is out, update.bat waits for the game to close, checks the download
+  against the release's SHA-256 list and installs it. Off in Settings > Advanced.
+- **ArizakiDev** in the banner and on the About page. ACDevkit and the contributors keep their credits.
+
+Fixed
+- **Updater links.** The updater's help links point to this fork.
+
 ## 0.13.0-alpha (2026-12-12)
 
 **Quick Menu, saved clothing pieces, body shape on NPCs, Persian.**

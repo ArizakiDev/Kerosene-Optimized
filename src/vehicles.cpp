@@ -483,6 +483,7 @@ std::string applySetup(const Vehicle& v, uint64_t key, const std::string& text, 
 }
 
 void spawnNow(uint64_t key, const std::string& label0, const std::string& setup) {
+    preview::clear();  // so the new one can take its spot
     std::string label = label0;
     Ped p = game::me();
     if (!p.valid()) return;
@@ -711,6 +712,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         }
         menu.action(pretty, modelDesc(m), [key, pretty, setup] { spawn(key, pretty, setup); });
         if (m.state < 0) menu.na();
+        else menu.preview(key);
     }
 }
 

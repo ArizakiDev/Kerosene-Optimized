@@ -410,6 +410,10 @@ Menu& Menu::info(std::string l, std::string d, std::function<std::string()> v) {
     return *this;
 }
 Menu& Menu::exp() { if (!items.empty()) items.back().badge = Badge::Exp; return *this; }
+Menu& Menu::preview(uint64_t key, bool weapon) {
+    if (!items.empty()) { items.back().previewKey = key; items.back().previewWeapon = weapon; }
+    return *this;
+}
 Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
 Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *this; }
@@ -2370,19 +2374,18 @@ void drawMenu() {
                                         th::TextFooter - 0.001f, 0x00000090, 2);  // a shadow, so the colour reads on any banner
         text("v" KEROSENE_VERSION_STRING, x + w - PX(12), y + th::BannerH - PY(17), th::TextFooter - 0.001f, verCol, 2);
     }
-    // kerosene.gg, bottom left opposite the version, on every theme: "kerosene" in soft white, ".gg" in the
-    // accent, under a soft accent glow. Two-tone without measuring text: the whole name is drawn in the accent,
-    // then "kerosene" over it from the same left edge, which covers the same glyphs exactly. The glow is still
-    // (a pulsing one changed the draw list every frame, so the overlay repainted all the time) and four copies.
+    // ArizakiDev, bottom left opposite the version, on every theme: "Arizaki" in soft white, "Dev" in the accent,
+    // under a soft accent glow. Two-tone without measuring text: the whole name is drawn in the accent, then "Arizaki"
+    // over it from the same left edge, which covers the same glyphs exactly.
     if (g_look.site) {
-        const char* site = "kerosene.gg";
+        const char* site = "ArizakiDev";
         const float sx = SnapX(x + PX(12)), sy = SnapY(y + th::BannerH - PY(17)), sz = th::TextFooter - 0.001f;
         const uint32_t glow = WithA(acc, 0x4A), ggCol = WithA(LerpColor(acc, 0xFFFFFFFF, 0.35f), 0xFF);
         static const int kOff[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         text(site, sx + PX(1), sy + PY(1), sz, 0x000000B0, 0);  // a dark shadow, so it reads on any banner
         for (const auto& o : kOff) text(site, sx + PX(float(o[0])), sy + PY(float(o[1])), sz, glow, 0);
         text(site, sx, sy, sz, ggCol, 0);
-        text("kerosene", sx, sy, sz, 0xFFFFFFFF, 0);
+        text("Arizaki", sx, sy, sz, 0xFFFFFFFF, 0);
     }
     if (holiday) xmas::lights(x, y, w, th::BannerH, xt);
     if (fancySnow) xmas::snowfall(x, y, w, th::BannerH, xt, true);

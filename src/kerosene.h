@@ -557,7 +557,8 @@ bool padUsed(int combo, std::string* who);
 // a background thread; the banner's version turns green (up to date) or red (an update is out, with a notification).
 namespace updates {
 enum class State { Unknown, UpToDate, Outdated };
-bool& enabled();              // Settings > Advanced > Check for Updates (update_check)
+bool& enabled();
+bool& autoInstall();              // Settings > Advanced > Check for Updates (update_check)
 void tick(double now);        // UI fiber: starts the check a few seconds in, reads its answer
 void checkNow();              // check again (the row's action)
 State state();
@@ -581,6 +582,12 @@ void tick(double now);
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
+namespace preview {
+bool& enabled();
+void tick(double now);  // UI fiber
+void clear();           // gone, and stays gone until another row is highlighted
+}
+
 namespace weapons  {
 constexpr uint32_t kUnarmed = 0x5595784Fu;
 uint32_t currentWeapon(const Ped& p);

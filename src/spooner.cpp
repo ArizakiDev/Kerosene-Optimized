@@ -731,6 +731,7 @@ struct SpawnReq {
 };
 
 void spawnJob(const SpawnReq& q) {
+    preview::clear();
     if (!game::modelValid(q.key)) {
         util::notify("%s isn't a model in this game build", q.name.c_str());
         return;
@@ -1489,6 +1490,7 @@ void buildCat(ui::Menu& m) {
         const std::string name = it.name;
         m.action(name, util::fmt("0x%016llX. Spawns at the crosshair in Spooner Mode, else in front of you.", (unsigned long long)key),
                  [key, name] { spawnModel(key, name); });
+        m.preview(key);
     }
 }
 

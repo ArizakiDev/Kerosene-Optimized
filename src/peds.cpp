@@ -244,6 +244,7 @@ void pruneSpawned() {
 void spawnBeside(uint64_t key, const std::string& label, std::function<void(const Ped&)> then = nullptr) {
     const bool dropPrev = g_despawnPrev && !then;
     jobs::post(util::fmt("Spawning %s", label.c_str()).c_str(), [key, label, dropPrev, then] {
+        preview::clear();
         const bool loaded = game::loadModel(key, 6000);
         util::log("ped spawn \"%s\": key 0x%016llX loaded %d ped %d", label.c_str(), (unsigned long long)key, loaded, game::modelIsPed(key));
         if (!game::modelIsPed(key)) {
@@ -534,6 +535,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
                     [key, pretty, spawn] { if (spawn) spawnBeside(key, pretty); else become(key, pretty); });
         if (m.state < 0) menu.na();
+        else menu.preview(key);
     }
 }
 
