@@ -676,6 +676,19 @@ Developer notes
 - Simulator: `KEROSENE_SIM_REMEMBER=1`, `=2`, `=3` run three sessions on one Kerosene folder (`run_sim.sh` runs them):
   on by default, what's written, what comes back and when, a list found by its text, a value changed outside the menu,
   Forget, switched off and still off after a restart. 36 checks.
+## Unreleased
+
+**Checked in game: Vehicle Mods (paint and nitrous), On the Road placement, Body Shape and animal attacks.**
+
+Changed
+- **Unlimited Nitrous and Refill Nitrous are no longer EXP.** Checked in game on 1.0.2.1 (2026-12-11, under Vodka)
+  with the rest of Vehicle Mods: custom paint (live and Apply Paint) and nitrous fitted and fired all work, and
+  Unlimited Nitrous keeps the tank full while Refill Nitrous fills it once. Docs updated to match.
+- **On the Road placement is no longer EXP.** Vehicle Spawner > Placement > On the Road lines a new vehicle up on the
+  nearest road through the game's road nodes: checked in game (2026-12-11, under Vodka).
+- **Body Shape and animal attacks checked in game.** Wardrobe > Body Shape works on 1.0.2.1 (2026-12-11, under Vodka),
+  and so do becoming a bird and Animal Controls' attack; the docs say so. Both stay EXP for what's still unchecked
+  (Animal Controls' jump, call and flying) and for Body Shape's known limits.
 
 ## 0.10.2-alpha (2026-12-10)
 

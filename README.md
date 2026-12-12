@@ -29,6 +29,26 @@ built on the **ViceHook** SDK. Offline only.
 Not sure? Download either one and run `install.bat`: it finds your game and tells you if it's the wrong zip.
 
 ## New in 0.11.0
+**New in 0.10.2: every controller with nothing to install, WASD with the menu open, darner fixed, a simpler installer,
+update.bat, Vehicle Mods, MiniXS and bandaid.**
+- **Controllers:** Xbox, PlayStation (DualShock 4, DualSense, Edge) and Switch Pro pads, USB or Bluetooth, work the menu
+  under every layer, with labels that match the pad. In the game, no DS4Windows or Steam Input: the larp zip adds
+  `SDL3.dll` where larp has none, and under VIctory, foxhound, Ocean Drive and darner a pad the layer can't read is shown
+  to it as an Xbox pad. The d-pad no longer moves the game while the menu is open.
+- **Keyboard:** with the menu open only its own keys are kept from the game, so **WASD still walks and drives**; in the
+  driver's seat W and S are the throttle and brake on every layer.
+- **darner v2026.12.08.01+** loads mods only with `DARNER_MODS=1`: `install.bat` adds it
+  ([#60](https://github.com/ACDevkit/Kerosene/issues/60)).
+- **Installer:** double-click it and pick [1] Find my game for me or [2] I'll paste the folder.
+- **Updater:** from now on, `update.bat` (in the zip and in every install's `Kerosene` folder) updates every copy of
+  Kerosene on your PC to the newest release, checked against its SHA-256 list (see [Install](#install)).
+- **New layers:** **MiniXS** and **bandaid** (larp forks, menu on **F4**; see [Install](#install)).
+- **Vehicle Mods** (Vehicle Options > Vehicle Mods): custom paint in any colour, live, from the game's own paints, and
+  nitrous with Unlimited Nitrous ([PR #23](https://github.com/ACDevkit/Kerosene/pull/23) by [Marek-Codex](https://github.com/Marek-Codex)).
+- **Hotkeys under larp:** the menu moved from F5 to **F4** (clean recording F3, Ghost Observer F1): F5 is larp's force
+  on-foot toggle, so opening the menu stopped W and S driving ([#43](https://github.com/ACDevkit/Kerosene/issues/43),
+  [#39](https://github.com/ACDevkit/Kerosene/issues/39); [PR #49](https://github.com/ACDevkit/Kerosene/pull/49) by
+  [Marek-Codex](https://github.com/Marek-Codex)). Nerr keeps F5 and gets keys of its own.
 
 **Become anyone and keep the story, outfits that come back 1:1, any menu row on a key, Auto Drive, Super Jump, Heat,
 and the menu in eight languages.**
@@ -134,6 +154,20 @@ trust. Making one takes a single C header and two functions: [docs/ADDONS.md](do
 Liveries and part upgrades, playing a single animation clip and skipping a mission have no native in 1.0.2.1 yet. While
 you play as another model the story can't find Jason or Lucia (use Wear Their Look instead). Cash is for build 1.0.2.1
 only. The full list, with reasons: [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
+These need a native function GTA VI 1.0.2.1 doesn't have, or one nobody has found yet. The rows are in the menu,
+marked **N/A**, and say what to use instead. The full list, with the reasons, is in [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
+
+- Liveries and part upgrades (engine power and top speed work; custom paint and nitrous are in Vehicle Mods since 0.10.2).
+- Playing a single animation clip. On Jason and Lucia, hairstyles, hair colour, makeup and tattoos can be changed
+  but not taken off. Clothing on NPCs, spawned peds and models (0.10.0) is EXP: a piece made for another body may not show,
+  and the game can dress an ambient ped again when it reloads it.
+- Aborting a mission or skipping a checkpoint directly, hiding the game's own HUD, revealing the map.
+- Cash is EXP, for game build 1.0.2.1 only, wallet up to $20,000; Set BuckMe is greyed out. See [research/cash/NOTES.md](research/cash/NOTES.md).
+- World: Clear Area works; Spare Story Missions and the game's own `CLEAR_AREA` flags aren't confirmed in game, and densities, Peds Flee, No Random Police and Gravity are EXP.
+- Body Shape is EXP and for Jason and Lucia only (never a model you became); don't run it together with the Modmee
+  Character Editor itself.
+- Bodyguards: police outfits can't be guards (the game turns them on you when you're wanted). See [research/bodyguards/POLICE.md](research/bodyguards/POLICE.md).
+- larp only: larp can stop with "GPU device removed"; the fix is the NVIDIA driver setting 0x001abc0f. larp's own first person (F7) and Kerosene's First Person (F12 there) are two ways to one view: use one. See [research/larp/NOTES.md](research/larp/NOTES.md).
 
 ## Building from source
 

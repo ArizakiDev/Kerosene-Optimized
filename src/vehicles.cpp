@@ -14,7 +14,7 @@ namespace vehicles {
 namespace {
 // ---- spawner state ----
 bool g_spawnInside = true, g_despawnPrev = true, g_showRejected = false;
-int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On the Road (the game's road nodes, EXP)
+int g_place = 0;        // 0 Beside You (Kerosene's own clearance search), 1 On the Road (the game's road nodes)
 int g_limit = 20;       // Despawn Previous off: the most spawned vehicles kept (the oldest goes first)
 Vehicle g_last;
 std::vector<Vehicle> g_spawned;  // what this spawner made that may still exist, oldest first
@@ -827,7 +827,7 @@ int buildSpawner() {
                     "Spawn Limit.")
             .list("Placement", &g_place, {"Beside You", "On the Road"},
                   "Where a new vehicle goes. Beside You: the nearest clear spot ahead of you, then beside and behind, like a "
-                  "car park. On the Road (EXP): lined up on the nearest road, facing the traffic, using the game's own road "
+                  "car park. On the Road: lined up on the nearest road, facing the traffic, using the game's own road "
                   "nodes; beside you when there's no clear road spot. Every spot is checked against the vehicles around it.")
             .toggle(i18n::tr("No Trackers"), &vtrackers::enabled(), i18n::tr("Every vehicle you spawn comes without "
                     "a tracker, the factory part most police, military and expensive cars have: it's taken off with "
