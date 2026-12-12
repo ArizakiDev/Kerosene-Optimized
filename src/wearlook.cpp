@@ -788,7 +788,11 @@ void backTick(double now) {
     g_backNext = now + 0.5;
     const Ped me = game::me();
     const int w = who(me);
-    if (w < 0 || g_st[w].on || !g_back[w].guard || g_back[w].paused || g_applying || jobs::busy()) return;
+    // With Restore already done (restored), nothing of the look is theirs to take off: the guard
+    // would only read every piece on the lead twice a second for nothing (and rebuild them each
+    // time a leftover piece is seen). A new look put on clears `restored` (choose), which brings
+    // the guard back when it is needed again.
+    if (w < 0 || g_st[w].on || !g_back[w].guard || g_back[w].restored || g_back[w].paused || g_applying || jobs::busy()) return;
     if (now - g_controlSince < kAfterControl || CAM::IS_SCREEN_FADED_OUT() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS()) return;
     if (g_back[w].donor.empty() && g_st[w].model && !g_back[w].learning) {
         // The look's pieces not read yet (a look worn before this build, or the other lead): read once, as a job.
