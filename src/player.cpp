@@ -901,6 +901,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
     ui::get(heatM).remember = false;  // a heat doesn't outlive the session: its switches never come back (Remember Options)
     const int criminalM = criminal::buildMenu();
     const int relationM = relation::buildMenu();
+    const int fitnessM = fitness::buildMenu();
     ui::get(id)
         .toggle("God Mode", &S.god, "Invincible and immune to damage. Re-applied every half second, because the game's scripts reset it.",
                 changed(&State::god))
@@ -986,6 +987,8 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             }
             return s_text;
         })
+        .link("Fitness", fitnessM, "Jason's and Lucia's muscle and weight, the game's own fitness levels: see them, set them, "
+              "pick a body type and show it at once, or lock them.")
         .action("Bring Other Protagonist", "Moves the other story character in front of you.", [] {
             Ped o = PLAYER::VI_GET_SECONDARY_PLAYER_PED();
             if (!game::exists(o)) return util::notify("The other character is not available");

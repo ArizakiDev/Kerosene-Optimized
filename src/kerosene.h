@@ -158,6 +158,14 @@ std::string status();   // "69 (the story allows 22 to 69)"
 void tick(double now);
 int buildMenu();
 }  // namespace relation
+// Fitness (fitness.cpp): Jason's and Lucia's muscle and weight, the game's own fitness stats, with a lock; method from
+// worldsmith by worldsmithh. UI fiber (fitness::tick from the main loop).
+namespace fitness {
+bool supported();
+std::string current(int who);   // 0 Jason, 1 Lucia: "muscle 40, weight 20", "" when unsupported
+void tick(double now);
+int buildMenu();
+}  // namespace fitness
 namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;

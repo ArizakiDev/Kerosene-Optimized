@@ -154,6 +154,7 @@ void uiMain() {
             heat::tick(now);
             remember::tick(now);
             updates::tick(now);
+            fitness::tick(now);
             weapons::tick(now);
             aimbot::tick(now);
             vehicles::tick(now);
