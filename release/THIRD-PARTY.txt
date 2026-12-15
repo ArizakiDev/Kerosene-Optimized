@@ -117,6 +117,13 @@ Clear Area flags (MIT) - oakboat/gta6master (src/game_features.cpp, src/world_fe
   trainer), and Pedestrian Density also holds the ambient ped density native 0x1DF591DA54F2AAC0 as gta6master does.
   Kerosene's code (src/world.cpp) is its own. https://github.com/oakboat/gta6master
 
+Open Nearest Vault (CC BY-NC-ND 4.0, used as research only) - OpenVault by S3RAPH-1M
+  World > Open Nearest Vault follows its findings for game build 1.0.2.1: the two model hashes of the bank vault doors
+  (0x88F8E77793317CE0, 0xEE9320A659DC5F42), where the game keeps its objects and their positions, and which of the
+  game's door routines open a locked door and in what order (each lock layer unlocked, an override, the door swung
+  away and set fully open). No OpenVault code is included; Kerosene's code (src/vault.cpp) is its own.
+  https://github.com/S3RAPH-1M/OpenVault
+
 Character Looks method (GPL-3.0-or-later) - Sweet-Victory/protagonist-swap-mod (alpha 2.0, source/src/wears.rs)
   Character Looks (pull request #26, by dschmidt10) follows its finding of which game routines put a ped into one of
   its model's looks, and in which order, for game build 1.0.2.1: the default look (RVA 0x5B56080), the outfit record
