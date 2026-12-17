@@ -152,7 +152,7 @@ bool keyTaken(int vk, int mods, int except, std::string* why) {
 bool padTaken(int combo, int except, std::string* why) {
     if (settingsm::hotkeyUsesPad(combo, why)) return true;
     for (size_t i = 0; i < g_binds.size(); ++i)
-        if (int(i) != except && g_binds[i].pad == combo) {
+        if (int(i) != except && ui::padCombosClash(g_binds[i].pad, combo)) {
             *why = util::fmt(i18n::tr("%s already runs %s").c_str(), padText(g_binds[i]).c_str(), describe(g_binds[i]).c_str());
             return true;
         }
@@ -255,7 +255,7 @@ int padCombos(int* out, int max) {
 bool padUsed(int combo, std::string* who) {
     if (combo <= 0) return false;
     for (const Binding& b : g_binds)
-        if (b.pad == combo) {
+        if (ui::padCombosClash(b.pad, combo)) {
             if (who) *who = util::fmt(i18n::tr("%s runs %s").c_str(), padText(b).c_str(), describe(b).c_str());
             return true;
         }
@@ -326,7 +326,7 @@ int buildMenu() {
                  [] { startAdd(); })
             .val([] {
                 if (ui::pickingRow()) return i18n::tr("Pick a row...");
-                if (g_waitRow >= 0 && g_edit < 0 && ui::capturingKey()) return i18n::tr("Key or 2 pad buttons...");
+                if (g_waitRow >= 0 && g_edit < 0 && ui::capturingKey()) return i18n::tr("Key or 1-2 pad buttons...");
                 return util::fmt("%zu / %d", g_binds.size(), kMax);
             });
         for (size_t i = 0; i < g_binds.size(); ++i) {
@@ -358,7 +358,7 @@ int buildMenu() {
                  "key. Right clears it.",
                  [] { if (valid(g_edit)) askKey(g_edit, 0, Binding()); })
             .val([] {
-                if (g_waitRow == 0 && ui::capturingKey()) return i18n::tr("Key or 2 pad buttons...");
+                if (g_waitRow == 0 && ui::capturingKey()) return i18n::tr("Key or 1-2 pad buttons...");
                 if (!valid(g_edit)) return std::string();
                 const std::string k = keyText(g_binds[size_t(g_edit)]);
                 return k.empty() ? std::string("-") : k;
@@ -393,7 +393,7 @@ int buildMenu() {
                  [] { if (valid(g_edit)) askKey(g_edit, 1, Binding()); })
             .val([] {
                 if (g_waitRow == 1 && ui::capturingKey())
-                    return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 2 pad buttons...");
+                    return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 1-2 pad buttons...");
                 if (!valid(g_edit)) return std::string();
                 const std::string p = padText(g_binds[size_t(g_edit)]);
                 return p.empty() ? std::string("-") : p;

@@ -516,7 +516,10 @@ bool reservedPad(int combo, std::string* who);  // a combo another mod uses (Vic
 bool padComboHeld(int combo);                 // both buttons down now
 bool padComboPressed(int combo);              // ... and the second went down this frame (not while typing or picking a key)
 bool hotkeyPressed(Hotkey h);                 // its key or its pad combo went down this frame (not while typing or picking a key)
-bool captureLonePad();                        // picking a key: a single pad button was pressed and let go (hold it, press another)
+bool captureLonePad();                        // picking a key: A or Menu was pressed and let go alone (hold it, press another)
+// 0.13.1: a pad hotkey can also be one button alone (not A, B or Menu): padCombosClash says whether two combos can't both
+// be hotkeys (the same, or one a single button the other uses).
+bool padCombosClash(int a, int b);
 // Themes: the built-in ones (kAccentNames, by settings.accent 0..kAccentCount-1), then every
 // Kerosene\themes\*.ini file, in name order. settings.accent indexes this combined list.
 std::vector<std::string> themeNames();
