@@ -1,67 +1,81 @@
 # Training Levels (game 1.0.2.1)
 
-Player > Jason & Lucia > Training Levels (`src/training_data.cpp`, `src/training_menu.cpp`). Credits:
+## Shared training requests in training.8
 
-- EgoHeroic, issue #168: asked for strength, stamina and focus level modifiers that stay fixed.
-- Daniel210191, pull request #134: the record, its writer, levels, workouts, points and locks.
-- codeApe-7, pull request #160: max health (30), max stamina (31), the reward items and +10 per level, the owner and
-  event-list checks, and the 1.0.2.1 Game Modes / Shared field map (its notes, below in short).
-- Syarx, pull request #100 (Fitness, not merged): muscle (29) and weight (14), the character keys (joaat("jason") /
-  joaat("lucia")) and the setter 0xC9441974E6FA0BD7, found for Kerosene; the reader and the stat numbers after
-  worldsmith by worldsmithh (GPL-3.0-or-later, research only; core/src/body.rs).
-- The Game Modes and Shared script listings on leonidapedia.wiki, which #160 checked its field map against.
+The +1 and target controls both call requestLevel. Each upward step calls requestStoryWorkout.
+The downward direction uses requestStoryWorkoutLoss from the matching local ViceHook 0.3.4
+extension. See `docs/STORY_WORKOUT.md` in the companion checkout. Restart after changing the
+DLL. A missing export stops the request. The plugin has no direct tier or attribute writer.
 
-## The record (#134)
+| Character | Workout handlers for strength and cardio | Promotion functions | Old timer removal |
+| --- | --- | --- | --- |
+| Jason | 266424, 266C90 | 223169, 223B24 | 126A01 |
+| Lucia | 2581F3, 258A5F | 1F7F86, 1F8941 | 0BC8E7 |
 
-`ScriptCharacterPhysique` in the Xbox 1.0.2.1 story VM, the record the phone's Fitness app shows. The game image holds
-the VM arena (base at image + 0xABCE178, size at image + 0xABCE1B0, at most 64 MiB) and the map type (image +
-0xABC4750). A character map links each lead's key to a scoped owner (key at +0x0C, index at +0x10, scope at +0x14:
-0x25350E5C Jason, 0xB3634B85 Lucia) and the owner to its physique (+0x50). After the physique's 8-byte header:
+All four promotion routines take the character and the current three-cell tier profile by value.
+They run the game's level settlement, including its rewards. This skips the workout accumulation
+phase. The menu reads back the actual tier, cap and (for strength) profile before the next step.
+The game controls when the new appearance is shown. No player switch is requested. A matching
+target is a no-op. Closing the menu, switching mode or leaving the page cancels remaining steps.
 
-| Offset | Field |
-|---|---|
-| +0x00 | character hash (0x072B3FF4 Jason, 0xD058819F Lucia) |
-| +0x04 | body type: 4 x strength + weight (0..15); Lucia's special strength is type 16 at any weight |
-| +0x08 | weight tier 0..3 |
-| +0x14 | strength {level, points, completed workouts} |
-| +0x20 | cardio {level, points, completed workouts} |
-| +0x2C | focus {level, points} |
+For a lower target, the host schedules an expiry only for that track and runs the character's own
+maintenance callback. One expiry normally consumes one session credit. At zero credits the next
+expiry drops a tier. The host stops at the first tier change, a refusal or four expiries.
+The game still owns the effects, future timers and other events already due on that tick.
 
-Levels count from 0 (the app shows 1). Strength and cardio go to 3 (4 in the app); Lucia's strength has a fifth,
-special level, index 4, with one body (muscle 100, weight 40 in the profile). Workouts are 0..3: three completed
-workouts promote. Every write compares the bytes it replaces; a level change also sets the CurrentLevel statistic and,
-for strength, the muscle attribute. Checked in game: Lucia's strength and body after a save and reload.
+The synthetic tests cover a delayed appearance update with an outstanding dress event. They do not
+execute the game's interpreter or observe the camera in a running game.
 
-## Character attributes and rewards (#160, #100)
+## Record layout and historical context
 
-The unnamed natives 0x0CDE8ACB5D22736D (character hash -> character id), 0x5BEA2E0B99571F5A (get a base rank) and
-0xC9441974E6FA0BD7 (set one) sit beside GET_ATTRIBUTE_RANK / SET_ATTRIBUTE_BASE_RANK in the executable and take the
-same attribute numbers, for a character instead of a ped:
+The earlier build edited the CurrentLevel statistic. In a Vodka session it read back 4 for both categories
+while the Fitness screen stayed unchanged. The statistic is downstream of the character simulation.
 
-| Attribute | |
-|---|---|
-| 0, 1 | health, stamina (the game keeps the deficit when a maximum moves) |
-| 14 | weight (40 / 60 / 80 / 100 for the four tiers) |
-| 29 | muscle: Jason 40 / 60 / 80 / 100, Lucia 40 / 60 / 80 / 90, and 100 at her special level |
-| 30 | max health |
-| 31 | max stamina |
+The 1.0.2.1 Game Modes listing builds an 88-byte Fitness view in `0BC19F`. It copies strength and cardio from
+the character's physique state (the owner's state reference at +0x50, then +0x08 for the embedded values,
+then +0x14 and +0x20 respectively). The phone uses the view's +0x00 and +0x14 in `1B648A` and `1B68A3`,
+adding one for display. The workout paths `1F7F86` and `1F8941` change those source levels before reporting stats.
+Only the normal displayed tiers 1–4 are editable. A special strength tier, a mission hold or ambiguous
+records prevent the corresponding edit.
 
-The story profile (story000.rpf entry 715) lists an award item per level: a regular strength gain / loss is
-901F1EC7 / E327A79D, cardio D7EDE5EB / EF46A57B. Shared 3DCECF moves the maximum by the item's value, +10 or -10, on
-attribute 30 (strength) or 31 (cardio). A level written straight into the record skips that settlement, so Kerosene
-applies the difference itself: +10 per regular level gained, -10 per level lost, nothing for Lucia's special level,
-on the character and, for the lead you play, on the live ped. A lock that puts back a level the game moved nets out
-the same way. Not yet checked in game (0.12.0): whether the ped's maximum health follows rank 30 at once or at the
-next spawn.
+## Reconstructing a workout without a modified character
 
-## Search cost
+The installed story000.rpf entry 715 has a readable 8,648-byte profile for build 1.0.2.1.
+Its uncompressed SHA-256 is faead74d36d93d5c129d77ed84348291adceaeba8ec1c64e1be9a81096407cee.
+Both characters have four regular weight tiers (40, 60, 80 and 100). For each one, the muscle values
+are 40, 60, 80 and 100 for Jason, 40, 60, 80 and 90 for Lucia. Lucia also has a special profile at
+muscle 100 and weight 40. This editor does not grant access to it.
 
-The record is searched for only while a Training Levels page is open or a lock is on: up to 64 MiB of the arena, 1 MiB
-a step, at most every 30 ms, then two seconds between full passes when nothing was found. Once found, it's re-checked
-through the map (a few small reads) every 0.75 s. Before 0.12.0 the search also ran with every page closed and no lock.
+- Game Modes 2581F3 and 258A5F accumulate effort per track. The thresholds for the first three
+  levels are 30, 60 and 90. Each completed window increments a session counter. Three sessions
+  trigger promotion, subject to the game's story and upper-tier gates.
+- 1F7F86 and 1F8941 clear the selected track's effort, session counter and work list, then schedule
+  recovery (events 3 and 4). Strength selects a body using strength and existing weight through
+  0x2F989D7004B07C3F and queues event 6. Cardio has no body lookup. Both publish the raw tier
+  through 0xEBAF6C9480F85AE3. 255C96 retains two sessions when a level is lost.
+- The profile lists award IDs. The matching item database links each regular strength gain/loss to
+  901F1EC7 / E327A79D and cardio to D7EDE5EB / EF46A57B.
+  Shared 7EF2F7, 7EEECF and 67A791 route the two limits to character attributes 30 and 31.
+  3DCECF changes the limit by the item's value (+10 or -10), maintaining the previous deficit
+  in attributes 0 and 1. Gains include a refill. Kerosene reads the result and never reapplies it.
+- 2576D3 and 1F7C9C handle the dress event and publish muscle and weight through attributes 29 and
+  14. The game schedules and consumes the event. Verification does not wait for it. The optional muscle
+  override is session-local. It leaves the user's saved sliders and manual body fat alone.
 
-## Simulator
+Versions training.5 through training.7 included a separate manual writer. It was removed in training.8.
 
-`tests/sim/training_test.cpp` builds a fake arena (map, owners, records, an ambiguous second owner) and runs two
-sessions on one Kerosene folder (`KEROSENE_SIM_TRAINING=1`, then `=2`): levels, workouts, points, locks kept across a
-restart, Lucia's special body, the rewards on the character and the ped, Max Out Training, and an idle search.
+The owner and event-list checks build on the findings of Syarx in
+[Kerosene #100](https://github.com/ACDevkit/Kerosene/pull/100) and worldsmith by worldsmithh.
+The field mapping was checked against the [Game Modes](https://www.leonidapedia.wiki/code/programs/gamemodes)
+and [Shared](https://www.leonidapedia.wiki/code/programs/shared) script listings. The archive entry
+was located with the [game file index](https://www.leonidapedia.wiki/downloads/game-data#data-game-files-index).
+
+Game Workouts uses the same scoped story VM character map as Training Levels when the arena is available.
+This follows the actual arena address, including Vodka sessions where both owners are above 8 GiB or live in a suballocation.
+The 4–8 GiB scan is retained for runtimes that cannot expose the arena. When a lookup is interrupted,
+ambiguous or exceeds four seconds, the page offers a retry and disables editing.
+
+The simulator uses synthetic, separate character records, including an invalid lookalike and a stale reference.
+In game, close the phone and stand on foot. Select a different level, confirm once, then reopen Fitness.
+Compare both characters, the unedited track, the outfit and the values after a normal save and reload.
+Static analysis and the simulator cannot establish the rendered appearance or save persistence.

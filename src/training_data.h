@@ -9,6 +9,10 @@ struct Value {
     int sessions = 0;
     bool operator==(const Value &v) const { return level == v.level && points == v.points && sessions == v.sessions; }
 };
+struct WorkoutOwner {
+    uintptr_t address = 0;
+    bool arenaAvailable = false;
+};
 constexpr uint32_t characters[] = {0x072b3ff4u, 0xd058819fu}; // Jason, Lucia
 inline int highest(int who, Skill skill) { return who == 1 && skill == Strength ? 4 : 3; }
 inline bool allowed(int who, Skill skill, Value v) {
@@ -25,6 +29,7 @@ struct Fitness {
     int maxHealth = -1, maxStamina = -1, muscle = -1, weight = -1;  // -1: not known
 };
 unsigned ready(double now, unsigned wanted);
+WorkoutOwner workoutOwner(int who, double now);
 bool read(int who, Skill skill, Value &result);
 bool write(int who, Skill skill, Value desired);
 bool fitness(int who, Fitness &out);  // false when the game gives no character attributes for `who`
