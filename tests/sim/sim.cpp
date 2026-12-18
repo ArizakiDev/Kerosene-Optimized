@@ -7627,6 +7627,23 @@ int main() {
     CHECK(std::fabs(playerPos().x - 500.f) < 0.01f && std::fabs(playerPos().z - 13.3f) < 0.05f && !playerPos().frozen,
           "waypoint: put on the ground once it loaded, car and all (z %.1f)", playerPos().z);
 
+    printf("== step ahead / up / down (#179)\n");
+    {
+        const float x0 = playerPos().x, y0 = playerPos().y, z0 = playerPos().z;
+        CHECK(selectRow("Step Up"), "found Step Up"); shot("09c_step"); tap(VK_RETURN); frames(2);
+        CHECK(std::fabs(playerPos().z - (z0 + 1.f)) < 0.01f && std::fabs(playerPos().x - x0) < 0.01f, "Step Up: 1 m up, car and all (z %.2f)", playerPos().z);
+        CHECK(selectRow("Step Ahead"), "found Step Ahead"); tap(VK_RETURN); frames(2);
+        const float moved = std::hypot(playerPos().x - x0, playerPos().y - y0);
+        CHECK(std::fabs(moved - 1.f) < 0.01f && std::fabs(playerPos().z - (z0 + 1.f)) < 0.01f, "Step Ahead: 1 m forward, same height (moved %.2f m)", moved);
+        CHECK(selectRow("Step Distance"), "found Step Distance"); tap(VK_RIGHT); frames(2);
+        CHECK(selectRow("Step Down"), "found Step Down"); tap(VK_RETURN); frames(2);
+        CHECK(std::fabs(playerPos().z - (z0 - 1.f)) < 0.01f, "Step Distance 2 m: Step Down goes 2 m down (z %.2f)", playerPos().z);
+        FILE* sf = fopen((g_root + "mods/Kerosene/settings.ini").c_str(), "r"); bool kept = false;
+        if (sf) { while (fgets(buf, sizeof buf, sf)) if (std::string(buf).rfind("step_distance=2", 0) == 0) kept = true; fclose(sf); }
+        CHECK(kept, "Step Distance saved to settings.ini");
+        CHECK(selectRow("Step Distance"), "found Step Distance again"); tap(VK_LEFT); frames(2);
+    }
+
     printf("== mission fail needs a second press\n");
     tap(VK_BACK); frames(3);
     CHECK(open("Mission"), "opened Mission");
