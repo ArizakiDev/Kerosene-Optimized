@@ -14,7 +14,12 @@ Added
 - **Everything in upstream 0.12.0 to 0.13.5:** the Workshop, Theme Studio, HUD widgets and addon API 1.3, Search All and Favorites, Spawn by Hash, Item Spawner, Spooner and Sandbox, Customize Weapons, Aim Assist, Training Levels, Body Layers, Wear by Hash and more (see the entries below).
 
 Changed
+- **ViceHook 0.17.0** in the zips, with our two additions (Game Workouts and the slow-motion call).
 - **Upstream's versions** of Aim Assist, Training Levels, Spooner, BuckMe and the Wardrobe replace ours, which came from the same pull requests.
+
+Removed
+- **Wardrobe previews, Keep In Save, saved clothing pieces and the in-place Wearing Now** (#159, #74, #83): the Wardrobe is now upstream's, which does not have them yet.
+- **Spooner scenes** and our own Aimbot: upstream's Spooner and Aim Assist replace them.
 
 ## 0.14.12-alpha (2026-12-13)
 
