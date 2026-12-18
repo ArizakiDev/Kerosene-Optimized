@@ -3881,9 +3881,19 @@ Composed composeStory(const Ped& sp, const std::vector<uint32_t>& items, const s
         early.push_back(allLods(k));
         if (outfit && !extra(id)) together[id] = k;
     }
-    auto askEarly = [&early] {
-        for (const metaped::PieceKey& k : early)
-            if (metaped::pieceLoaded(k) != 1) metaped::requestPiece(k, nullptr);
+    // 0.13.2: a piece the game doesn't know yet (its NPC kit isn't registered) has its kit registered first, as wearOnPed
+    // does, and is never asked for before that: a request for an unknown item makes an entry the game fails for good
+    // (research/wardrobe/NOTES.md), and asking again every second kept it failed. In game (Vodka, the first outfit after
+    // loading a save): the kit registered in 0.1 s, then both pieces "not loaded after 6 s", and every later try of
+    // that session gave up at once (g_neverLoaded).
+    std::vector<char> known(early.size(), 1);
+    for (size_t i = 0; i < early.size(); ++i) {
+        const uint32_t item = uint32_t(early[i].lo);
+        if (!catalog(item) && metaped::pieceLoaded(early[i]) != 1) known[i] = ensureKit(item, int((early[i].hi & 0xFFu) >> 4), sp);
+    }
+    auto askEarly = [&early, &known] {
+        for (size_t i = 0; i < early.size(); ++i)
+            if (known[i] && metaped::pieceLoaded(early[i]) != 1) metaped::requestPiece(early[i], nullptr);
     };
     askEarly();
     settle(sp, before, &after);
