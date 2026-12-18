@@ -156,7 +156,7 @@ namespace wardrobe { void testWear(uint32_t id); void testRemove(uint32_t id); v
                      void testPedStrip(const Ped& p); void testWearTheirs(const Ped& p); void testPedRestore(const Ped& p); void testPedKeep(const Ped& p, bool on); bool testPedSaveOutfit(const Ped& p, int slot);
                      void testPedWearOutfit(const Ped& p, int slot); void testDressLikeMe(const Ped& p); int testPedState(const Ped& p, int what);
                      void testPedLook(const Ped& p, int index); int testPedLastLook(const Ped& p);
-                     std::string testPedOutfitValue(const Ped& p, int slot); void testSelfWearOutfit(int slot); std::string testStoryOutfit(); void testApplyStoryList(const std::string& list); void testRestoreStoryOutfit(); void testStoryLiveOff(uint32_t item); bool testLayers(std::vector<std::string>* rows, const std::string& select); int testLayersReads(); int testReloadLayers();
+                     std::string testPedOutfitValue(const Ped& p, int slot); void testSelfWearOutfit(int slot); std::string testStoryOutfit(); void testClothesOnly(bool on); bool testClothesOnlyRead(); void testApplyStoryList(const std::string& list); void testRestoreStoryOutfit(); void testStoryLiveOff(uint32_t item); bool testLayers(std::vector<std::string>* rows, const std::string& select); int testLayersReads(); int testReloadLayers();
                      bool testListed(uint32_t id, bool both); std::string testRowName(uint32_t id, bool both); bool testPedListed(uint32_t id, bool male, int key); int testWhoMale(); void testTakeAll(); void testPutBack(); std::string testCatTitle(uint32_t id, bool male); int testBehaviourCat(uint32_t id);
                      int testExtraCount(int kind); uint32_t testExtraPick(int kind, int gender, uint32_t* pack); void testWearExtraStory(uint32_t item, uint32_t pack); void testPhoneCase(uint32_t id);
                      bool testExtraRows(const std::string& group, bool both, std::vector<std::string>* rows, const std::string& select);
@@ -5477,6 +5477,53 @@ int main() {
                   metaped::list(metaped::simLook).c_str());
             metaped::removeItem(Ped{}, pubic, nullptr); metaped::removeItem(Ped{}, freckles, nullptr); frames(5);
         }
+        {   // Clothes Only (Syarx): a saved outfit brought back the hair, makeup, body layers and body it was saved with. With
+            // Clothes Only on, Save Current As keeps clothing and accessories only (marked only:clothes), and wearing it
+            // changes only those; while the switch is on an older outfit (every piece, 1:1) leaves the rest alone too.
+            const uint32_t hairA = 0x4A1A0001u, hairB = 0x4A1A0002u, lips = 0x4A1A0003u, chain = 0x4A1A0004u, mark = 0x4A1A0005u, markCat = 0x5EC7A005u;
+            g_pieceCat[hairA] = joaat("hair"); g_pieceCat[hairB] = joaat("hair"); g_pieceCat[lips] = joaat("makeuplipstick");
+            g_pieceCat[chain] = joaat("necklaces"); g_pieceCat[mark] = markCat;
+            auto wears = [](uint32_t item) { return std::count(metaped::simDefs.begin(), metaped::simDefs.end(), uint64_t(item)) > 0; };
+            auto put = [](uint32_t item) { metaped::simDefs.resize(metaped::simLook.size()); metaped::simLook.push_back(g_pieceCat[item]); metaped::simDefs.push_back(item); };
+            auto drop = [](uint32_t item) { for (size_t k = metaped::simDefs.size(); k-- > 0;) if (metaped::simDefs[k] == item) { metaped::simDefs.erase(metaped::simDefs.begin() + long(k)); if (k < metaped::simLook.size()) metaped::simLook.erase(metaped::simLook.begin() + long(k)); } };
+            auto tok = [](uint32_t item) { char b[16]; snprintf(b, sizeof b, "=%08X:", item); return std::string(b); };
+            const std::string before = wardrobe::testStoryOutfit();  // put back at the end, for the tests after this one
+            put(hairA); put(lips); put(mark); frames(5);
+            const std::string every = wardrobe::testStoryOutfit();
+            wardrobe::testClothesOnly(true);
+            CHECK(wardrobe::testClothesOnlyRead(), "Clothes Only: the switch is kept in outfits.ini (read back as at the next game start)");
+            const std::string clothes = wardrobe::testStoryOutfit();
+            CHECK(every.find(tok(hairA)) != std::string::npos && every.find("only:clothes") == std::string::npos,
+                  "Clothes Only off: Save Current As keeps every piece, hair and makeup too, as before (%s)", every.c_str());
+            CHECK(clothes.find("only:clothes") != std::string::npos && clothes.find(",=") != std::string::npos && clothes.find(tok(hairA)) == std::string::npos &&
+                  clothes.find(tok(lips)) == std::string::npos && clothes.find(tok(mark)) == std::string::npos,
+                  "Clothes Only on: Save Current As keeps the clothes 1:1 and marks the outfit, with no hair, makeup or body layer in it (%s)", clothes.c_str());
+            // he changes his hair, takes the makeup off and puts on a chain: the outfit takes the chain off and leaves the rest
+            drop(hairA); put(hairB); drop(lips); put(chain); frames(5);
+            size_t m = g_notes.size();
+            wardrobe::testApplyStoryList(clothes); frames(1500);
+            CHECK(!wears(chain) && wears(hairB) && !wears(hairA) && !wears(lips) && wears(mark) && notedSince("exactly as saved", m) && !notedSince("except", m),
+                  "Clothes Only: the outfit's clothes, the chain off; the new hair, no makeup and the body layer stay as they are (%s)", metaped::list(metaped::simLook).c_str());
+            // an outfit saved before, with every piece: while the switch is on, only its clothes
+            put(chain); frames(5);
+            m = g_notes.size();
+            wardrobe::testApplyStoryList(every); frames(1500);
+            CHECK(!wears(chain) && wears(hairB) && !wears(hairA) && !wears(lips) && !notedSince("except", m),
+                  "Clothes Only on: an outfit saved with every piece changes the clothes only, its old hair and makeup don't come back (%s)", metaped::list(metaped::simLook).c_str());
+            // the switch off: an outfit saved clothes-only stays clothes-only; an outfit with every piece puts every piece back
+            wardrobe::testClothesOnly(false);
+            CHECK(!wardrobe::testClothesOnlyRead(), "Clothes Only: off, and outfits.ini says so");
+            put(chain); frames(5);
+            wardrobe::testApplyStoryList(clothes); frames(1500);
+            CHECK(!wears(chain) && wears(hairB) && !wears(hairA), "Clothes Only off: the outfit saved with it still changes only the clothes (%s)", metaped::list(metaped::simLook).c_str());
+            m = g_notes.size();
+            wardrobe::testApplyStoryList(every); frames(1500);
+            CHECK(wears(hairA) && !wears(hairB) && wears(lips) && notedSince("exactly as saved", m),
+                  "Clothes Only off: the outfit saved with every piece puts the hair and makeup back, 1:1 as before (%s)", metaped::list(metaped::simLook).c_str());
+            drop(hairA); drop(hairB); drop(lips); drop(mark); drop(chain); frames(5);
+            wardrobe::testApplyStoryList(before); frames(1500);
+            for (uint32_t it : {hairA, hairB, lips, chain, mark}) g_pieceCat.erase(it);
+        }
         {   // #40 (kleokaye-del): mission and cutscene outfits. The game keeps them as looks of Jason's and Lucia's own models;
             // Character Looks was only on the page for a model you became (which breaks the story), now it's on their own
             // Wardrobe page, works on the real Jason, and an outfit saved in a look comes back in it.
@@ -7990,6 +8037,28 @@ int main() {
         wardrobe::testPedWearOutfit(q, 1); frames(900);
         CHECK(onPed(0x5A5B0012u) == 1 && notedSince("except 1 piece", n), "1:1: a piece of an unknown category is left on (it can be the body) and reported");
         drop(0x5A5B0012u);
+        {   // Clothes Only (Syarx): an outfit of any model saved with the switch on holds its clothes only; worn, the
+            // hair and makeup the ped has now stay
+            const uint32_t lips = 0x5A5B0013u;
+            g_pieceCat[lips] = joaat("makeuplipstick");
+            put("makeuplipstick", lips);
+            wardrobe::testClothesOnly(true);
+            const bool clothesSaved = wardrobe::testPedSaveOutfit(q, 2);
+            const std::string v = wardrobe::testPedOutfitValue(q, 2);
+            wardrobe::testClothesOnly(false);
+            CHECK(clothesSaved && v.find("only:clothes") != std::string::npos && v.find("5A5B0001") != std::string::npos && v.find("5A5B0002") != std::string::npos &&
+                  v.find("5A5B0004") == std::string::npos && v.find("5A5B0013") == std::string::npos,
+                  "Clothes Only: outfit 2 holds the jacket and pants, not the hair or the makeup, and is marked (%s)", v.c_str());
+            drop(pants); drop(hair); put("hair", hairdo); drop(lips);
+            n = g_notes.size();
+            wardrobe::testPedWearOutfit(q, 2); frames(900);
+            CHECK(onPed(pants) == 1 && onPed(jacket) == 1 && onPed(hairdo) == 1 && !onPed(hair) && !onPed(lips) && notedSince("exactly as saved", n),
+                  "Clothes Only: Wear Outfit 2 (the switch off now): the pants back, the new hairstyle stays, the makeup stays off (%s)", metaped::list(metaped::simLook).c_str());
+            drop(hairdo); put("hair", hair);
+            g_pieceCat.erase(lips);
+            CHECK(wardrobe::testPedSaveOutfit(q, 2) && wardrobe::testPedOutfitValue(q, 2).find("only:clothes") == std::string::npos,
+                  "Clothes Only off: outfit 2 saved again holds every piece, unmarked");
+        }
         {   // TheAngryPenguin's report (0.12.0): a piece the game put on this ped from outside the catalog (a kit piece) whose
             // record holds no key: saved with the outfit and put back when it's worn, not kept "only if still on"
             uint32_t kpack = 0;
