@@ -18,6 +18,14 @@ const char kerosene_version_marker[] = "KEROSENE-VERSION:" KEROSENE_VERSION_STRI
 #pragma comment(linker, "/include:kerosene_version_marker")
 #endif
 
+// For other mods loaded next to Kerosene (separate .asi files, not addons): found with
+// GetProcAddress(GetModuleHandleW(L"Kerosene.asi"), "..."). See docs/DEVELOPING.md, "Working alongside other mods".
+// KeroseneMenuOpen: 1 while Kerosene's menu or its text box is open, so a mod can leave buttons the menu uses alone.
+// KeroseneLookChanges: goes up each time Kerosene starts changing the look of the character you play (Wardrobe, outfits,
+// Body Shape, Wear Their Look, model changes), so a mod that keeps a look on can let that change stand.
+extern "C" __declspec(dllexport) int KeroseneMenuOpen() { return ui::isOpen() || ui::textInputActive() ? 1 : 0; }
+extern "C" __declspec(dllexport) unsigned KeroseneLookChanges() { return failsafe::lookChanges(); }
+
 namespace {
 // ---- Per-frame timings (0.11.1, settings.ini perf_log=1) -------------------------------------------------------------
 // What each of Kerosene's per-frame steps costs on the game's script thread, logged every 10 s (ViceHook.log, "perf:"):
@@ -198,6 +206,7 @@ void uiMain() {
     }
     started = true;
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
+    player::initIndoorSprint(g_module);
     srand(GetTickCount());
     settingsm::load();
     {
@@ -251,6 +260,7 @@ void uiMain() {
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
                 noclip::recoverAfterReload();
+                vdoors::recoverAfterReload();
                 spooner::recoverAfterReload();
                 spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
@@ -310,6 +320,7 @@ void uiMain() {
             PERF("npc::tick", npc::tick(now));
             PERF("bodyguards::tick", bodyguards::tick(now));
             PERF("world::tick", world::tick(now));
+            PERF("restricted::tick", restricted::tick(now));  // No Restricted Areas
             PERF("sandbox::tick", sandbox::tick(now));  // Sandbox (0.12.0, Gamen0ut's #174)
             PERF("noclip::tick", noclip::tick(now, dt));
             PERF("animals::tick", animals::tick(now));
@@ -357,6 +368,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
         mapesp::shutdown();  // forgets the marker list and blips (no natives and no files touched)
+        restricted::shutdown(reserved != nullptr);  // No Restricted Areas: its stubs straight through, the game's bytes back (no natives)
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
         ui::shutdownInput();      // the same for the text boxes' key-message guard (0.13.0)
         weatherfix::shutdown();   // Fix Game Weather's three bytes back as the game has them (0.13.0)

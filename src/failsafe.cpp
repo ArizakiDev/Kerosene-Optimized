@@ -58,6 +58,7 @@
 //    the look goes back on after the load. The pause menu's own save isn't held (ViceHook can't): a save made there is
 //    put right by the repair at the next start.
 #include "kerosene.h"
+#include <atomic>
 
 #include <algorithm>
 #include <ctime>
@@ -743,7 +744,14 @@ void tick(double now) {
     keep(w, s, false);
 }
 
+// Other mods that keep a look on the character (a creator, an outfit keeper) read this count through KeroseneLookChanges
+// (main.cpp): when it has gone up, the change on its way is the player's own pick in Kerosene and should be let stand.
+std::atomic<unsigned> g_lookChanges{0};
+void lookChanging() { ++g_lookChanges; }
+unsigned lookChanges() { return g_lookChanges.load(); }
+
 void beforeChange(const char* what) {
+    lookChanging();
     if (g_restoring) return;
     load();
     const int w = game::lead();

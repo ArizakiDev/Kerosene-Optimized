@@ -28,6 +28,31 @@ std::string clean(std::string s) {
     return s.empty() ? util::fmt("Spot %zu", g_marks.size() + 1) : s;
 }
 
+// Step Ahead / Up / Down (#179): a short hop, for a wall, a locked door, a floor or a ceiling. Straight to the spot (no
+// ground search, nothing held), in the direction you (or the vehicle you're in) face; Undo isn't filled with steps.
+int g_step = 1;  // metres; settings.ini step_distance
+void loadStep() {
+    util::Ini ini;
+    ini.load(util::dataDir() + L"settings.ini");
+    g_step = std::max(1, std::min(10, ini.geti("step_distance", g_step)));
+}
+void saveStep() {
+    util::Ini ini;
+    ini.load(util::dataDir() + L"settings.ini");
+    ini.seti("step_distance", g_step);
+    ini.save(util::dataDir() + L"settings.ini", nullptr);
+}
+void step(float ahead, float up) {
+    if (teleport::busy()) return util::notify("Still teleporting");
+    if (noclip::active()) return util::notify("Noclip is on: fly with W / S, Space and Ctrl instead");
+    const Entity e = game::mover();
+    if (!game::exists(e)) return;
+    const float d = float(g_step);
+    Vector3 p = ahead != 0.f ? game::offset(e, 0.f, ahead * d, 0.f) : game::coords(e);
+    p.z += up * d;
+    game::teleport(e, p);
+}
+
 // A bookmark or typed coordinates with a height: that exact spot, held until its collision has loaded.
 void teleportTo(Vector3 p, float heading, bool haveHeading, const std::string& label) {
     teleport::Request r;
@@ -105,19 +130,27 @@ void forgetLastSpot() {
     if (!g_undo.empty()) g_undo.pop_back();
 }
 
+static bool readNumber(const std::string& text, float& value) {
+    const std::string field = util::trim(text);
+    char* end = nullptr;
+    value = strtof(field.c_str(), &end);
+    return end != field.c_str() && *end == '\0' && std::isfinite(value);
+}
+
 void load() {
     g_marks.clear();
     for (const std::string& raw : util::readLines(path())) {
         std::string l = util::trim(raw);
-        if (l.empty() || l[0] == '#') continue;
-        std::vector<std::string> p = util::split(l, '|');
+        if (l.empty()) continue;
+        const std::vector<std::string> p = util::split(l, '|');
         if (p.size() < 4) continue;
-        Mark m;
-        m.name = util::trim(p[0]);
-        m.pos = game::vec(strtof(p[1].c_str(), nullptr), strtof(p[2].c_str(), nullptr), strtof(p[3].c_str(), nullptr));
-        m.heading = p.size() > 4 ? strtof(p[4].c_str(), nullptr) : 0.f;
-        g_marks.push_back(m);
+        // A row beginning with '#' can still be a bookmark if it has valid coordinates.
+        float x, y, z, heading = 0.f;
+        if (!readNumber(p[1], x) || !readNumber(p[2], y) || !readNumber(p[3], z)) continue;
+        if (p.size() > 4 && !util::trim(p[4]).empty() && !readNumber(p[4], heading)) continue;
+        g_marks.push_back({util::trim(p[0]), game::vec(x, y, z), heading});
     }
+    loadStep();
     util::log("bookmarks: %zu loaded", g_marks.size());
 }
 
@@ -156,6 +189,14 @@ int buildMenu() {
                 teleport::go(r);
             });
         })
+        .action("Step Ahead", "Teleport a short step the way you face: through a wall or a locked door. Your vehicle comes with you.",
+                [] { step(1.f, 0.f); })
+        .val([] { return util::fmt("%d m", g_step); })
+        .action("Step Up", "Teleport straight up: onto a ledge or through a ceiling.", [] { step(0.f, 1.f); })
+        .val([] { return util::fmt("%d m", g_step); })
+        .action("Step Down", "Teleport straight down: through a floor to the room below. Not over bare ground, or you fall under the map.", [] { step(0.f, -1.f); })
+        .val([] { return util::fmt("%d m", g_step); })
+        .integer("Step Distance", &g_step, 1, 10, 1, "%d m", "How far Step Ahead, Up and Down take you.", [] { saveStep(); })
         .info("Current Position", "Where you are now.", [] {
             Vector3 p = game::coords(game::mover());
             return util::fmt("%.1f  %.1f  %.1f", p.x, p.y, p.z);
@@ -190,7 +231,10 @@ int buildMenu() {
             int idx = int(i);
             const Mark& mk = g_marks[i];
             float d = game::dist(here, mk.pos);
-            m.link(mk.name, g_markMenu, util::fmt("%.1f, %.1f, %.1f", mk.pos.x, mk.pos.y, mk.pos.z), [idx] { g_sel = idx; })
+            m.link(mk.name, g_markMenu, util::fmt("%.1f, %.1f, %.1f", mk.pos.x, mk.pos.y, mk.pos.z), [idx] {
+                g_sel = idx;
+                g_deleteArmed = 0;
+            })
                 .val([d] { return d < 1000.f ? util::fmt("%.0f m", d) : util::fmt("%.1f km", d / 1000.f); });
         }
     };
@@ -218,7 +262,7 @@ int buildMenu() {
             })
             .action("Delete", "Press twice to delete this bookmark.", [] {
                 double t = util::now();
-                if (t > g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
+                if (t >= g_deleteArmed) { g_deleteArmed = t + 3.0; return util::notify("Press Delete again to confirm"); }
                 g_deleteArmed = 0;
                 std::string n = g_marks[size_t(g_sel)].name;
                 g_marks.erase(g_marks.begin() + g_sel);

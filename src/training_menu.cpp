@@ -4,7 +4,9 @@
 // per character and skill. Menu fields are views of the game's record; a lock stores an exact level / points /
 // workouts snapshot in training.ini and puts it back when the game moves it.
 // Health & Fitness (0.12.0): max health and max stamina (codeApe-7's PR #160), muscle and weight (Syarx's PR #100),
-// the live health of the lead you're playing, and Max Out Training.
+// the live health of the lead you're playing, and Max Out Training. Weight Tier: the record's weight grade, read from
+// the game like the levels, with the body type and weight attribute that go with it, and its own lock
+// (`<lead>.weight.tier` in training.ini) that puts the tier back when the game moves it.
 // The record is searched for only while one of these pages is open or a lock is on (the search reads the story VM's
 // arena, up to 64 MiB, in 1 MiB steps). UI fiber (trainingMenu::tick from the main loop, menu callbacks).
 #include "kerosene.h"
@@ -26,6 +28,11 @@ constexpr const char *lockLabels[] = {"Lock Current Strength", "Lock Current Car
 constexpr const char *names[] = {"Jason", "Lucia"};
 int root = -1, pages[] = {-1, -1};
 unsigned located = 0;
+int weightTiers[2] = {1, 1};  // the Weight Tier rows (1..4), taken from the game whenever a page is built or shown
+struct WeightLock {
+    bool locked = false;
+    int target = 0;  // the tier kept, 0..3
+} weightLocks[2];
 bool loaded = false;
 double nextCheck = 0;
 constexpr double kReadoutEvery = 0.5;  // the Health & Fitness rows read the game at most this often
@@ -53,6 +60,9 @@ void save() {
             ini.seti(k + "points", s.target.points);
             ini.seti(k + "sessions", s.target.sessions);
         }
+    for (int who = 0; who < 2; ++who)
+        if (weightLocks[who].locked)
+            ini.seti(std::string(who ? "lucia" : "jason") + ".weight.tier", weightLocks[who].target);
     if (!ini.save(path(), "# Kerosene training locks\n"))
         util::notify("Training locks could not be saved.");
 }
@@ -77,6 +87,11 @@ void load() {
                 settings[who][skill].target = value;
             }
         }
+    for (int who = 0; who < 2; ++who) {
+        int tier = -1;
+        if (wholeNumber(ini.get(std::string(who ? "lucia" : "jason") + ".weight.tier"), tier) && tier <= training::kTopWeight)
+            weightLocks[who] = {true, tier};
+    }
 }
 bool onPage() {
     if (!ui::isOpen())
@@ -89,6 +104,9 @@ bool anyLocked() {
         for (const auto &setting : character)
             if (setting.locked)
                 return true;
+    for (const auto &lock : weightLocks)
+        if (lock.locked)
+            return true;
     return false;
 }
 void unavailable() {
@@ -111,6 +129,28 @@ void change(int who, training::Skill skill, bool levelChanged) {
         save();
     }
     readouts[who].at = -1;
+    ui::refresh();
+}
+void changeWeight(int who) {
+    int tier = -1;
+    if (!training::readWeight(who, tier))
+        return unavailable();
+    if (tier != weightTiers[who] - 1 && !training::writeWeight(who, weightTiers[who] - 1))
+        return unavailable();
+    if (weightLocks[who].locked) {
+        weightLocks[who].target = weightTiers[who] - 1;  // a lock holds the tier set here
+        save();
+    }
+    readouts[who].at = -1;
+    ui::refresh();
+}
+void toggleWeight(int who) {
+    auto &lock = weightLocks[who];
+    if (lock.locked && !training::readWeight(who, lock.target)) {
+        lock.locked = false;
+        return unavailable();
+    }
+    save();
     ui::refresh();
 }
 void toggle(int who, training::Skill skill) {
@@ -257,6 +297,16 @@ int buildMenu() {
                 addSkill(m, who, training::Strength, str);
                 addSkill(m, who, training::Cardio, card);
                 addSkill(m, who, training::Focus, focus);
+                int tier = -1;
+                if (training::readWeight(who, tier)) {
+                    weightTiers[who] = tier + 1;
+                    m.integer("Weight Tier", &weightTiers[who], 1, training::kTopWeight + 1, 1, "%d",
+                              "This character's weight, 1 (lightest) to 4 (heaviest), as the game has it. The body type "
+                              "and weight value follow.", [who] { changeWeight(who); })
+                        .toggle("Lock Current Weight", &weightLocks[who].locked,
+                                "Keep this weight tier between sessions. Changing the tier here updates what's kept.",
+                                [who] { toggleWeight(who); });
+                }
                 m.action("Max Out Training", "Strength, cardio and focus to level 4, the highest workouts give. Max "
                          "health and stamina rise with them.", [who] { maxOut(who); });
             } else {
@@ -269,10 +319,13 @@ int buildMenu() {
                     if (s.locked)
                         m.toggle(lockLabels[skill], &s.locked, "Turn off this saved lock.", [=] { toggle(who, skill); });
                 }
+                if (weightLocks[who].locked)
+                    m.toggle("Lock Current Weight", &weightLocks[who].locked, "Turn off this saved lock.",
+                             [who] { toggleWeight(who); });
             }
             healthRows(m, who);
             m.info("Updating body appearance",
-                   "After changing strength, save once and reload that same save to refresh the visible body.");
+                   "After changing strength or weight, save once and reload that same save to refresh the visible body.");
         };
     }
     ui::get(root).remember = false;
@@ -301,6 +354,8 @@ void tick(double now) {
         for (auto skill : skills)
             if (settings[who][skill].locked)
                 wanted |= 1u << who;
+        if (weightLocks[who].locked)
+            wanted |= 1u << who;
     }
     if (!wanted) {
         // Nothing to show or hold: no search (it reads up to 64 MiB of the game). What was found is checked again,
@@ -317,6 +372,17 @@ void tick(double now) {
         ui::refresh();
     if (!located)
         return;
+    for (int who = 0; who < 2; ++who) {
+        const auto &lock = weightLocks[who];
+        const bool showing = onPage() && ui::currentMenu() == pages[who];
+        int tier = -1;
+        if ((!lock.locked && !showing) || !training::readWeight(who, tier))
+            continue;
+        if (lock.locked && tier != lock.target && training::writeWeight(who, lock.target))
+            tier = lock.target;  // the game moved a locked tier: put back
+        if (showing)
+            weightTiers[who] = tier + 1;  // the game's own weight, as the levels below follow theirs
+    }
     for (int who = 0; who < 2; ++who)
         for (auto skill : skills) {
             auto &s = settings[who][skill];
@@ -339,6 +405,8 @@ void reset() {
     for (auto &character : settings)
         for (auto &setting : character)
             setting.locked = false;
+    for (auto &lock : weightLocks)
+        lock.locked = false;
     if (hadLocks)
         save();
     located = 0;

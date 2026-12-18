@@ -46,6 +46,7 @@
 //   wtree                the parts of the gun in your hands (item, slot, fitted), from its inventory record (0.13.0)
 //   wpart PART [SLOT]    one part fitted on the gun in your hands, the game's way (transaction into its slot, then fitted)
 //   igive HASH [mark]    one item into your inventory, as the Item Spawner gives it (mark: also counted found in the collection)
+//   makeup               Lucia's owned makeup, worn flags and live style and wear layers (read only)
 //   mped [strip|items|raw|keys]  the ped you control: its MetaPed component categories by name (metaped.cpp); items: each piece
 //                        with its item, definition and the key read from its record; raw (0.12.1): the entry, record and definition
 //                        bytes of every piece; keys (0.12.1): the key the game builds for each piece next to the record's; strip does what
@@ -590,6 +591,8 @@ void run(const std::vector<std::string>& lines) {
             uint32_t* l = *reinterpret_cast<uint32_t**>(e + 0x50);
             if (l && pos < cnt) l[pos * 2] = uint32_t(parseU64(arg(3)));
             util::log("lab: pset %s[%u] = %s (n %u)", arg(1).c_str(), pos, arg(3).c_str(), cnt);
+        } else if (cmd == "makeup") {
+            wardrobe::labMakeup();
         } else if (cmd == "wlist") {
             // wlist [1|0]: every item in Jason's (1) or Lucia's (0) wardrobe, worn ones marked *
             wardrobe::Contents c;

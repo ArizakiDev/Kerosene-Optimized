@@ -56,6 +56,7 @@ constexpr uint64_t kClosestNode = 0x34DBCCABDC3002B3ull;
 constexpr uint64_t kDriverAbility = 0xFBD03A3C4E6A0057ull;
 constexpr uint64_t kDriverAggression = 0x35EFB1C358CE09F7ull;
 constexpr uint64_t kWander = 0x62CC82FFB7FEBD6Aull;
+constexpr int kGpsRoute = 0x4000000;  // driving flag: the cruise task follows the player's GPS route (1.0.2.1)
 constexpr uint64_t kBoatMission = 0xED8319C0EA379FECull;
 constexpr uint64_t kHeliMission = 0x785D414B252FD61Eull;
 constexpr uint64_t kPlaneMission = 0xAB17C477DC8FC32Eull;
@@ -203,6 +204,22 @@ void giveTask(const Ped& me, const Vehicle& v) {
                                      50.f, -1.f, 300, zero, zero);
             break;
         default:
+            // The vehicle cruise task (TASK_VEHICLE_DRIVE_WANDER) keeps its driving flags in the task (+0x140 on 1.0.2.1);
+            // with bit 0x4000000 set it takes the player's GPS route (the waypoint's line on the map), copies its points
+            // into the drive and goes along it (vehicle mission 9; the cruise task's update at 0x1449FFB20 on 1.0.2.1);
+            // without the bit it just wanders (mission 7). That is how the game's own auto drive follows the GPS. So the
+            // waypoint gets the cruise task with the GPS bit; a saved location or place (no GPS route of its own) keeps
+            // DRIVE_TO_COORD.
+            // Arrival is still Kerosene's own check near the waypoint.
+            if (g_target == Target::Waypoint && game::nativeOk(kWander)) {
+                const int gpsFlags = s.flags | kGpsRoute;
+                TASK::TASK_VEHICLE_DRIVE_WANDER(me, v, speed, Hash(gpsFlags), TRUE);
+                TASK::SET_DRIVE_TASK_DRIVING_STYLE(me, Hash(gpsFlags));
+                TASK::SET_DRIVE_TASK_CRUISE_SPEED(me, speed);
+                util::log("autodrive: Car along the GPS route to %.0f, %.0f at %.0f km/h, style %s (%d | GPS 0x4000000)", g_wp.x, g_wp.y,
+                          speed * 3.6f, s.name, s.flags);
+                return;
+            }
             TASK::TASK_VEHICLE_DRIVE_TO_COORD(me, v, g_dest, speed, 1, 0, s.flags, kArrive * 0.5f, -1.f);
             TASK::SET_DRIVE_TASK_DRIVING_STYLE(me, Hash(s.flags));
             TASK::SET_DRIVE_TASK_CRUISE_SPEED(me, speed);

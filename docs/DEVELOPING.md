@@ -13,7 +13,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `vehicles_captured.txt` | vehicles added with Add Current Vehicle to List: `Captured|model|0xKEY|preset=0x...;items=0x...,...;kind=police` (0.9.2; older ones may still be at the end of `vehicles.txt`) |
 | `bookmarks.txt` | `name|x|y|z|heading` |
 | `spawn_by_hash.ini` | Spawner > Spawn by Hash's Recent (0.12.0): `recent.N=<type>|0x<hash>|<name>`, newest first, 20 at most (type: 1 vehicle, 2 ped, 3 object, 4 clothing, 5 part, 6 weapon, 7 preset, 8 inventory item (0.13.0)) |
-| `training.ini` | Training Levels' locks (0.12.0): `jason.` / `lucia.` + `strength.` / `cardio.` / `focus.` + `level`, `points`, `sessions` (levels from 0), only for a skill that's locked |
+| `training.ini` | Training Levels' locks (0.12.0): `jason.` / `lucia.` + `strength.` / `cardio.` / `focus.` + `level`, `points`, `sessions` (levels from 0), only for a skill that's locked; `jason.weight.tier` / `lucia.weight.tier` (0..3) for a locked weight |
 | `items.txt` | the Item Spawner's list (0.13.0, `tools/re/gen_items.py`), for reading: `0xHASH|name|category|group` (1,627 items of the game's item catalog); the menu uses `src/items_catalog.inc` |
 | `objects.txt` | the Spooner's object names (0.12.0, Kyuhl's #106): `category|model name`, about 4,800 read from the running game (not every object: the game's name lists are obfuscated) |
 | `sandbox_state.ini` | what the Sandbox made (0.12.0, Gamen0ut's #174): `pid`, `count`, `e<N>=<handle>:<handle>` (hex), `fxcount`, `fx<N>`; deleted after a hot reload in the same run of the game (same `pid`), else cleared |
@@ -30,7 +30,7 @@ How Kerosene is built and where its data comes from. For install and use, see th
 | `look_items.ini` | the pieces of each look of a model, learned by Saved NPCs (0.10.1): `<model key hex>.<look> = item,item,...`; delete it to learn them again |
 | `saved_character_looks.ini` | Model Changer > Saved Character Looks (0.10.1, from woxa99's pull request #20): `<model key, 16 hex digits>.<look> = 1`, one line per starred look, 150 at most |
 | `saved_npcs.ini` | Model Changer > Saved NPCs (0.10.1): `npc.N` = `<model name>|<outfit>`, the outfit written as in `outfits.ini`'s `slot.N` (empty after the bar: the model's own look), N 1 to 20; since 0.11.0 the outfit also has its 1:1 list (`=` entries), and `count` is how many slots there are (20 at first, Add More Slots adds 10) |
-| `state.ini` | runtime state used after a hot reload: the freecam camera, noclip and your bodyguards; your hidden story character while you're another ped (`original_ped`, `original_borrowed` when it's an NPC you took over, and `original_session`, the run of the game the ped reference was written in, 0.10.1); since 0.11.0 who you left across game runs (`away`, `original_char`), the bodies Jason and Lucia were seen in (`story_model.<character>`) and the models Kerosene put you in (`became_models`), so Restore Original Character works after a restart; `swapped_from` (0.12.0): the lead Match Body swapped you away from (1 Jason, 0 Lucia), undone by Revert to Yourself or Restore Original Character and dropped once you're that lead again |
+| `state.ini` | runtime state used after a hot reload: the freecam camera, noclip and your bodyguards; your hidden story character while you're another ped (`original_ped`, `original_borrowed` when it's an NPC you took over, and `original_session`, the run of the game the ped reference was written in, 0.10.1); since 0.11.0 who you left across game runs (`away`, `original_char`), the bodies Jason and Lucia were seen in (`story_model.<character>`) and the models Kerosene put you in (`became_models`), so Restore Original Character works after a restart; `swapped_from` (0.12.0): the lead Match Body swapped you away from (1 Jason, 0 Lucia), undone by Revert to Yourself or Restore Original Character and dropped once you're that lead again. With Remember Options on, `lucia_makeup` holds the protected model and wardrobe GUID followed by the makeup pieces in saved outfit format. Turning protection off clears it |
 | `wear_look.ini` | Wear Their Look (0.11.0): per lead (`jason_` / `lucia_`) the look worn (`_model`, `_look`, `_on`), `keep`, `match`, `mode`; the way back: `_guard` (has worn a look), `_donor` / `_donor_model` / `_donor_look` (the look's own pieces, read off a hidden ped), `_base` (body pieces every ped of the lead's model has), `_before` (every piece worn when the first look went on, `item:category[:key lo:key hi:gender]`), `_restored`, `_self` (as last seen without the look), `_chosen` (pieces from outfits worn since, never the look's) and, since 0.11.1, `_settled` (pieces of the look the game put straight back after three fixes: the guard leaves them alone; cleared by your own Restore, Revert or the next look) and `_paused` (the guard paused after more than 4 fixes in 5 minutes, until your own Restore, Revert or the next look) |
 | `body_layers.ini` | Wardrobe > Body Layers (0.12.1, from Syarx's #66): the layers of Jason's and Lucia's body taken off, kept off between sessions: `<model key hex>.<item hex> = <category> <key lo> <key hi> <key gender> <keyed>`; delete it to have them all back (Reset Kerosene moves it aside with the other settings) |
 
@@ -134,6 +134,17 @@ folders). Two rules keep them working on every PC: a path goes to a CALL as `"%%
 doubles every `^` in its text, so a folder like `C:\Games^1` would break; a FOR variable or `%1` goes into a variable
 first), and PowerShell is called with `-NoProfile -NonInteractive -Command` only, never `-ExecutionPolicy Bypass`
 (`release.bat` refuses it: antivirus engines flag it, and it does nothing for `-Command`).
+
+## Working alongside other mods
+
+Mods that run next to Kerosene as their own `.asi` files (not addons) can ask it two things. Find them with `GetProcAddress(GetModuleHandleW(L"Kerosene.asi"), "...")`; when Kerosene isn't loaded, or is older, the lookup returns nothing.
+
+| Export | |
+|---|---|
+| `int KeroseneMenuOpen()` | 1 while Kerosene's menu or its text box is open. A mod that acts on a button the menu also uses (the d-pad, A, Enter) can leave it alone then. |
+| `unsigned KeroseneLookChanges()` | A count that goes up each time Kerosene starts changing the look of the character you play: the Wardrobe, outfits, Body Shape, Wear Their Look, a model change. A mod that keeps its own look on the character can let a change stand when the count has moved, instead of putting its look back over the player's pick. |
+
+Both can be called from any thread.
 
 ## Research notes (what this build relies on)
 

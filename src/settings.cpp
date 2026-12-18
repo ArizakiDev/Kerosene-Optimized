@@ -63,7 +63,7 @@ static void bindPad(ui::Hotkey h, int combo) {
         return ui::refresh();
     }
     for (int j = 0; j < int(ui::Hotkey::Count); ++j) {
-        if (j == int(h) || ui::padCombo(ui::Hotkey(j)) != combo) continue;
+        if (j == int(h) || !ui::padCombosClash(ui::padCombo(ui::Hotkey(j)), combo)) continue;
         util::notify("%s is already %s: change that one first", name.c_str(), i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
         return ui::refresh();
     }
@@ -199,7 +199,7 @@ void rebindHotkey(ui::Hotkey h) {
 // Its key and its pad combo, short enough for the row: "F11", "F4 (auto) / RB+Left", "- / LB+Down", "-".
 std::string hotkeyValue(ui::Hotkey h) {
     if (g_waiting == int(h) && ui::capturingKey())
-        return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 2 pad buttons...");
+        return i18n::tr(ui::captureLonePad() ? "Hold one, press another" : "Key or 1-2 pad buttons...");
     const std::string name = ui::keyName(ui::hotkey(h));
     const bool own = ui::settings.keys[int(h)] > 0 || h == ui::Hotkey::ReloadPlugins;  // ViceHook's key isn't "auto"
     std::string out = name.empty() ? std::string("-") : own ? name : util::fmt("%s (auto)", name.c_str());
@@ -262,7 +262,7 @@ bool hotkeyUsesPad(int combo, std::string* who) {
         return true;
     }
     for (int j = 0; j < int(ui::Hotkey::Count); ++j)
-        if (ui::padCombo(ui::Hotkey(j)) == combo) {
+        if (ui::padCombosClash(ui::padCombo(ui::Hotkey(j)), combo)) {
             if (who) *who = util::fmt("%s is the %s hotkey", ui::padComboName(combo).c_str(), i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
             return true;
         }
@@ -336,7 +336,7 @@ void load() {
     }
     for (int i = 0; i < int(ui::Hotkey::Count); ++i)  // two hotkeys on one combo (an edited file): the later one gives way
         for (int j = 0; j < i; ++j)
-            if (s.pads[i] && ui::padCombo(ui::Hotkey(j)) == s.pads[i]) {
+            if (s.pads[i] && ui::padCombosClash(ui::padCombo(ui::Hotkey(j)), s.pads[i])) {
                 util::log("settings: %s = %s is %s's too; none", padIniKey(ui::Hotkey(i)).c_str(),
                           ui::padComboName(s.pads[i], true).c_str(), ui::hotkeyLabel(ui::Hotkey(j)));
                 s.pads[i] = 0;
@@ -572,6 +572,7 @@ int buildMenu() {
             mapesp::reset();
             npc::reset();
             vautodrive::reset();
+            vdoors::reset();
             aimassist::off();
             bodyshape::off();
             addons::shutdown();
@@ -625,6 +626,27 @@ int buildMenu() {
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", allOff)
+        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip, Spooner Mode, the Sandbox's toys.", [] {
+            freecam::ghost(false);
+            freecam::setActive(false);
+            noclip::off();
+            spooner::off();
+            firstperson::off();
+            player::reset();
+            world::reset();
+            sandbox::reset();
+            visuals::reset();
+            npc::reset();
+            vautodrive::reset();
+            vdoors::reset();
+            aimassist::off();
+            util::notify("All Kerosene effects off");
+            addons::event(KEROSENE_EVENT_EFFECTS_OFF);
+        })
+        .link("Reset Kerosene", resetkero::buildMenu(), "Every Kerosene setting back to its default, and Jason and Lucia back as "
+              "they were before Kerosene, together or on their own. Your old settings are backed up first; saved outfits, NPCs, "
+              "vehicles and places stay.")
+        .markNew("0.12.0")
         .link("Advanced", advancedM, "Addon settings, diagnostics, reloading the data files, unloading Kerosene.")
         .link("About", about, "Version, credits and licences.");
 

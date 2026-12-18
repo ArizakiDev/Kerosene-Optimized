@@ -81,16 +81,24 @@ struct Fwd {
 Fwd* g_fwd = nullptr;
 const wchar_t kProp[] = L"Kerosene.Spooner.WndProcForwarder.1";
 
-// larp holds the mouse (for mouse look) by clipping the cursor to a 1x1 box at the window's centre. It lets go when the
-// window loses focus (Alt+Tab) and takes it again on the next left click in the window. Only larp and its forks (Vodka
-// too: its F6 cursor lock is larp's) are known to work that way: anywhere else an unclipped cursor proves nothing, and letting clicks through would let the game have them.
-bool larpHasMouse() {
-    // Vodka (Layer::Vodka since 0.10.1) is a fork of larp and holds the mouse the same way
-    // SHADDER (0.13.1) too: its engine is larp's, cursor lock (F6) included
+// Vodka 0.7.7 clips one pixel inside the client area. An unclipped fullscreen
+// desktop must still pass the first click after Alt+Tab back to the game.
+bool vodkaClip(const RECT& clip, POINT tl, POINT br) {
+    return br.x - tl.x > 4 && br.y - tl.y > 4 &&
+           clip.left == tl.x + 1 && clip.top == tl.y + 1 &&
+           clip.right == br.x - 1 && clip.bottom == br.y - 1;
+}
+
+bool larpHasMouse(HWND h) {
     if (ui::layer() != ui::Layer::Larp && ui::layer() != ui::Layer::Vodka && ui::layer() != ui::Layer::Shadder) return true;
     RECT r;
     if (!GetClipCursor(&r)) return true;
-    return r.right - r.left <= 4 && r.bottom - r.top <= 4;
+    if (r.right - r.left <= 4 && r.bottom - r.top <= 4) return true;
+    if (ui::layer() != ui::Layer::Vodka) return false;
+    RECT client;
+    if (!GetClientRect(h, &client)) return false;
+    POINT tl{client.left, client.top}, br{client.right, client.bottom};
+    return ClientToScreen(h, &tl) && ClientToScreen(h, &br) && vodkaClip(r, tl, br);
 }
 
 LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -101,7 +109,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (eat) return 0;
         break;
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
-        if (eat && !larpHasMouse()) {  // let larp take the mouse back (after Alt+Tab); not a Spooner click
+        if (eat && !larpHasMouse(h)) {  // let larp take the mouse back (after Alt+Tab); not a Spooner click
             g_regrabClick = true;
             break;
         }
@@ -338,6 +346,7 @@ struct Rec {
     bool solid = true;       // attached the Spooner's way (other vehicles hit it), not the game's
     Vector3 carrierWas;      // the vehicle's position last frame (Moving style: its speed)
     bool haveCarrierWas = false;
+    int releaseFrames = 0;
 };
 std::vector<Rec> g_db;
 int g_nextId = 1;
@@ -755,10 +764,44 @@ Entity g_lastVeh;
 uint64_t g_lastKey = 0;
 std::string g_lastName;
 
+void restoreAfterGrab(Rec& r) {
+    r.releaseFrames = 0;
+    if (!exists(r.e) || r.att.valid() || ENTITY::IS_ENTITY_ATTACHED(r.e)) return;
+    ENTITY::FREEZE_ENTITY_POSITION(r.e, r.frozen ? TRUE : FALSE);
+    if (r.frozen) return;
+    PHYSICS::ACTIVATE_PHYSICS(r.e);
+    r.releaseFrames = 2;
+}
+
+void setSpoonerFrozen(Rec& r, bool frozen) {
+    r.frozen = frozen;
+    r.releaseFrames = 0;
+    const bool heldByGrab = g_grabbing && g_grabE == r.e;
+    // The temporary grab freeze owns the entity until endGrab applies the new choice.
+    if (!heldByGrab && !r.att.valid()) restoreAfterGrab(r);
+}
+
+void checkRelease(Rec& r) {
+    if (!r.releaseFrames) return;
+    if (r.frozen || r.att.valid() || (g_grabbing && g_grabE == r.e) ||
+        !exists(r.e) || ENTITY::IS_ENTITY_ATTACHED(r.e)) {
+        r.releaseFrames = 0;
+        return;
+    }
+    // Give the game two ticks to resume simulation. Retry once without forcing motion.
+    if (--r.releaseFrames) return;
+    const bool frozen = ENTITY::_IS_ENTITY_FROZEN(r.e) != FALSE;
+    const bool stationary = ENTITY::IS_ENTITY_STATIC(r.e) != FALSE;
+    if (frozen || stationary) {
+        if (frozen) ENTITY::FREEZE_ENTITY_POSITION(r.e, FALSE);
+        PHYSICS::ACTIVATE_PHYSICS(r.e);
+    }
+}
+
 void endGrab() {
     if (!g_grabbing) return;
     g_grabbing = false;
-    if (Rec* r = find(g_grabE)) ENTITY::FREEZE_ENTITY_POSITION(r->e, r->frozen ? TRUE : FALSE);
+    if (Rec* r = find(g_grabE)) restoreAfterGrab(*r);
     g_grabE = Entity{};
     g_pagesDirty = true;
 }
@@ -812,14 +855,12 @@ bool enter() {
     return true;
 }
 
+void detach(Rec& r);
 void startGrab(const Entity& e) {
     Rec& r = adopt(e, false, (isVeh(e) || isPedE(e)) ? g_freezeVehicles : g_freezePlaced);
     select(e);
-    if (r.att.valid()) {
-        ENTITY::DETACH_ENTITY(r.e, TRUE, r.collision ? TRUE : FALSE);
-        r.att = Entity{};
-        util::notify("Detached %s", r.name.c_str());
-    }
+    r.releaseFrames = 0;
+    if (r.att.valid()) detach(r);
     const Vector3 p = game::coords(e);
     const Vector3 d = camDir();
     const Vector3 hp = (g_hitOk && g_hover == e) ? g_hitPos : p;
@@ -1129,7 +1170,7 @@ void deleteSel() {
     const std::string n = r->name;
     if (r->e == Entity(game::vehicle())) return util::notify("You're in it: get out first");
     if (r->e == Entity(game::me())) return util::notify("That's you");
-    if (g_grabbing && g_grabE == r->e) g_grabbing = false;
+    if (g_grabbing && g_grabE == r->e) endGrab();
     Entity e = r->e;
     if (game::deleteEntity(e)) util::notify("Deleted %s", n.c_str());
     else util::notify("Couldn't delete %s", n.c_str());
@@ -1138,8 +1179,7 @@ void deleteSel() {
 void freezeSel() {
     Rec* r = needSel();
     if (!r) return;
-    r->frozen = !r->frozen;
-    if (!r->att.valid()) ENTITY::FREEZE_ENTITY_POSITION(r->e, r->frozen ? TRUE : FALSE);
+    setSpoonerFrozen(*r, !r->frozen);
     util::notify("%s: %s", r->name.c_str(), r->frozen ? "frozen" : "free (physics)");
 }
 void turnSel(int axis, float deg) {
@@ -1158,6 +1198,7 @@ void turnSel(int axis, float deg) {
     setRotDeg(r->e, d);
 }
 void deleteAllSpawned() {
+    endGrab();
     prune();
     int n = 0;
     const Entity mine = game::vehicle();
@@ -1165,7 +1206,6 @@ void deleteAllSpawned() {
         Entity e = r.e;
         if (r.spawned && e != mine) n += game::deleteEntity(e) ? 1 : 0;
     }
-    g_grabbing = false;
     prune();
     if (n) util::notify("Deleted %d", n);
     else util::notify("Nothing to delete");
@@ -1616,7 +1656,7 @@ void mouseFrame(double t) {
         const float moved = std::fabs(g_cam.yaw - g_pressYaw) + std::fabs(g_cam.pitch - g_pressPitch);
         if (t - g_pressAt > 0.2 || moved > 0.01f) startGrab(g_pressTarget);
     }
-    if (lr) {
+    if (lr || (g_grabbing && !nowL)) {
         if (g_grabbing) endGrab();
         else if (g_press) {
             if (g_pressTarget.valid() && exists(g_pressTarget)) {
@@ -2043,10 +2083,7 @@ void buildEdit(ui::Menu& m) {
             m.real(rn[i], &g_ed.rot[i], -180.f, 180.f, turnStep(), "%.1f\xC2\xB0", "Rotation in degrees. The step is Turn Step on the Spooner page.", applyRot);
     }
     m.toggle("Frozen", &g_ed.frozen, "On: it stays exactly where it is. Off: physics, it can fall or be pushed. Key: " + keyOf(aFreeze) + ".", [] {
-        if (Rec* s = sel()) {
-            s->frozen = g_ed.frozen;
-            if (!s->att.valid()) ENTITY::FREEZE_ENTITY_POSITION(s->e, s->frozen ? TRUE : FALSE);
-        }
+        if (Rec* s = sel()) setSpoonerFrozen(*s, g_ed.frozen);
     });
     m.toggle("Collision", &g_ed.collision, "Off: you and cars pass through it.", [] {
         if (Rec* s = sel()) {
@@ -2350,6 +2387,7 @@ void tick(double now, float dt) {
         prune();
     }
     syncEdit();
+    for (Rec& r : g_db) if (r.releaseFrames) checkRelease(r);
     followSolid(std::clamp(dt, 0.f, 0.1f));
 
     // On and off. The Detached Freecam and Noclip move the same camera and player: one at a time.

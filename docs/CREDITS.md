@@ -24,7 +24,8 @@ each one is in.
   #114: Heat during a chase; #133: the game's part lists behind the Mod Shop; #121: Ctrl+V pastes; #174: the Sandbox; #138: Super Jump's Explosive Landing; #120: Remove All Ammo through the ammo records; #242: No Spread and No Recoil, their translations and the recoil research;
   #236: the purchase transaction filling the pockets slot, the proof the Item Spawner needed; #200 and #202: a menu
   search and text boxes that keep deleting while Backspace is held, the same ideas as Search All's and the text boxes'),
-  [Daniel210191](https://github.com/Daniel210191) (#134, Training Levels),
+  [Daniel210191](https://github.com/Daniel210191) (#134, Training Levels; #296, Sprint Indoors: the game's own outdoor
+  movement and speed in rooms and walk-only areas),
   [TRYINGTHINGSYO](https://github.com/TRYINGTHINGSYO) (#161, No Vehicle Ejection) and [menger288](https://github.com/menger288)
   (#107, the same idea first),
   [realKarasu](https://github.com/realKarasu) (#98, BuckMe paid in through the game's own transaction) and
@@ -87,7 +88,8 @@ each one is in.
   (GPL-3.0-or-later, used with permission; KLVS and Z-ROX's research) for Body Shape; SixNG by holdmysocks (body-control
   names); the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory;
   VISE by
-  letilav0 and [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) (MIT); [VIper](https://github.com/viper-community/viper);
+  letilav0 and [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) (MIT); [OpenVault](https://github.com/S3RAPH-1M/OpenVault)
+  by S3RAPH-1M (CC BY-NC-ND 4.0: the vault doors and how the game opens them, behind Open Nearest Vault); [VIper](https://github.com/viper-community/viper);
   [DurtyFree's GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) (also the check that all 327 vehicles are listed,
   the ped categories, and the field names that opened up the game's weapon data for Game Builds and About This Weapon);
   worldsmith by worldsmithh (also the idea of switching
@@ -95,6 +97,8 @@ each one is in.
   for Fix Game Weather, [lowbit's ps5-gta6-weather](https://github.com/lowbit/ps5-gta6-weather) (GPL-3.0), VI-Patch by
   ZiZc3, TaPiOn- and idarius (the story points of each season), [larp-weather-fix](https://github.com/sov87/larp-weather-fix)
   by sov87 / maxdoorman (GPL-3.0-or-later) and larp's own weather fix;
+  for No Restricted Areas, [bbc-mods](https://github.com/fxceless/bbc-mods) by fxceless (GPL-3.0, its Classic Mode's
+  findings);
   [first-person-native](https://github.com/ChuangHoward902/first-person-native) (MIT); [openrage](https://github.com/ragetools/openrage)
   (MIT); [oakboat/gta6master](https://github.com/oakboat/gta6master) (MIT); and the emulators' own sources (LarpCity,
   larp-amd, MiniXS, Vodka, larp-dilih, foxhound, kilo-nvidia, darner, Ocean Drive).

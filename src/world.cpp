@@ -89,8 +89,15 @@ bool yours(const Ped& p, const Vehicle& mine) {
 // game's CLEAR_AREA spared them all too. The population type tells: GTA V's ePopulationType has 7 = mission and
 // 1-5 = the random kinds (permanent, parked, patrol, scenario, ambient). What Kerosene spawned is never one.
 constexpr uint32_t kPopMission = 7;
-bool storyMission(const Entity& e) {
-    return g_spareMission && !game::spawnedByKerosene(e) && ENTITY::GET_ENTITY_POPULATION_TYPE(e) == kPopMission;
+// A ScooterBros delivery reported type 8 on 1.0.2.1, before the player got in.
+// Spare that type only for vehicles in the automatic sweep, not for explicit Clear Area.
+constexpr uint32_t kPopDelivery = 8;
+bool keepForClear(const Entity& e, bool sweep, bool vehicle) {
+    if (!sweep && !g_spareMission) return false;
+    if (game::spawnedByKerosene(e)) return sweep;
+    if (!g_spareMission && !vehicle) return false;
+    const uint32_t pop = ENTITY::GET_ENTITY_POPULATION_TYPE(e);
+    return (g_spareMission && pop == kPopMission) || (sweep && vehicle && pop == kPopDelivery);
 }
 
 // For the log: how many of each population type, and how many say "mission entity" (one line per Clear Area).
@@ -143,11 +150,11 @@ Cleared clearArea(float r, int what, int hops, bool log = false, bool sweep = fa
         GRAPHICS::REMOVE_DECALS_IN_RANGE(c, r);
     }
 
-    auto keptPed = [&](const Ped& p) { return yours(p, mine) || storyMission(p) || (sweep && game::spawnedByKerosene(p)); };
+    auto keptPed = [&](const Ped& p) { return yours(p, mine) || keepForClear(p, sweep, false); };
     std::vector<Vehicle> keptVehs;
     for (Vehicle v : a.vehs) {
         if (!game::exists(v)) continue;
-        bool keep = v == mine || v == last || storyMission(v) || (sweep && (game::spawnedByKerosene(v) || !vehs));
+        bool keep = v == mine || v == last || (sweep && !vehs) || keepForClear(v, sweep, true);
         for (int seat = -1; seat < 3 && !keep; ++seat) {
             const Ped occ = VEHICLE::GET_PED_IN_VEHICLE_SEAT(v, seat);
             keep = occ.valid() && game::exists(occ) && keptPed(occ);
@@ -285,6 +292,7 @@ void reset() {
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
     if (std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); }
     weather::reset();
+    restricted::off();
 }
 
 // 0.11.0: World holds Time & Weather (on the main menu before), and its own rows are grouped: Clear Area with its
@@ -345,7 +353,13 @@ int buildWorld(int timeM) {
         .action("Reveal Map",
                 "Clears the fog from the whole pause map. Press twice: it's saved with your game and can't be "
                 "undone.",
-                [] { revealMap(); });
+                [] { revealMap(); })
+        .action("Open Nearest Vault",
+                "Opens the nearest bank vault door within 10 m of you, through the game's own door code: it swings "
+                "open as if unlocked. Stand by the vault door first. Game build 1.0.2.1 only.",
+                [] { vault::openNearest(); })
+        .markNew("0.13.2");
+    restricted::addItems(id);
     return id;
 }
 

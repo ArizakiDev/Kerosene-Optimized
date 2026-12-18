@@ -49,6 +49,14 @@ marked **N/A**, and say what to use instead.
   item that comes in several packs is listed once per pack, with the same name and a style number. The
   game's own pieces (a shop or mission mask) are kept over a Wardrobe change, Put Clothes Back and saved outfits by
   their key or one built for them; one the game has no key for on that body can't be put back (the log names it).
+- **Disable Makeup Degradation** (Player > Wardrobe > Hair & Body, EXP, off by default). Apply Lucia's makeup,
+  turn this on and give it two seconds. Kerosene keeps the current wear level and tries to put missing pieces
+  back after washing, sleeping or changing characters. The makeup can disappear briefly while the pieces
+  load. Kerosene checks sooner around bed and shower outfit changes. Give a new colour a few seconds to
+  register before washing. Turn protection off before refreshing the same style or removing just one piece.
+  **Remove Makeup** switches protection off and takes off Lucia's live makeup. She keeps her purchases.
+  Remember Options can restore the look on restart if the body and wardrobe match. The game may save changes
+  to Lucia's appearance. Test on a separate save. See the [research and in-game checks](../research/wardrobe/NOTES.md#lucias-makeup-and-the-mirror).
 - **Body Layers** (Wardrobe, 0.12.1, EXP, from Syarx's #66): Jason and Lucia only. Layers the game has no name for show
   their item number, so finding the one you want can take a few tries. A layer is kept off by taking it off again when
   the game puts it back, so it can show for up to half a second after a change of clothes, an interior or a respawn; if
@@ -179,6 +187,14 @@ marked **N/A**, and say what to use instead.
   the notification ("... except N pieces ..."): select the outfit again. ViceHook.log says how many pieces each build
   took ("in one build: N pieces, N taken by the build"). Checked in the simulator, with a late build too, not yet in
   game.
+- Add All to Wardrobe (EXP, 2026-12-15): the catalog's pieces go in through the game's own transaction, 25 to a commit,
+  600 ms apart (`Kerosene\addall.txt` logs each batch). In game as Lucia: 3,149 pieces in 126 transactions, the wardrobe
+  140 -> 3,110; as Jason: 2,700 pieces in 108 transactions, 83 -> 2,783. Hairstyles, hair colours, facial hair and brow
+  colours are not wardrobe pieces (Lucia 179 = 101 + 78; Jason 295 = 130 + 78 + 44 + 42 + 1): the game's slot search
+  offers them character slots with no room (`fits = 0`) and a change booked there never shows in the wardrobe, so the row
+  leaves pieces out whose offered wardrobe slots all have `fits = 0` and says how many. A piece comes in unworn, so one
+  the game's own dressing leaves out still comes off with a safe house or a mission, as before. The simulator has no
+  transaction code: the row says so there.
 - Wardrobe lists ([#76](https://github.com/ACDevkit/Kerosene/issues/76) by IAmZT90, [#89](https://github.com/ACDevkit/Kerosene/issues/89) by xiaomingwa, 0.11.0): a piece is listed for Jason or Lucia by the catalog's gender tag, or for an
   untagged piece by the shop that sells it (the 0.11.0 audit); the few sold nowhere and untagged (54 tattoos, hair
   colours, brow gels) show for both. With Both Genders on, the other character's pieces may not fit or show.
@@ -600,6 +616,29 @@ marked **N/A**, and say what to use instead.
   look from Wear Their Look holds them (then they are kept with the look). Not yet checked in game.
 - Wearing Now (0.13.1): pieces the game builds into the body show as Not removable and can't be taken off; the head, eyes,
   teeth, skin and body layers are counted, never listed.
+- No Restricted Areas (EXP, World > Restricted Areas): 1.0.2.1 only. Tried in game around a story house, its rooms and
+  stairs; clubs, shops and other venues not yet (a venue's own script may still take your gun away). While Use
+  Weapons is on, every limit of the player's area-lock words is lifted, not only the combat ones; while Attack Anyone is on, peds can be hurt by anyone, not only by you (their immunity checks don't say who the attacker is). A ped you
+  aim at or shoot loses its protections for good (the game may set them again later), even after the option is off.
+  Spare Story Characters spares the other lead and your group, not every mission ally. Throwing can start slowly in a
+  room, and a tenant can take more shots than a passer-by (150 health, and some hits do little near the end). Another
+  mod that hooks the same routines (bbc-mods' Free Combat) changes their first bytes: those checks are skipped and
+  ViceHook.log names them.
+  A tenant or story character you hurt or kill is muted (its lines were written for a friendly scene): the line it is
+  saying is cut, and so is any line it starts while muted; street peds aren't. Each cut comes up to a tenth of a second
+  late, so the start of a line can still be heard. Whether this also silences a hurt ped's pain sounds isn't known yet.
+  Fighting them: the IsFriendly call that gives melee its target is also asked a few times a second outside melee,
+  and what else it decides isn't known. Tried with fists, grapples and a knife on two tenants. Locking on still gives
+  the game's social options (taunt, defuse) rather than a fight: attack without locking on, as with any ped that
+  isn't hostile. With Spare Story Characters off, Jason or Lucia (whoever you aren't) can be shot and hit by a thrown
+  knife (the game takes relationship points for it), and punched and fought too, except while with you through the
+  game's meet-up: then the game never makes the other lead your melee target while alive, even once hurt (not his
+  flags, nor the friendly, group or lead checks, nor his protection; tried in the lab). Tried with Jason. Once hurt he
+  is muted like a tenant until the option goes off (or Attack Anyone does).
+  Its parts' switches (Use Weapons, Attack Anyone, Steal Cars) are split by what each check was seen
+  doing in the lab: each one alone isn't tried in game yet. With Use Weapons off and Attack Anyone on, guns may stay
+  put away in the rooms (only the melee inputs are kept from the game's disables); with Attack Anyone off, a street ped in the neighbourhood may stay
+  out of reach of your gun as well.
 - Fix Game Weather's lag (0.13.1, #255): fixed in code, not yet seen in game. If it still lags, ViceHook.log has
   "weather fix: a pass took X ms" for any pass over 3 ms.
 - Fix Game Weather (0.13.0, EXP): 1.0.2.1 only (later builds have Rockstar's own fix; it says so and stays off), and

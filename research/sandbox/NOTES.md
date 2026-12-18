@@ -17,12 +17,15 @@ always left out. Everything Sandbox makes (launched and rained vehicles and peds
 
 ## Per feature
 
-- **Super Punch**: on the frame a punch lands, the ped's health drops and
-  `HAS_ENTITY_BEEN_DAMAGED_BY_ENTITY(ped, you, TRUE, FALSE)` turns on, together, every punch (7 of 7).
-  `CLEAR_ENTITY_LAST_DAMAGE_ENTITY` turns it off for the next one. `IS_PED_RUNNING_MELEE_TASK` stays 0 (not useful).
-  A velocity set on the hit frame is lost: the ped plays its hit reaction first and only becomes a ragdoll about 0.5 s
-  later. So the throw waits for the ragdoll (kicked with a small force), then holds the velocity for 0.2 s: 30 m/s.
-  Fall damage after the throw isn't counted again (the flag was cleared). Open: punching a vehicle.
+- **Super Punch**: a standing ped's hit reaction can override the first velocity write. For a living, unseated
+  bystander the punch now requests the same brief knockdown used below, preserving post-hit health if the task
+  changes it to 10. The throw begins on contact and holds velocity for 0.2 s. No knockdown task is started on
+  another player or a story mission's ped. A grab, tackle or takedown should stay with the game's animation.
+  The first player damage flag on a close, targeted light strike can precede an HP change or arrive without one.
+  Vehicle strikes require damage attributed to the player. Check reach against the model-space box, including
+  the front and rear. While touching a vehicle on foot, require a melee signal to exclude incidental bumps.
+  A crash can set damage attribution for both the driver and their vehicle, even when the driver's ped never
+  touches the other car. Skip detection inside cars. On bikes, accept rider strikes and reject bike damage.
 - **Ragdoll Gun**: pushes alone never tip a standing ped that wasn't hit (shoved 12 m, `IS_PED_RAGDOLL` stayed 0,
   even after `CLEAR_RAGDOLL_BLOCKING_FLAGS`). `TASK_KNOCKED_OUT(ped, 0, FALSE)` makes it a ragdoll on the next frame
   (its two arguments changed nothing) and drops its health to 10, so the gun gives the health back.

@@ -210,14 +210,19 @@ struct State {
     int autoHealBelow = 50;
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
     bool regen = false;  // Fast Health Regeneration (0.11.0)
+    bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes topped back up after each use (#215)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)
     float jumpHeight = 5.0f;                      // metres a super jump reaches
     bool explosiveLanding = false;                // a super jump lands with a blast, bigger the higher it's set (0.12.1, #138)
     float runSpeed = 1.0f;
+    bool indoorSprint = false;
     int wanted = 0;
+    bool keepMakeup = false;  // Lucia, Wardrobe > Hair & Body
 };
+void initIndoorSprint(HMODULE module);
 void runBoost(const Ped& p, float mult, float dt);  // Run Speed, every frame (dt: seconds since the last call)
 State& state();
+bool isRidingBike(const Ped& p);  // includes bikes recognized by model when the native misses a seat
 void applyOffs(const State& before);  // switch off, once, what was on in `before` but is off now
 bool walletRecord(uint64_t guid[2], uint32_t* qty);  // story wallet (read only): its GUID and the cash it holds
 int buildMenu(int wardrobeM, int modelChangerM, int animsM);  // the Player page; the other three are built first and linked from it
@@ -273,6 +278,9 @@ int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t 
 // write their GUIDs, and how many more each takes. How many were written (up to max); -1 not usable here.
 struct SlotOwner { uint64_t guid[2]; uint32_t slot; int64_t fits; };
 int slotOwners(const Ped& who, uint32_t item, uint32_t slot, SlotOwner* out, int max);
+// A batch of items through the game's own transaction builder, the way a shop books a purchase (Wardrobe > Add All to
+// Wardrobe; wallet.cpp addItems). 0 committed, 1 not ready, 2 no transaction, 3 nothing to commit, 4 fault.
+int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused);
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {
@@ -305,6 +313,13 @@ const std::vector<PaintItem>& paints();
 const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the closest colour for that slot, or null
 // The colour the game gives an item (its paint RGB native, 0xCC9674C536710C5C): false when it has none (not a colour).
 bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
+// KERS boost state on CVehiclePowertrainComponent (CVehicleECS_C12, 1.0.2.1 only): +0xB0 level, +0xB4 capacity,
+// +0xB8 active (mirrors nitrous at +0xA4/+0xA8/+0xAC; no script native exposes KERS on 1.0.2.1).
+struct KersState { float level = 0.f, capacity = 0.f; bool active = false; };
+bool kersAvailable();                                        // true on 1.0.2.1 when the C12 accessor matches (or simulator KERS is on)
+bool readKers(const Entity& veh, KersState* out);            // false off 1.0.2.1 or without a powertrain component
+bool setKersLevel(const Entity& veh, float normalized);      // sets level = clamped(0..1) * capacity when capacity > 0
+void simKers(bool on, float capacity, float level, bool active);
 }  // namespace vmods
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
@@ -447,6 +462,13 @@ void toggle();
 bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
+// Door positions and temporary targets for the current vehicle (vehdoors.cpp).
+namespace vdoors {
+int buildMenu();
+void recoverAfterReload();
+void tick(double now);
+void reset();
+}  // namespace vdoors
 namespace vehicles {
 int buildSpawner();
 int buildOptions();
@@ -458,6 +480,7 @@ void spawnWith(uint64_t key, const std::string& label, const std::string& setup,
 uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0: none it knows of)
 void spawnKey(uint64_t key, const std::string& label);  // Spawn by Hash (0.12.0): as the Spawner spawns (its rules)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
+void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi);  // cached model-space box, typical car on failure
 }  // namespace vehicles
 namespace peds {
 int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
@@ -560,6 +583,10 @@ namespace weather   { void addItems(int menu); void apply(int i); bool applyName
 namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool on(); void logState(); void letGoNow(); void shutdown();
                        void testUseImage(void* base); void holdSeason(int rank);
                        int missionNow(); }  // 0.13.1: 1 a mission or activity runs, 0 none, -1 can't tell (not 1.0.2.1)
+// Open Nearest Vault (vault.cpp, World): the nearest bank vault door within 10 m swings open (1.0.2.1 only).
+namespace vault     { void openNearest(); }
+// No Restricted Areas (World > Restricted Areas, EXP): the neighbourhood's limits on you lifted (src/restricted.cpp)
+namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
 namespace freecam {
 int buildMenu();
@@ -920,6 +947,9 @@ void tick(double now);
 void drawHud();              // Wardrobe preview: its status line
 void recoverAfterReload();   // Wardrobe preview: the camera, after an unload while it was on
 void testWear(uint32_t id);  // lab: the menu's wear path
+#if defined(KEROSENE_LAB) || !defined(_WIN32)
+void labMakeup();  // read Lucia's wardrobe and live makeup side by side
+#endif
 // Spawn by Hash (0.12.0): any piece by its item hash.
 int itemKind(uint32_t id);                    // 1 catalog piece, 2 Extra Pieces, 0 unknown to Kerosene (the game may still have it)
 std::string itemLabel(uint32_t id);           // its name, "" when Kerosene doesn't know it
@@ -963,6 +993,9 @@ void becomeInLook(uint64_t model, int index);     // worker fiber: you become `m
 void becomeCopyOf(const Ped p);                            // worker fiber: you become a copy of p (its model and outfit); p stays
 int testPedLastLook(const Ped& p);          // the look Kerosene last put on it (-1 none since)
 std::string testStoryOutfit();                         // what Save Current As Outfit saves for Jason / Lucia
+void testClothesOnly(bool on);                          // Clothes Only switched (simulator), kept in outfits.ini as the row does
+bool testClothesOnlyRead();                             // Clothes Only read again from outfits.ini, as at the next start
+void clothesOnlyRow(ui::Menu& m);                       // the Clothes Only row (Saved NPCs): one switch for every outfit list
 void testApplyStoryList(const std::string& list);      // Wear Outfit with that list (posts the job)
 void testRestoreStoryOutfit();                         // Restore Story Outfit (posts the job)
 // The restore failsafe's side (failsafe.cpp, 0.12.0).
@@ -1040,6 +1073,8 @@ void testArmReset();  // the simulator: forget a first press and a running reset
 namespace failsafe {
 void tick(double now);                    // UI fiber, every frame: a look every few seconds until each lead's point is taken, then nothing
 void beforeChange(const char* what);      // any fiber: a change to the lead you play is about to happen (the first one is kept before)
+void lookChanging();                      // any fiber: Kerosene is about to change the look of the character you play (counted)
+unsigned lookChanges();                   // how many such changes Kerosene has started this session (KeroseneLookChanges)
 int health(const Ped& p, int w);          // lead w (1 Jason, 0 Lucia) on p: 1 head and body there, 0 missing, -1 can't tell now
 bool broken();                            // the lead you play has no head or no body
 void repair(int w, const Ped& p);         // worker: the head and body back on (by key, else their own look 0), bounded

@@ -69,6 +69,7 @@ void effectsOff() {
     visuals::reset();
     npc::reset();
     vautodrive::reset();
+    vdoors::reset();
     aimassist::off();
     addons::event(KEROSENE_EVENT_EFFECTS_OFF);
 }

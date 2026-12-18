@@ -8,6 +8,8 @@
 // pull request #15).
 #include "kerosene.h"
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 
 namespace vehicles {
@@ -60,6 +62,51 @@ Vehicle g_hidden;      // the vehicle Invisible Vehicle hid, so it's shown again
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
 double g_nextSlow = 0;
+
+// ---- Speed Boost ----
+// Adds Boost Speed, forward. Throw What's Ahead (checked in game 2026-12-13): for 2 s after, the peds and vehicles
+// right in front are thrown forward, up and a little aside, once each.
+float g_boost = 15.f, g_boostPush = 45.f;
+bool g_boostThrow = false;
+Vehicle g_boostVeh;
+double g_boostUntil = 0, g_boostNext = 0;
+std::vector<Entity> g_boostHit;
+
+void speedBoost(const Vehicle& v) {
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, ENTITY::GET_ENTITY_SPEED(v) + g_boost, FALSE);
+    g_boostVeh = v;
+    g_boostUntil = util::now() + 2.0;
+    g_boostHit.clear();
+}
+
+void boostThrowTick(double now) {
+    if (g_boostUntil == 0 || now < g_boostNext) return;
+    if (!g_boostThrow || now > g_boostUntil || !game::exists(g_boostVeh)) {
+        g_boostUntil = 0;
+        g_boostHit.clear();
+        return;
+    }
+    g_boostNext = now + 0.03;
+    const Vector3 c = game::coords(g_boostVeh);
+    const float h = game::heading(g_boostVeh), fx = -std::sin(h), fy = std::cos(h);
+    auto hit = [&](const Entity& e, bool ped) {
+        if (e == g_boostVeh || !game::exists(e) || bodyguards::isBodyguard(e) ||
+            std::find(g_boostHit.begin(), g_boostHit.end(), e) != g_boostHit.end())
+            return;
+        const Vector3 p = game::coords(e);
+        const float dx = p.x - c.x, dy = p.y - c.y;
+        const float ahead = dx * fx + dy * fy, side = dx * fy - dy * fx;
+        if (ahead < 0.5f || ahead > 9.f || std::fabs(side) > 3.5f || std::fabs(p.z - c.z) > 4.f) return;
+        if (ped) PED::SET_PED_CAN_RAGDOLL(e, TRUE);
+        const float sx = side > 0 ? fy : -fy, sy = side > 0 ? -fx : fx;  // a little to its side, out of the way
+        const float f = g_boostPush;
+        ENTITY::APPLY_FORCE_TO_ENTITY(e, 1, game::vec(fx * f + sx * f * 0.25f, fy * f + sy * f * 0.25f, f * 0.45f),
+                                      game::vec(0, 0, 0), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
+        g_boostHit.push_back(e);
+    };
+    for (const Ped& p : game::nearbyPeds(10.f, 40)) hit(p, true);
+    for (const Vehicle& o : game::nearbyVehicles(10.f, 40)) hit(o, false);
+}
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
 float g_grip = 1.0f;   // Grip (0.11.0): 1 = stock
@@ -164,15 +211,16 @@ void brakes(const Vehicle& v) {
 // tyre burst.
 // 0.12.1 (issue #186 by TimxSan): a car standing still against a kerb or a step keeps losing a sliver of body health
 // where it touches, so it was "damaged" again half a second after every repair, and each repair resets the car (the
-// driver's hand and phone jumped twice a second). A scrape like that (every health 975 or more, no tyre burst) on a car
+// driver's hand and phone jumped twice a second). A scrape like that (every health at least 97.5%, no tyre burst) on a car
 // that isn't moving waits until it moves or the damage grows; real damage is still fixed at once.
 bool damaged(const Vehicle& v) {
+    // The health getters report 1.0 at full health, even after repair() writes 1000.
     const float worst = std::min({VEHICLE::GET_VEHICLE_ENGINE_HEALTH(v), VEHICLE::GET_VEHICLE_BODY_HEALTH(v),
                                   VEHICLE::GET_VEHICLE_PETROL_TANK_HEALTH(v)});
     for (int t = 0; t < 8; ++t)
         if (VEHICLE::IS_VEHICLE_TYRE_BURST(v, t, FALSE)) return true;
-    if (!(worst < 999.f)) return false;
-    return worst < 975.f || ENTITY::GET_ENTITY_SPEED(v) > 1.f;
+    if (!(worst < 0.999f)) return false;
+    return worst < 0.975f || ENTITY::GET_ENTITY_SPEED(v) > 1.f;
 }
 
 // Vehicle Jump (0.11.0, Vehicle > Vehicle Jump and its hotkey; from Gamen0ut's pull request #72). The vehicle you drive hops
@@ -274,7 +322,10 @@ std::string modelDesc(const models::Model& m) {
 constexpr uint64_t kGetModelDimensions = 0x2FAB58182347222Aull;
 constexpr float kGap = 1.2f;  // clear space kept between two vehicles' boxes
 
-struct Footprint { float halfLen = 2.6f, halfWid = 1.15f, bottom = 1.0f; };  // bottom: origin height above the model's lowest point
+struct Footprint {
+    float halfLen = 2.6f, halfWid = 1.15f, bottom = 1.0f;
+    Vector3 lo{-1.15f, -2.6f, -1.f}, hi{1.15f, 2.6f, 1.5f};
+};
 struct Box { float x, y, z, heading, halfLen, halfWid; };
 struct Spot { Vector3 pos; float heading = 0.f; float ground = 0.f; bool level = false; };
 
@@ -297,6 +348,8 @@ Footprint footprint(uint64_t key) {
         f.halfWid = std::max(std::fabs(mn[0]), std::fabs(mx[0]));
         f.halfLen = std::max(std::fabs(mn[1]), std::fabs(mx[1]));
         f.bottom = -mn[2];
+        f.lo = game::vec(mn[0], mn[1], mn[2]);
+        f.hi = game::vec(mx[0], mx[1], mx[2]);
     }
     if (reported < 3) {  // enough to see in ViceHook.log whether the game answers
         ++reported;
@@ -877,6 +930,12 @@ std::string placementProbe(const std::string& model) {
 
 float baseHeight(const Entity& v) { return footprint(game::modelOf(v)).bottom; }
 
+void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi) {
+    const Footprint f = footprint(game::modelOf(v));
+    lo = f.lo;
+    hi = f.hi;
+}
+
 int buildSpawner() {
     int id = ui::create("Vehicle Spawner", "vehicle_spawner");
     g_catMenu = ui::create("Category", "vehicle_category");
@@ -1032,6 +1091,7 @@ int buildOptions() {
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
     const int autoDrive = vautodrive::buildMenu();
+    const int doors = vdoors::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
@@ -1093,6 +1153,10 @@ int buildOptions() {
         .link("Vehicle Modifications", mods, "Custom paint in any color, the game's presets (police and taxi "
               "versions too), the tracker, a police siren and nitrous.")
         .link("Performance", perfM, "Engine power, top speed, grip, Max Performance, a speed boost and a dead stop.")
+        .link("Vehicle Modifications", mods, "Custom paint in any colour, the game's presets for the car (police and taxi "
+              "versions too), the tracker, a police siren, nitrous.")
+        .link("Doors", doors, "Open or close each door, the hood and the trunk separately. Slots vary by model.")
+        .link("Performance", perfM, "Engine power, top speed, Grip (a downforce), Max Performance, a speed boost and a dead stop.")
         .link("Vehicle Jump", jumpM, "The vehicle you drive hops 1-10 m on a key you pick, the same height on a bike or a truck.")
         .link("Protection & Repair", protM, "Indestructible, kept repaired and clean, flipped back on its wheels, engine always on, "
               "fixed tyres, stay on bikes, freeze and hide the vehicle.")
@@ -1133,10 +1197,15 @@ int buildOptions() {
             VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, 40.f);
             util::notify("Max performance");
         })
-        .action("Speed Boost", "Adds 15 m/s in the direction you're facing.", [] {
+        .action("Speed Boost", "Adds Boost Speed in the direction you're facing (and throws what's ahead, if Throw What's "
+                "Ahead is on).", [] {
             Vehicle v = needVehicle();
-            if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, ENTITY::GET_ENTITY_SPEED(v) + 15.f, FALSE);
+            if (v.valid()) speedBoost(v);
         })
+        .real("Boost Speed", &g_boost, 5.f, 150.f, 5.f, "+%.0f m/s", "How much speed Speed Boost adds (15 m/s is 54 km/h).")
+        .toggle("Throw What's Ahead", &g_boostThrow, "For 2 s after a Speed Boost, the peds and vehicles right in front of "
+                "you are thrown forward and up, out of the way.")
+        .real("Throw Strength", &g_boostPush, 5.f, 150.f, 5.f, "%.0f", "How hard Throw What's Ahead throws them.")
         .action("Stop", "Brings the vehicle to a dead stop.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.f, FALSE);
@@ -1163,6 +1232,7 @@ int buildOptions() {
             if (!g_god && v.valid()) {
                 ENTITY::SET_ENTITY_INVINCIBLE(v, FALSE);
                 VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, TRUE);
+                VEHICLE::SET_VEHICLE_CAN_BREAK(v, TRUE);
                 VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, TRUE);
             }
         })
@@ -1229,10 +1299,12 @@ int buildOptions() {
 }
 
 void tick(double now) {
+    boostThrowTick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
     vautodrive::tick(now);
+    vdoors::tick(now);
     vcustom::tick(now);
     vshop::tick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
@@ -1282,6 +1354,7 @@ void tick(double now) {
     if (g_god) {
         ENTITY::SET_ENTITY_INVINCIBLE(v, TRUE);
         VEHICLE::SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED(v, FALSE);
+        VEHICLE::SET_VEHICLE_CAN_BREAK(v, FALSE);
         VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, FALSE);
     }
     if (g_autoRepair && damaged(v)) repair(v);

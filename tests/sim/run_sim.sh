@@ -8,6 +8,17 @@ python3 gen_native_db.py "$VICEHOOK/data/natives-1794606036.json"
 g++ -std=c++17 -O1 -w -Ishim -I"$VICEHOOK/sdk/inc" -I../../src -I../../include sim.cpp training_test.cpp hashspawn_test.cpp addons_test.cpp bodyshape_test.cpp dump_test.cpp workshop_test.cpp hud_test.cpp input_test.cpp events_test.cpp apitest_test.cpp services_test.cpp theme_test.cpp ../../src/*.cpp -o sim -ldl
 rm -rf run && mkdir -p run/mods/Kerosene && cp -r ../../data/* run/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run/" ./sim
+# Vehicle > Doors: sparse layouts, independent commands, stale selections and a missing native.
+(
+door_run=$(mktemp -d)
+trap 'rm -rf -- "$door_run"' 0
+for mode in supported unsupported larp; do
+  mkdir -p "$door_run/$mode/mods/Kerosene"
+  cp -r ../../data/. "$door_run/$mode/mods/Kerosene/"
+  if [ "$mode" = larp ]; then export KEROSENE_SIM_LAYER=larp; fi
+  KEROSENE_SIM_ROOT="$door_run/$mode/" KEROSENE_SIM_DOORS="$mode" ./sim
+done
+)
 # Two sessions in a fresh trainer folder, including saved per-character lock targets.
 (
 training_run=$(mktemp -d)
@@ -25,6 +36,16 @@ mkdir -p "$hash_run/mods/Kerosene"
 cp -r ../../data/. "$hash_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_HASH=1 ./sim
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_HASH=2 ./sim
+)
+# Lucia's makeup and Remember Options, including a start with a different wardrobe.
+(
+makeup_run=$(mktemp -d)
+trap 'rm -rf -- "$makeup_run"' 0
+mkdir -p "$makeup_run/mods/Kerosene"
+cp -r ../../data/. "$makeup_run/mods/Kerosene/"
+KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=1 ./sim
+KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=2 ./sim
+KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=3 ./sim
 )
 # Weapons > Aim Assist (0.12.1, selebate's #29): the run, then a second start on the same folder (Remember Options).
 rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
