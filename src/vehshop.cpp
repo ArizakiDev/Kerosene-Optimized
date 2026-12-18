@@ -1,7 +1,7 @@
 // Kerosene - Mod Shop and Wheels & Tires (0.11.1): every slot the vehicle you're in has, every part the game lists for
 // it, the parts its other kits carry, and every part in the game for a slot.
 //
-// The base is Gamen0ut's pull request #133 (issue #128 by fraustiz; the method from menyoo-dx12, MIT): the game lists a
+// The base is Gamen0ut's pull request #133 (issue #128 by fraustiz; see release/THIRD-PARTY.txt): the game lists a
 // car's slots (vmods::slotList) and the parts each slot accepts (vmods::slotParts). #133 used ten slots with numbered
 // parts and fitted "the last listed" as the best everywhere, body parts included. Here:
 //   - every slot the car has, grouped as a mod shop groups them (Performance, Body, Wheels & Tires, Paint & Wraps,
@@ -471,8 +471,8 @@ void buildSlot(ui::Menu& m) {
                 if (v.valid()) fit(v, g_slot, own, true);
             });
         }
-    m.action("Remove", "Takes the part in this slot off, leaving the slot empty (some slots, like the body or the rims, "
-             "need a part: the game may put one back).", [] {
+    m.action("Remove", "Takes the part in this slot off. Some slots (body, rims) need a part, so the game may put "
+             "one back.", [] {
          const Vehicle v = needCar();
          if (v.valid()) fit(v, g_slot, 0, false);
      })
@@ -510,13 +510,12 @@ void buildSlot(ui::Menu& m) {
         more = 0;  // shown above already
     }
     if (more)
-        m.link("Parts for This Vehicle", g_moreParts, "Parts made for this model that its kit doesn't sell here: from its "
-               "police, taxi, service and special versions (light bars, bumpers, liveries...). Put on with the game's own "
-               "add routine.")
+        m.link("Parts for This Vehicle", g_moreParts, "Parts made for this model that its shop doesn't sell: from "
+               "its police, taxi and special versions (light bars, bumpers, liveries...).")
             .val([more] { return countText(more); })
             .exp();
-    m.link("Every Part in the Game", g_everyPart, "Every part the game has for this slot, from every vehicle. Parts made for "
-           "another model may not show on this one, or sit in the wrong place. Search to narrow the list.",
+    m.link("Every Part in the Game", g_everyPart, "Every part the game has for this slot, from every vehicle. Parts "
+           "made for other models may not show or may sit wrong. Search to narrow it.",
            [] { ui::get(g_everyPart).filter.clear(); })
         .exp();
 }
@@ -586,7 +585,8 @@ void slotLinks(ui::Menu& m, std::vector<uint32_t> slots) {
         const int64_t cur = readSlot(g_car.v, s);
         const size_t n = listed(s).size();
         std::string desc = hasSlot(s) ? util::fmt(i18n::tr("%zu parts listed for this vehicle.").c_str(), n)
-                                      : i18n::tr("This vehicle doesn't list this slot: parts go on with the game's add routine and may not show.");
+                                      : i18n::tr("This vehicle doesn't list this slot: parts may go on without "
+                                                 "showing.");
         m.link(slotName(s), g_slotPage, desc, [s] { g_slot = s; })
             .val([cur] { return cur > 0 ? itemName(uint32_t(cur)) : cur == 0 ? i18n::tr("None") : std::string(); });
         if (!hasSlot(s)) m.exp();
@@ -607,7 +607,7 @@ void buildWheels(ui::Menu& m) {
     if (!game::exists(c.v)) { m.info("Get in a vehicle", "Rims, tires, sizes, camber and stance of the vehicle you're in."); return; }
     m.info(carName(), c.readable ? "The vehicle you're in." : "The parts list is read from the game: build 1.0.2.1 only.");
     slotLinks(m, groupSlots(kWheels));
-    m.toggle("Bulletproof Tires", &g_bulletproof, "The tires of the vehicle you're in can't burst (any vehicle you get into while "
+    m.toggle("Bulletproof Tires", &g_bulletproof, "Your vehicle's tires can't burst (any vehicle you get into while "
              "this is on).", [] {
          const Vehicle v = game::vehicle();
          if (!g_bulletproof && game::exists(v)) VEHICLE::SET_VEHICLE_TYRES_CAN_BURST(v, TRUE);
@@ -618,9 +618,8 @@ void buildWheels(ui::Menu& m) {
             for (int t = 0; t < 8; ++t) VEHICLE::SET_VEHICLE_TYRE_FIXED(v, t);
             util::notify("Tires fixed");
         })
-        .toggle("Show Every Slot", &g_everything, "Also the wheel and tire slots this vehicle doesn't list (wheel size, camber, "
-                "width... on any car), and Every Part in the Game: the game's add routine puts them on without the shop's "
-                "check, so some may not show.", [] { ui::refresh(); })
+        .toggle("Show Every Slot", &g_everything, "Also the wheel and tire slots this vehicle doesn't list, and "
+                "Every Part in the Game. These skip the shop's check, so some may not show.", [] { ui::refresh(); })
         .exp();
 }
 
@@ -628,36 +627,36 @@ void buildRoot(ui::Menu& m) {
     load();
     const Car& c = car(true);
     if (!game::exists(c.v)) {
-        m.info("Get in a vehicle", "The Mod Shop changes the vehicle you're in: every slot it has and every part the game lists "
-               "for it.");
+        m.info("Get in a vehicle", "The Mod Shop changes the vehicle you're in: get in one to see its slots and "
+               "parts.");
         return;
     }
     if (g_missing)
-        m.info("vehicle_parts.txt is missing", "Copy Kerosene's whole data folder into mods\\Kerosene (not only Kerosene.asi): "
-               "without it the Mod Shop can't name or group the parts.");
+        m.info("vehicle_parts.txt is missing", "Copy Kerosene's whole data folder into mods\\Kerosene (not only "
+               "Kerosene.asi). Without it the Mod Shop can't name or group parts.");
     m.info(carName(), c.readable ? util::fmt(i18n::tr("%zu slots read from the game.").c_str(), c.slots.size())
                                  : i18n::tr("The parts list is read from the game: build 1.0.2.1 only."));
-    m.action("Full Upgrade", "The best engine, brakes, gearbox, suspension, intake and engine parts the game lists for this "
-             "vehicle (the highest stage or level by name). The looks stay as they are.", [] { fullUpgrade(); })
+    m.action("Full Upgrade", "The best engine, brakes, gearbox, suspension and intake the game lists for this "
+             "vehicle. Its looks stay the same.", [] { fullUpgrade(); })
         .action("Back to Stock", "Puts back every part Kerosene changed on this vehicle (the last six vehicles you changed).",
                 [] { backToStock(); })
-        .action("Random Look", "A random part the game lists in every body, rim, tire, livery and light slot. Again for another "
-                "look; Back to Stock undoes it.", [] { randomLook(); });
+        .action("Random Look", "A random part in every body, rim, tire, livery and light slot. Press again for "
+                "another; Back to Stock undoes it.", [] { randomLook(); });
     for (int g = 0; g < kGroupCount; ++g) {
         size_t n = 0;
         for (uint32_t s : c.slots) n += groupOf(s) == g ? 1 : 0;
         if (!n && !g_everything) continue;
         if (g == kWheels) {
-            m.link(kGroups[g], g_wheels, "Rims, tires, wheel and rim size, width, camber, track width, offset, ride height, "
-                   "tire grip, sidewall and tread, brake discs and calipers; Bulletproof Tires.")
+            m.link(kGroups[g], g_wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip, brakes and "
+                   "more; Bulletproof Tires.")
                 .val([n] { return countText(n); });
             continue;
         }
         m.link(kGroups[g], g_groupPage, util::fmt(i18n::tr("%zu slots on this vehicle.").c_str(), n), [g] { g_group = g; })
             .val([n] { return countText(n); });
     }
-    m.toggle("Show Every Slot", &g_everything, "Also the slots this vehicle doesn't list, so any part can go on any car: "
-             "the game's add routine puts them on without the shop's check, so some may not show.", [] { ui::refresh(); })
+    m.toggle("Show Every Slot", &g_everything, "Also the slots this vehicle doesn't list, so any part can go on any "
+             "car. These skip the shop's check, so some may not show.", [] { ui::refresh(); })
         .exp();
 }
 }  // namespace
@@ -673,6 +672,41 @@ std::string partName(uint32_t item) {
     load();
     const auto it = g_parts.find(item);
     return it == g_parts.end() ? util::fmt(i18n::tr("Part %08X").c_str(), item) : it->second;
+}
+
+// Spawn by Hash (0.12.0): a part by its item hash. The slot is the game's own answer (kItemSlot), so any part works,
+// named or not; 0 when the game says it's no mod part (or the native is missing off build 1.0.2.1).
+uint32_t slotOf(uint32_t item) {
+    if (!item || !game::nativeOk(kItemSlot)) return 0;
+    return vh::invoke<uint32_t>(kItemSlot, uint64_t(item));
+}
+bool named(uint32_t item) {
+    load();
+    return g_parts.count(item) > 0;
+}
+int fitByHash(uint32_t item) {
+    const uint32_t slot = slotOf(item);
+    if (!slot) return 0;
+    const Vehicle v = game::vehicle();
+    if (!game::exists(v)) return -1;
+    fit(v, slot, item, true);  // the game's own add first: a part this car's kit doesn't list goes on too
+    return 1;
+}
+std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text, size_t most) {
+    load();
+    std::vector<std::pair<uint32_t, std::string>> out;
+    std::vector<std::string> words;
+    for (const std::string& w : util::split(util::lower(util::trim(text)), ' ')) if (!w.empty()) words.push_back(w);
+    if (words.empty()) return out;
+    for (const auto& [item, name] : g_parts) {
+        const std::string l = util::lower(name);
+        bool all = true;
+        for (const std::string& w : words) if (l.find(w) == std::string::npos) { all = false; break; }
+        if (all) out.emplace_back(item, name);
+    }
+    std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    if (out.size() > most) out.resize(most);
+    return out;
 }
 
 const std::vector<Kit>& kitsOf(const std::string& model) {

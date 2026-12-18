@@ -6,9 +6,15 @@
 
 namespace training {
 void setTestArena(void *, size_t, uintptr_t);
+size_t testScannedBytes();
 }
 void simTap(int vk);
 void simType(const char *);
+extern "C" {  // sim.cpp's character attributes (defined in its C-linkage block)
+int simCharAttr(uint32_t id, int which);
+void simSetCharAttr(uint32_t id, int which, int v);
+int simPedAttr(int which);
+}
 
 void trainingTest(int phase, void (*frames)(int)) {
     simTap(ui::hotkey(ui::Hotkey::Menu));
@@ -122,6 +128,16 @@ void trainingTest(int phase, void (*frames)(int)) {
         it.fn();
     };
     auto *lucia = records + 32;
+    // Character attributes: max health 30, max stamina 31 (the simulator's ids for Jason and Lucia).
+    constexpr uint32_t ids[] = {0x257E5BACu, 0x2FE5AF54u};
+    auto attr = [&](int who, int which) { return simCharAttr(ids[who], which); };
+    auto value = [&](int p, const char *label) {
+        const int i = row(p, label);
+        assert(i >= 0 && ui::get(p).items[i].value);
+        return ui::get(p).items[i].value();
+    };
+    // Health & Fitness rows on both pages, whatever the record says.
+    assert(row(page, "Max Health") >= 0 && row(page, "Max Stamina") >= 0 && row(page, "Muscle / Weight") >= 0);
     if (phase == 1) {
         assert(item("Strength Level").imax == 5 && item("Focus Level").imax == 4);
         flip("Lock Current Cardio"); // capture 3/4 with 31 points and one unit (not the maximum)
@@ -130,11 +146,19 @@ void trainingTest(int phase, void (*frames)(int)) {
         lucia[10] = 3;
         frames(100);
         assert(lucia[8] == 2 && lucia[9] == 31 && lucia[10] == 1);
+        const int stamina = attr(1, 31), health = attr(1, 30);
         set("Cardio Level", 2);
         assert(lucia[8] == 1 && lucia[9] == 0 && lucia[10] == 0);
+        assert(attr(1, 31) == stamina - 10 && attr(1, 30) == health);  // one cardio level down: its reward goes
         set("Cardio Workouts", 2);
+        assert(attr(1, 31) == stamina - 10);                           // workouts alone: no reward
         set("Strength Level", 5);
         assert(lucia[5] == 4 && lucia[1] == 16 && lucia[2] == 1 && lucia[6] == 0 && lucia[7] == 0);
+        // 2 -> 5: two regular levels (+20); her special fifth adds nothing. Muscle 100 for the special body.
+        assert(attr(1, 30) == health + 20 && attr(1, 29) == 100);
+        frames(40);  // the readout is read at most twice a second
+        assert(value(page, "Max Health") == std::to_string(health + 20));
+        assert(value(page, "Max Stamina") == std::to_string(stamina - 10));
         set("Focus Level", 4);
         assert(lucia[11] == 3 && lucia[12] == 0 && lucia[13] == 0);
         auto points = item("Focus Points");
@@ -162,12 +186,40 @@ void trainingTest(int phase, void (*frames)(int)) {
         const int jpage = child(root, "Jason");
         auto j = ui::get(jpage).items[row(jpage, "Strength Level")];
         assert(j.imax == 4);
+        const int jHealth = attr(0, 30), jStamina = attr(0, 31);
         *j.i = 3;
         j.fn();
         assert(records[5] == 2 && lucia[5] == 4);
+        // Jason is the one being played: his ped gets the same ranks as his character.
+        assert(attr(0, 30) == jHealth + 10 && simPedAttr(30) == jHealth + 10 && attr(0, 29) == 80 && simPedAttr(29) == 80);
+        // Max Out Training: every skill at level 4, progress at zero, both rewards.
+        const int jCardio = int(records[8]);
+        auto maxOut = ui::get(jpage).items[row(jpage, "Max Out Training")];
+        maxOut.fn();
+        assert(records[5] == 3 && records[8] == 3 && records[11] == 3);
+        assert(records[6] == 0 && records[7] == 0 && records[9] == 0 && records[10] == 0 && records[12] == 0);
+        assert(records[1] == 12u + records[2]);  // his top body type at his weight
+        assert(attr(0, 30) == jHealth + 20 && attr(0, 31) == jStamina + 10 * (3 - jCardio) && attr(0, 29) == 100);
+        const int topHealth = attr(0, 30);
+        maxOut = ui::get(jpage).items[row(jpage, "Max Out Training")];
+        maxOut.fn();  // already at the top: nothing written
+        assert(attr(0, 30) == topHealth && records[5] == 3);
+        // Lucia's special strength stays when she is maxed out.
+        ui::pop();
+        child(root, "Lucia");
+        frames(5);
+        const int lMaxOut = row(page, "Max Out Training");
+        assert(lMaxOut >= 0);
+        ui::get(page).items[lMaxOut].fn();
+        assert(lucia[5] == 4 && lucia[1] == 16 && lucia[8] == 3 && lucia[11] == 3);
+        // The level summary beside each name on Training Levels.
+        ui::pop();
+        frames(5);
+        assert(value(root, "Jason") == "4 / 4 / 4" && value(root, "Lucia") == "5 / 4 / 4");
     } else {
         assert(*item("Lock Current Cardio").b && *item("Lock Current Focus").b && !*item("Lock Current Strength").b);
-        assert(lucia[8] == 1 && lucia[9] == 0 && lucia[10] == 2 && lucia[11] == 3 && lucia[12] == 87);
+        // Max Out in session 1 moved the locked cardio to level 4 with no progress; focus was already at 4 and kept its 87.
+        assert(lucia[8] == 3 && lucia[9] == 0 && lucia[10] == 0 && lucia[11] == 3 && lucia[12] == 87);
         flip("Lock Current Cardio");
         lucia[8] = 0;
         frames(100);
@@ -177,6 +229,33 @@ void trainingTest(int phase, void (*frames)(int)) {
         lucia[11] = 2;
         frames(100);
         assert(lucia[11] == 2);
+        // No page open and no lock: the search stays idle (0.12.0: it used to rescan the arena every few seconds).
+        ui::pop();
+        ui::pop();
+        frames(5);
+        const size_t idle = training::testScannedBytes();
+        frames(400);
+        assert(training::testScannedBytes() == idle);
+        // What was found is forgotten (Turn Everything Off): still no search while nothing needs it...
+        trainingMenu::reset();
+        frames(400);
+        assert(training::testScannedBytes() == idle);
+        // ...then a page opens: searched for, found, and the rows are back.
+        child(root, "Jason");
+        frames(90);
+        assert(training::testScannedBytes() > idle && row(ui::currentMenu(), "Strength Level") >= 0);
+        // A lead whose page is open but who can't be found: the full search backs off (2, 4, 8, 16, 30 s between passes)
+        // instead of running every 2 s all session. 120 s at 60 frames a second: at most 8 passes, not 60.
+        ui::pop();
+        f.entries[1][1] = 0;
+        restart();
+        child(root, "Lucia");
+        frames(30);
+        const size_t from = training::testScannedBytes();
+        frames(120 * 60);
+        const size_t passes = (training::testScannedBytes() - from) / sizeof(f);
+        printf("  training: %zu full searches in 120 s for a lead who isn't there\n", passes);
+        assert(passes >= 3 && passes <= 8);
     }
     printf("Training levels session %d passed\n", phase);
 }

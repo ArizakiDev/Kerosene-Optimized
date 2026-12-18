@@ -5,6 +5,17 @@ Kerosene was called Vice VI up to 0.4.2-alpha; entries before 0.5.0 use the old 
 Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-beta`). The version lives in
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
+
+## 0.14.13-alpha (2026-12-18)
+
+**Up to date with Kerosene 0.13.5-alpha.**
+
+Added
+- **Everything in upstream 0.12.0 to 0.13.5:** the Workshop, Theme Studio, HUD widgets and addon API 1.3, Search All and Favorites, Spawn by Hash, Item Spawner, Spooner and Sandbox, Customize Weapons, Aim Assist, Training Levels, Body Layers, Wear by Hash and more (see the entries below).
+
+Changed
+- **Upstream's versions** of Aim Assist, Training Levels, Spooner, BuckMe and the Wardrobe replace ours, which came from the same pull requests.
+
 ## 0.14.12-alpha (2026-12-13)
 
 **Radio, and a better Turkish translation.**
@@ -154,179 +165,1901 @@ Added
 Fixed
 - **Updater links.** The updater's help links point to this fork.
 
-## 0.13.0-alpha (2026-12-12)
+## 0.13.5-alpha (2026-12-18)
 
-**Quick Menu, saved clothing pieces, body shape on NPCs, Persian.**
+**The Workshop in the menu, Theme Studio to make your own theme, and addons that draw on the screen.**
 
-Added
-- **Quick Menu.** Q (pad: X) on any row adds it, up to ten, with its own key or pad combo (Syarx, #64).
-- **Saved Pieces.** Keep a piece that is not in the catalog, rename or delete it later (woxa99, #74).
-- **Body Shape on NPCs,** with ten preset slots per model (woxa99, #74).
-- **Persian,** with the menu laid out right to left (Danny Shirely, #99).
+<!-- highlights: The Workshop (Main Menu > Workshop): install, update and remove themes and addons from kerosene.gg | Theme Studio (Settings > Appearance): make your own theme in the menu and share it | Themes can style every part of the menu: shapes, pictures, GIFs, fonts, sounds and particles | Addons can draw on the screen, with hotkeys you change | For addon makers: addon API 1.3 -->
 
-Changed
-- **Wearing Now** switches a piece off and back on in place. Take Off Everything becomes Put Clothes Back, and restores
-  what was worn (MaximiliumM, #83).
-- **Simplified Chinese** uses the game's own names (lixiangwuxian, #50).
+**The Workshop** (Main Menu > Workshop) is [kerosene.gg/workshop](https://kerosene.gg/workshop/) in the game: try a
+theme on, then install, update or remove any theme or addon with one press. Only checked releases are listed, every file
+is checked before it's used, and nothing goes online until you turn the Workshop on.
 
-Also in the source: the Stash Bag example addon (Maxello1, #122) and notes for running under larp on a Mac (#79).
+**Themes** can now style every part of the menu: corners, gradients, glows, pictures and GIFs, fonts, sounds and
+particles. Make your own in Settings > Appearance > Theme Studio, or on the website's
+[theme playground](https://kerosene.gg/docs/themes/#maker). Every key is in the
+[themes guide](https://kerosene.gg/docs/themes/). Older themes look as they did.
 
-## 0.12.0-alpha (2026-12-12)
+**Addons** can draw on the screen (speedometers, minimaps, whole HUDs) as widgets you move, resize or hide in Settings >
+HUD Widgets, and you change their keys in Settings > Hotkeys > Addon Hotkeys. Making one: the
+[addons guide](https://kerosene.gg/docs/addons/) (addon API 1.3).
 
-**0.11.0 with the community pull requests and a few fixes of our own.**
+### Added
 
-Merged from ACDevkit/Kerosene's open pull requests: #29 (selebate, Aim Assist), #42 (herabel, Linux installer),
-#66 (Syarx, Body Layers), #69 (atatotata, Map ESP), #81 (MaximiliumM), #84 (MaximiliumM, Locations), #85 (Syarx, Clear
-Wanted Level clears heat), #90 (atatotata, Bodyguards), #93 (akarakalp, Body Presets), #100 (Syarx, Fitness), #102
-(Kyuhl, addon API spawns), #103 (lemonteaau, Favorites), #105 (Gamen0ut), #106 (Kyuhl, Spooner), #111 and #112
-(akarakalp), #114 (Gamen0ut, Heat), #117 (nathanielpj90-ctrl), #118 (saucecode, Linux Makefile), #120 and #121
-(Gamen0ut), #124 (GoodSmarts) and #125 (AC-Storm-YT, BuckMe).
+- **The Workshop (Main Menu > Workshop)**: Themes and Addons with Sort By (Popular, Newest, Recently Updated, Name), Tag
+  and Search; each item's page with its picture beside the menu (the 0.13.0 card), what it is, its version and what's
+  new, its size, its checks (Scanned, Reviewed, Open source) and its kerosene.gg page; Install, Update, Reinstall,
+  Remove and Remove With Its Settings (Remove asks twice); Featured items on the Workshop's page; Installed and Updates
+  (Update All); Check for New Items. Search All finds Workshop items, and `=` puts one on Favorites. docs/WORKSHOP.md.
+- **Preview a theme**: Preview wears a theme while its page is open, without installing anything; leaving the page puts
+  your theme back. An installed theme shows in Settings > Appearance > Theme as *Workshop: name*, and Use This
+  Theme wears it.
+- **Addons from the Workshop**: installed where their release zip puts them, as you would by hand (`HeavyWeight.asi`
+  beside Kerosene.asi, `Kerosene\addons\heavy-weight\`, `Multi\settings.ini`; documents, source and licences stay
+  out), started by Reload Plugins Now (or ViceHook's reload key). The first addon install reminds you addons are code. An
+  addon you put in by hand is recognised by its file and shows under Installed; Let the Workshop Manage It takes it
+  over. An addon made for the other Kerosene download (larp, or VIctory / darner) says so on its page.
+- **Your settings are kept**: an addon's settings file you changed stays through its updates and through Remove
+  (Remove With Its Settings takes it, and the addon's own folders).
+- **Updates at the start**: a few seconds in, one small request (a 304 when nothing changed). Theme updates install
+  themselves (Workshop Settings > Auto-Update Themes); addon updates wait on Updates unless Auto-Update Addons is on.
+  Each item has its own Auto-Update switch.
+- **Taken off the Workshop**: a version the Workshop revokes is switched off (an addon) or flagged (a theme) at the next
+  check, with the reason, and its page recommends removing it.
+- **Settings > Advanced > Workshop**: Workshop (off: no network at all), Check at Start, Auto-Update Themes, Auto-Update
+  Addons, Show Addons, Picture Cache, Clear Cache, and what this build trusts. settings.ini: `workshop_*`.
+- **The Workshop installs what an addon needs**: an addon's page lists what it requires and whether it's here
+  (*Needs*), and *Install* (or *Update*) installs each required addon the Workshop lists and you don't have, and what
+  those need. The game's list carries each addon's own id and requirement lines, read from its .asi.
+- **Workshop themes carry their files**: pictures (`.png`, `.jpg`, `.gif`), font files (`.ttf`, `.otf`) and sounds
+  (`.wav`, `.mp3`), each read through before a theme is listed. `kws inspect <theme.zip>` checks a theme's zip the
+  way the Workshop will.
+- **HUD widgets (Settings > HUD Widgets)**: everything addons draw on the screen, one widget per thing. Each has Show,
+  Anchor (nine points of the screen), Horizontal and Vertical, Size (25% to 400%), Opacity, Hide While the Menu Is Open,
+  Keep in Clean Recording Mode and Reset; while its page is open it's shown with a frame, even when its addon has nothing
+  to show, so you can place it. Show HUD Widgets hides them all, Size of All scales them all. Kept in settings.ini
+  (`hud_enabled`, `hud_scale`, `hud_widget.<addon>.<widget>`).
+- **Addon hotkeys (Settings > Hotkeys > Addon Hotkeys)**: every hotkey addons add, under a heading per addon. Press a
+  row, then a key (Ctrl, Alt or Shift too) or hold one pad button and press another; Esc leaves it with none, Right puts
+  the addon's own back, Reset Addon Hotkeys puts them all back. Kept in settings.ini (`addon_hotkey.<addon>.<hotkey>`,
+  only once you change one; an addon that isn't installed keeps its lines). A key or pad combo is never shared: an
+  addon's default that's Kerosene's, ViceHook's or the emulator's, a Key Binding's or another addon's starts with none
+  (the log says whose it is), and a key you pick that's taken is refused with whose it is.
+- **Theme Studio (Settings > Appearance > Theme Studio)**: make and change your own theme in the menu.
+  - **Starting**: Edit This Theme copies the theme you're wearing (a built-in one, a file, a Workshop or addon theme)
+    into `themes\My <name>\`, with its pictures, fonts and sounds, and puts the copy on; the original never changes.
+    New From Blank starts from Kerosene's own look; Duplicate Theme copies the one you're editing. Themes made in the
+    Studio are listed on its first page, and wearing one opens it in the Studio as it is (no new copy).
+  - **Pages**: Quick Look (Accent, Accent 2, Auto Colors, Selected Row Style, Rounded Corners, Font, Menu Size, Snow),
+    Colors, Header & Title, Rows & Selection, Switches, Sliders & Lists, Text & Fonts, Pictures, Sounds, Size &
+    Position, Frame & Effects, and Every Part (one page per part with every property it has: fill and gradients,
+    picture, corners and which ones, border, glow, text, font, position, sizes, gap, opacity, and Reset). Every row's
+    description names its key.
+  - **The Color page**: Hue, Saturation, Brightness and Opacity sliders, Type a Color Code (#RRGGBB, #RRGGBBAA or R, G,
+    B), Use Accent and Use Accent 2 (which follow the accent), None, Copy Color and Paste Color, Put It Back, and your
+    last 8 colours. Colour rows show a small chip of their colour.
+  - **Auto Colors**: the backgrounds, bars and text from your accent, in four styles (Dark, Deep Black, Tinted, Glass).
+  - **Pictures and sounds**: lists of the files in the theme's folder (Open Theme Folder opens it in Windows); a
+    picture's fit and opacity rows show once one is picked; Enter on a sound plays it.
+  - **Live and safe**: every change shows on the next frame and the file is written a second after the last one (at
+    once when the menu closes), with only the keys the theme sets, grouped like the pages. Undo and Redo (also Ctrl+Z
+    and Ctrl+Y on any Studio page) go back up to 50 changes, a held slider counting as one; Reset This Page, Reset
+    <part> and Revert All Changes go back to how the theme was when you opened it. A change made to the file by hand
+    meanwhile is read back in.
+  - **Export as Workshop Theme**: `Kerosene\exports\<name>-1.0.0.zip`, laid out like a mods folder
+    (`Kerosene\themes\<name>\theme.ini` and the pictures, fonts and sounds its keys name), so it uploads as it is on
+    kerosene.gg/workshop and installs by unzipping into a mods folder. Each export of a theme is the next version
+    (1.0.1...); it sets `requires_kerosene = 0.13.5` when the theme uses this Kerosene's keys, and says when something
+    is over the Workshop's limits. Open Exports Folder opens it.
+  - **Particles page**: the particles, where, how many, speed, size, colour, direction, a picture of yours, and the
+    animation's steps a second.
+- **Theme Studio, Text & Fonts**: Header Font, Text Font and Small Text Font beside Font, and a Style row under each
+  (Regular, Light, Medium, Semibold, Bold, Black, Italic, Light Italic, Bold Italic) once a font is picked.
+- **Themes: every part of the menu styled**: every part (menu, banner, logo, title, crumb, panel, row, row_alt, select,
+  indicator, disabled, scrollbar, thumb, desc, footer, search) takes the same properties as `<part>_<property>`:
+  `_color`, `_top`/`_bottom` and `_left`/`_right` gradients, `_alpha`, `_image` with `_image_fit` (stretch, contain,
+  cover, tile, left, right, center) and `_image_opacity`, `_radius` (one corner or four, 999 for a pill), `_border_*`,
+  `_shadow_*` (size, colour, x and y: glows and drop shadows), `_text`, `_text_shadow`, `_text_size`, `_case`,
+  `_height`, `_width`, `_padding_x`/`_padding_y` and `_visible`. `corner_radius` rounds the menu and every part that
+  stands on its own; `menu_radius` rounds the menu, and every bar, stripe, line and picture in it, and the picture card
+  beside it, follows its corners. `menu_color` / `menu_image` put one fill or picture behind the whole menu. Today's
+  keys keep working and mean what they did (where two keys set the same thing, the new one wins), and a theme without
+  the new keys draws exactly as before. data/themes/README.txt and kerosene.gg/docs/themes list them all, with recipes.
+- **Themes: every control**: `select_style` (gradient_fade, solid, pill, outline, underline, glow, image) and
+  `indicator_side` (left, right, both, none); headings (`heading_*`) and N/A rows (`disabled_*`); the arrows
+  (`arrow_*`); switches (`toggle_*`, `toggle_on_*`, `toggle_off_*`: size, width, pills, each state's colour, ON / OFF
+  hidden); sliders (`slider_*`, `slider_fill_*` with gradients, a knob with `slider_knob_*`); list boxes (`list_*`);
+  badges (`badge_*`: pills, colour, text, size); notifications (`notify_*`); and `_margin` (rows as cards with gaps),
+  `_size`, `_scale` (`title_scale = 1.3`), `_align` and `_text_offset` for every part.
+- **Themes: fonts**: `font` for all text and `<part>_font` for one part: Segoe UI, Impact, three Bahnschrifts,
+  Georgia (ViceHook 0.11.0 and later), Pricedown for the title, or a font file in the theme's folder or any font
+  installed in Windows by name (ViceHook 0.15.0 or later). Text is measured in its own font, so it still fits.
+  Groups: `font_headers` (banner text, titles, the path bar, headings; Pricedown there means the title only),
+  `font_body` (rows, values, lists, switches, sliders, search) and `font_small` (description, key hints, tags,
+  notifications); a part's own `_font` wins, then its group's, then `font`. A weight and italic after a comma
+  (`row_font = georgia, bold`, `title_font = Title.ttf, black, italic`: thin to black, or 100 to 900) need
+  ViceHook 0.15.0 or later (older ones draw the font as it comes); a word that isn't one is named in ViceHook.log.
+- **Themes: where the menu is**: `menu_x`, `menu_y` and `menu_width` (a fraction of the screen, or pixels as on a
+  1080p screen) and `menu_scale` win over Settings > Appearance's position and width while the theme is on;
+  `selection_speed` and `open_fade` set how fast the highlight slides and the menu fades.
+- **Themes in folders, import and variables**: `themes\<name>\theme.ini` with its pictures, fonts and sounds beside it;
+  `import = <theme>` starts from another theme (its pictures found in its own folder, up to 4 deep); `$name = value`
+  variables used anywhere in the theme. Saving the theme or one it imports applies it within a second.
+- **Theme sounds**: `sound_nav`, `sound_select`, `sound_back`, `sound_toggle`, `sound_open`, `sound_close` and
+  `sound_error` (WAV or MP3 in the theme's folder, ViceHook 0.14.0 and later) at `sound_volume`, with Settings >
+  Appearance > Menu Sounds (on) and Menu Sounds Volume (80%). Kerosene's own themes have none.
+- **Particles in themes**: `particles` = `snow`, `rain`, `sparks`, `bubbles`, `stars`, `confetti` or `image`
+  (`particle_image`, a picture of the theme's), in the banner, over the whole menu or over the screen behind the menu
+  (`particle_area`), with `particle_count` (up to 300), `particle_speed`, `particle_size`, `particle_color` and
+  `particle_direction`. Every particle's place comes from the time alone, on the theme's clock (`animation_fps`, 20
+  steps a second unless it says), so the overlay repaints at most that often for them. Theme Animations (below) turns
+  them off.
+- **Settings > Appearance > Theme Animations** (on): a theme's particles and animated GIFs; off, none of them move.
+  Snow stays the Christmas snow alone (off by default, as since 0.11.1). settings.ini: `theme_animations`.
+- **Themes: pictures on every part**: `<part>_image` (and its fit and opacity) works on every part now, the switches, sliders
+  and their knobs, lists, tags, the scrollbar and its thumb, headings and N/A rows included, and the Studio's Every
+  Part pages have a Picture row for each. Switches take three: `toggle_image` over every track (the knob on top), and
+  `toggle_on_image` / `toggle_off_image` for the whole switch in that state (no knob drawn over it). **`backdrop`**, a new part: the whole screen behind the open menu
+  (`backdrop_color = #00000080` dims the game; `backdrop_image` a picture or GIF over it). Nothing unless a theme asks.
+  In the Studio: Pictures > Behind the Menu and Behind the Menu Color, and Every Part > Behind the Menu.
+- **Animated GIFs in themes**: any picture key can be a GIF, and it plays (ViceHook 0.15.0 or later: ViceHook's
+  `getImageInfo` and `drawImageFrame`). Left alone, ViceHook plays it at its own pace; with `animation_fps`, it steps on
+  the theme's clock. Older ViceHooks show its first frame.
+- **Neon Glass, a second example theme**: in Kerosene\themes, rounded and glassy, made with the new keys.
+- **Theme playground on [kerosene.gg/docs/themes](https://kerosene.gg/docs/themes/)**: make a theme on the page (colours,
+  shapes, fonts and their styles, a picture or GIF, particles, the backdrop) and download it, as a zip with its files
+  when it has any; or drop a theme's folder, Workshop zip or files on *Open your theme* and see it drawn with its own
+  pictures, GIFs, font files, particles and sounds, with every line Kerosene would skip listed beside it. The themes
+  docs cover every key, font groups and styles, pictures on every part, GIFs and the backdrop.
+- **Addon API 1.3: drawing**: `hud_create` (a widget: a size in units, an anchor, how often to draw, a draw function),
+  `hud_remove`, `hud_set_visible`, `hud_set_size`, `hud_redraw`, `hud_get_info`; inside the draw function `draw_rect`,
+  `draw_box` (fill, gradient, rounded corners, border, soft shadow), `draw_line`, `draw_lines` (round joins),
+  `draw_poly`, `draw_circle`, `draw_arc` (gauges, pie slices), `draw_text` / `draw_text_ex` (eight fonts, alignment,
+  wrapping, "...", shadow, outline), `measure_text`, `draw_image`, `draw_image_glow`, `clip_begin` / `clip_end` (round
+  minimaps), `world_to_screen`; and `texture_load`, `texture_create` / `texture_update` (pictures from pixels),
+  `texture_size`, `texture_release`, `font_load` (a font of pictures, Pricedown's format). Units are pixels of a 1080p
+  window at 100%, so a widget looks the same at any resolution. Kerosene records each draw and shows it every frame,
+  placed where the player put it: a widget drawn 10 times a second costs a tenth of one drawn every frame, and moving
+  one never needs its addon. A draw that crashes counts as the addon's fault; its widgets, pictures and fonts go when it
+  stops. Addon Settings > Limits: Max HUD Widgets (16), Max Textures (256). The Example Addon shows its counter on the
+  screen. docs/ADDONS.md.
+- **Addon API 1.3: hotkeys and input**: `register_hotkey` (a default key with Ctrl / Alt / Shift and a default pad
+  combo; a callback on press, and on release and repeat if asked, or `hotkey_state` to poll; only with the menu closed
+  unless `IN_MENU`, on foot or in a vehicle if asked, kept from the game if asked, off until the player picks a key if
+  asked), `hotkey_remove`, `hotkey_set_enabled`, `hotkey_get_info` (the key and combo now, and their names: "Ctrl+K",
+  "RB + Y", "R1 + Triangle" on a PlayStation pad), `add_hotkey_row` (the same row on the addon's own page); `key_state`
+  (held, pressed, released, repeating; the mouse buttons too), `key_modifiers`, `text_typed` (what was typed, in the
+  player's keyboard layout), `pad_state` (buttons with their presses and releases, sticks with a dead zone, triggers,
+  Xbox / PlayStation / Nintendo, in use), `mouse_state` (pointer, movement in pixels, buttons, wheel notches),
+  `mouse_in_hud` (the pointer in one of the addon's widgets: clickable widgets), `input_name`; `input_capture` (keeps
+  the keyboard, the whole pad, the pad's d-pad, A and B, or the mouse from the game while called every tick, and lets go
+  by itself a moment after) and `block_key`. While an addon has the keyboard, Key Bindings and other addons' hotkeys
+  wait; its own and Kerosene's still work. Addon Settings > Limits: Max Hotkeys (32). The Example Addon has two
+  hotkeys with rows on its page, shows its pause key in its widget (the pad's name when you play on one), and a typing
+  box in its widget. docs/ADDONS.md has a section on it and a table of what each API version added.
+- **Addon API 1.3: the game's events**: `KEROSENE_EVENT_PLAYER_SPAWNED` and `_PLAYER_DIED` (the player's ped and
+  model), `_VEHICLE_ENTERED` and `_VEHICLE_EXITED` (the vehicle, its model, and whether in the driver's seat; exited
+  names the car just left), `_WANTED_CHANGED` (stars now and before) and `_SAVE_STARTED` / `_SAVE_DONE` (the free-roam
+  autosave), from Kerosene's own watch of the game, only while an addon subscribes, on any ViceHook; and
+  `_MISSION_STARTED` / `_MISSION_ENDED` (game build 1.0.2.1, ViceHook 0.14.1 or later; ViceHook searches the game's
+  scripts for them, a short hitch every few seconds, so an addon subscribes only while it needs them). The Example
+  Addon's Events page lists them as they happen.
+- **Addon API 1.3: named events**: `emit_event(name, json)` sends an event of the addon's own with any JSON (up to 32
+  KiB, checked) to every other addon listening, at the next frame; `subscribe_named` listens to a name, a prefix
+  (`"multiplayer.*"`) or everything, and `KEROSENE_EVENT_NAMED` brings the name, the JSON and the sending addon's id. An
+  addon never gets its own back. They go out on ViceHook's event bus too, and with ViceHook 0.14.1 or later what ViceHook
+  plugins and Lua mods send there comes in (with no sender), ViceMenu's `menu_opened` and `mod_loaded` included; the game's names, ViceMenu's and
+  `kerosene.*` can't be sent. A chatty addon has its own queue (Max Queued Events x 4, at least 256) and gets
+  `KEROSENE_QUEUE_FULL` past it, so it never crowds out the game's events. `json_get` (one value by its path,
+  `"players.0.name"`, or a count with `#`) and `json_quote` (text made safe for JSON) save addons a JSON library. The
+  Example Addon has Send a Hello Event and shows every named event with its sender. docs/ADDONS.md.
+- **Addon API 1.3: Kerosene's events on ViceHook's bus**: `kerosene.menu_opened`, `menu_closed`, `effects_off`, `data_reloaded`,
+  `teleported` (where, and whether water), `model_changed` (old and new), `clean_mode` and `addon_update_ready`, with
+  JSON, for ViceHook plugins and Lua mods that aren't addons.
+- **Addon API 1.3: services and dependencies**: `KEROSENE_ADDON_REQUIRES("io.x.lib >= 1.2", "? optional", "! rival")`
+  exports the addons one needs (versions compared part by part, `^1.2`, pre-releases, `kerosene >= 0.13.5`), read
+  before its init and by the Workshop. What a module scan finds starts together, dependencies first; an addon waits
+  (the new *Waiting* state) while one is missing, switched off, failed, too old, a rival or waiting itself, with the
+  reason in its own row, the log and one notification, and starts the moment it can. When one stops, the addons that
+  need it stop first (their shutdown runs while it still works) and restart with it (`KEROSENE_INIT_DEPENDENCY`), and
+  at the end addons stop in the reverse order they started. Services: `publish` / `call` / `call_reply` (JSON in and
+  out, checked once and handed to `json_get` already read, codes of the service's own from 100, calls inside calls up
+  to 16 deep, from jobs too; a fault is the provider's, never the caller's), `publish_interface` / `get_interface` for
+  plain function calls, `has_addon`, `addon_info`, `service_info`, the built-in `kerosene.addons`, `kerosene.services`
+  and `kerosene.version`, and `KEROSENE_EVENT_ADDON_STARTED` / `_STOPPED` / `_SERVICE_ADDED` / `_SERVICE_REMOVED`
+  (what goes is told at once, what comes on the next frame). Addon Settings shows each addon's *Waiting*, *Get ...*,
+  *Requires* and *Services* rows, and Limits has *Max Services* (64). docs/ADDONS.md.
+- **Addon API 1.3: plugins and Lua mods call addons' services**: `kerosene.call` on ViceHook's event bus (`{"service", "args",
+  "reply", "id"}`) runs a service and sends the answer back under the name given; Kerosene listens for it only while an
+  addon offers one (ViceHook 0.14.1 or later). `kerosene.addon_started`, `addon_stopped`, `service_added` and
+  `service_removed` go out on the bus too.
+- **Addon API 1.3: the Workshop**: `KEROSENE_ADDON_MANIFEST` (an addon's id, name, version and API version, readable from the .asi
+  without running it; Kerosene checks it against kerosene_addon_info), `get_workshop_info`
+  (installed by the Workshop, listed, an update out or ready, taken off), `open_workshop_page` (an item's page in the
+  menu), and `KEROSENE_EVENT_ADDON_UPDATE_READY`. The Example Addon shows them (More > Workshop); both examples have a
+  manifest. docs/ADDONS.md.
+- **Addon examples: Wallet and Bounties (examples\library-addon)**: the example of addons building on each other. Wallet is a library
+  (your cash, as three services, an event and an interface, with `wallet.h` for the addons that use it); Bounties needs
+  it and pays you when you lose the police.
+- **Addon examples: API Test (examples\api-test-addon)**: two addons, `APITest.asi` and `APITestPartner.asi`, that test addon API 1.3
+  to its limits. *Run All Automatic Tests* checks every call with good and bad arguments, each limit, JSON, named events
+  between the two addons (a burst kept in order, a flood counted at the other end, the same hotkey asked for by both),
+  services and dependencies (the partner is a small library API Test lists as optional: its services, an interface, a
+  fault in one blamed on it, a service that comes and goes) and drawing with every call, badly too, inside a widget, and
+  writes `Kerosene\addons\kerosene.apitest\results.txt` (455 checks). Its other pages are the in-game checklist: game events ticked off as they arrive, widgets with every
+  drawing call, world markers and a clickable one, every kind of hotkey, live keys, typing, pad and mouse, keeping
+  input from the game, the named events heard, and stress tests (20,000 shapes a frame, a 1024 x 1024 live picture,
+  event floods, churning hotkeys, widgets and pictures) with the frame time, and a Services page. Its README.md has the
+  checklist.
 
-From this fork: Auto Heal; Armour Never Drops; Vehicle > Auto Flip, Keep Clean, Engine Always On, Stay On Bikes (held
-every frame, as in #107 by menger288), Freeze Vehicle, Invisible Vehicle; Movement > Explosive Landing (asked for in
-#126); Advanced > Factory Reset (#101); faster translated menu. The update check and update.bat now look at
-ArizakiDev/Kerosene-Optimized, not the original project.
+### Changed
 
-### From this fork in detail
+- **ViceHook 0.15.0 in the zips**: ViceHook's latest release, with what themes' fonts and GIFs need.
+- **Accent Color is now Theme**: Settings > Appearance's first row says what it picks, with Theme Studio under it. Key
+  Bindings and Favorites made for Accent Color still find it.
+- **A theme's mistakes are in ViceHook.log**: the keys it doesn't know, the values it can't read, and keys a later
+  update draws, once per saved version of the file. Pictures in a theme can be JPEG, GIF or BMP too (the Workshop takes
+  PNG), and the picture opacities take percentages (`banner_image_opacity = 50%`).
+- **Vehicle Pictures and addons' pictures from pixels with every ViceHook**: where ViceHook can't take pixels from
+  memory, each picture is written as a PNG into `Kerosene\cache\pictures` (emptied at each start) and loaded from there; new pixels go to its other file.
+- **The update check's network code moved to src/net.cpp**, shared with the Workshop: the same one HTTPS GET through
+  WinHTTP, now with a size limit on the answer (1 MB) instead of reading 64 KB and stopping.
+- **Addon API: the update-ready event can be subscribed to**: an addon can subscribe to `KEROSENE_EVENT_ADDON_UPDATE_READY` (before, a type above
+  `KEROSENE_EVENT_CLEAN_MODE_CHANGED` was refused).
+- **Settings > Hotkeys and Key Bindings know addons' keys**: picking a key or pad combo an addon's hotkey has is refused,
+  with the addon and hotkey named; the menu's pad-combo guard holds addons' combos back from the game too; Key Bindings
+  wait while an addon's own screen has the keyboard.
 
-**More ways to keep your vehicle and your armour in shape, Auto Heal, and a faster translated menu.**
+### Fixed
 
-- Vehicle > Protection & Repair: Auto Flip (back on its wheels a second after it lands upside down, never in the air), Keep
-  Clean, Engine Always On, Stay On Bikes, Freeze Vehicle and Invisible Vehicle.
-- Health & Abilities: Armour Never Drops (tops up armour you already wear) and Auto Heal with its threshold (from the
-  Kerosene-Optimized fork).
-- Faster: in any language but English, every label, description and footer is now found with one hash lookup instead of
-  building a key string and searching a sorted map for each of them on every frame.
-- French: the new rows and Auto Heal are translated.
+- **A theme's frame and glow show**: `border_width` and `glow_size` were held to 0.3 like the sizes that are fractions
+  of the screen, so Midnight Gold's 2 pixel frame and 10 pixel glow (and any theme's) were barely there. They're
+  pixels now, 0 to 64 and 0 to 200.
 
-### From the pull requests
+### Known limits
 
-**Heat works while the wanted stars are still on.**
+- Themes: `_image_tint` is read but not drawn yet (ViceHook can't tint a picture). A
+  rounded corner needs ViceHook 0.11.0 or later (an older one draws it square); a picture cut to a rounded box, or to
+  its box (cover, tile), has an edge about 4 pixels soft (ViceHook's mask is a grid). Font files and fonts by name
+  need ViceHook 0.15.0 or later, sounds 0.14.0; where ViceHook can't measure a font, Kerosene estimates its widths
+  a little wide. Animated GIFs need ViceHook 0.15.0 or later too. Checked in game (17 Dec): the style
+  engine, the controls and select styles, a folder theme importing Neon Glass with variables, Bahnschrift, rows as
+  cards, the menu's place, live edits and every sound.
+- Theme Studio: checked in game (18 Dec), and so are GIFs (a banner, switches) and fonts (a font file for the
+  headings, weights and italic) (18 Dec). Its export, particles, the backdrop, pictures on every other part and
+  Workshop themes with fonts and sounds: checked in the simulator, kws and the website's tests. Pricedown stays the title's letter
+  pictures (no weights or italic). The Studio writes its theme's file again as you
+  change it, so comments you add by hand there aren't kept (its keys are). Fonts by name need ViceHook 0.15.0 or
+  later.
+- Checked in game (17 Dec): API Test's automatic run passes (every call of addon API 1.3: widgets, drawing, pictures,
+  hotkeys, input, events, services); the game's events and named events; and services and dependencies with Wallet
+  and Bounties (start order, a bounty paid and a snack bought through Wallet's services, both stopped and back with
+  Wallet's switch, Bounties waiting with the reason when Wallet.asi is out). The Workshop installing an addon with the
+  library it needs is checked in the simulator, until a library is listed.
+- Mission events need game build 1.0.2.1 and cost a short hitch every few seconds while an addon listens (ViceHook
+  searches the game's scripts for them). With a ViceHook older than 0.14.1 (not the one in the zips) there are none,
+  and plugins' and Lua mods' events don't reach addons. Save events are only the free-roam autosave: that's what ViceHook
+  can see.
+- Under larp, Vodka and SHADDER the game holds the mouse pointer in the middle of the window for looking around: an
+  addon reads the mouse's buttons and wheel, but not where it points, until their cursor lock (F6) lets it go.
 
-Fixed
-- **Heat did nothing while the wanted stars were still on** ([#113](https://github.com/ACDevkit/Kerosene/issues/113)). Clear
-  Identification and the icon switches said "No heat", and Clear Heat found nothing to clear, until the stars were gone.
-  The police records were there, but their second count (+0xC0) only reaches the first one once the chase ends: 6 / 1
-  or 6 / 5 during it. A record is now taken with a second count from 1 up to the first.
+### Developer notes
 
-### From the pull requests
+- **tools/workshop/kws.mjs** (Node 18+, nothing to install): keygen (the signing key, its public half into
+  src/workshop_keys.inc), server-key (the one-line value for the website's secret), inspect (an .asi's exports, imports,
+  manifest and requirement lines), and a self-contained Workshop the simulator's tests publish from. `tools/workshop/test.mjs` is its
+  self-test.
+- **Simulator, HUD widgets**: a run of its own (KEROSENE_SIM_HUD=1, tests/sim/hud_test.cpp): an addon's speedometer, round minimap,
+  world marker and wrapped notes; redraw rates and on-demand drawing, the addon's own switch, the menu, clean recording
+  mode, every Settings > HUD Widgets row and its settings.ini line, pictures from pixels and files, a draw that crashes.
+  ViceHook's newer overlay calls are the simulator's, written into the frame's drawing for render.py.
+- **Simulator, addon hotkeys and input**: a run of its own (KEROSENE_SIM_INPUT=1, tests/sim/input_test.cpp): two
+  addons' hotkeys by key, combination and pad combo; held, repeated and released; polled; paused; in the menu; defaults
+  that clash; rebinding from Settings > Hotkeys > Addon Hotkeys and from the addon's own page, refusals and Right;
+  settings.ini; key_state, typed text, pad and mouse, mouse_in_hud; input_capture and block_key, and the other addon's
+  hotkey waiting meanwhile. tests/sim/run_sim.sh runs the HUD and input runs too.
+- **Simulator, events**: a run of its own (KEROSENE_SIM_EVENTS=1, tests/sim/events_test.cpp) with a stand-in for
+  ViceHook's event bus: on ViceHook 0.14.0 Kerosene subscribes to nothing there, even with addons listening to
+  everything; on 0.14.1 only to what they ask for, and lets go when they stop; every game event and its data, named events between two addons (sender, patterns, never back to
+  the sender, never twice when the bus hands them back), from a Lua mod, Kerosene's events onto the bus, refused names
+  and JSON, the queue's cap, unsubscribing, an addon going away, and json_get / json_quote. tests/sim/run_sim.sh runs it.
+- **Simulator, services and dependencies**: a run of its own (KEROSENE_SIM_SERVICES=1, tests/sim/services_test.cpp):
+  start order in a module scan whatever the order found, every reason to wait, Addon Settings' rows, calls (replies,
+  own codes, faults, nesting, the depth limit, from a job, in a dependency's init and shutdown), interfaces, the
+  lookups and built-ins, the four events and when they come, a library switched off and on, a rival, a dependency
+  installed later, a module gone, `kerosene.call` from a Lua mod, and the shutdown order; then examples\library-addon,
+  built from its own sources, run the same way. The Workshop runs install an addon that needs a library.
+- **Simulator, the API Test addon**: KEROSENE_SIM_APITEST=1 (tests/sim/apitest_test.cpp) builds examples\api-test-addon
+  into the simulator as it is, both addons: every one of its checks must pass, before and after its stress tests at
+  their biggest, and its by-hand pages are driven too. The simulator now knows when the player sits in the driver's
+  seat of the car it gave them.
+- **Simulator**: the Workshop runs (KEROSENE_SIM_WORKSHOP=1 and 2) against a test kerosene.gg
+  (tests/sim/workshop_fixture.mjs): consent, browse, preview, a tampered file, installs, taking over a hand-installed
+  addon, API 1.3, settings kept through an update and Remove, Update All, a replayed and a forged catalog, a
+  revocation, removal, offline, and a second session. With KEROSENE_WEBSITE set, a third run installs the real addons
+  from the list the website makes from its own listings. The simulator's FindFirstFileW finds files now, so theme files
+  are listed there too.
+- `update_vicehook.cmd` (`update_vicehook.ps1`) fetches ViceHook's official release into `build\` and refreshes
+  `sdk\vicehook` (headers, `ViceHook.def`, and `VERSION`, which says which release it is); `source` builds it from your
+  own checkout instead. `release.bat` refuses a ViceHook.dll or loader without ViceHook's version info.
+- The website makes the game's list (its `src/lib/workshop/game.ts`, served at `/workshop/v1/`): it needs the signing
+  key as the secret `WORKSHOP_SIGNING_KEY` (`node tools/workshop/kws.mjs server-key` prints it). Its Workshop admin
+  shows what's in the game under Settings > In the game, and `/workshop/v1/status.json` says why a listing isn't.
+  docs/WORKSHOP.md has the rules a release must follow to be listed.
+- `tools/export_menu.sh` builds the simulator with `workshop_test.cpp`, `hud_test.cpp`, `input_test.cpp`,
+  `events_test.cpp`, `apitest_test.cpp` and `services_test.cpp` too (it wouldn't link without them).
+- `tools/addon_api_ref.py` holds the addon API's return codes, types, flags and constants once, and writes both their
+  part of ADDONS.md and the website's `src/data/addonApiRef.ts`, so the two can't drift apart.
+- A HUD widget's anchor that isn't a `KEROSENE_ANCHOR_*` is logged (it still starts at the top left). ADDONS.md and the
+  header now say what `register_hotkey` does with a default it can't use (made without it, logged), that `#` on a string
+  counts its bytes, and that JSON deeper than 64 levels isn't read.
+- `addons.cpp` watches the game itself for the player, vehicle, wanted and save events (PLAYER_PED_ID,
+  IS_PED_DEAD_OR_DYING, GET_VEHICLE_PED_IS_USING, GET_PLAYER_WANTED_LEVEL and ViceHook's autosaveRunning, once a frame,
+  only while an addon subscribes to one). It must not subscribe on ViceHook's bus for them: on ViceHook 0.12.0 to
+  0.14.0 any subscription there makes ViceHook look for the mission state twice a second by searching the script heaps
+  (100 to 300 ms on 1.0.2.1), and the game stutters (seen in game on 2026-12-17, when Kerosene subscribed "*" at
+  start). On ViceHook 0.14.1 and later (getHookVersion) it subscribes `mission_started` / `mission_ended` by name only
+  while an addon wants missions, and `"*"` only while an addon has a named subscription, and unsubscribes when they
+  stop. Addons' own events it sends on the bus while listening are remembered for 5 s, so the copy the bus hands back
+  isn't delivered twice. Sending never subscribes.
+- Services and dependencies (`addons.cpp`): load() marks an addon Waiting, and `resolve()` starts every waiting one
+  whose requirements run, again and again until none can (at the end of the module scan: `addons::scanBegin`/`scanEnd`
+  around instance.cpp's scan); an addon that ran before starts on a fresh record. `retire` unpublishes its services,
+  tells the others at once, and stops the addons that require it (latest started first). `guarded` now counts the time
+  of calls into other addons inside a call as theirs. The website reads each addon .asi's manifest id and
+  `kerosene_addon_requires` (`asiFacts` in game.ts; its pack rules are 3, so every zip is read again) into the game's
+  list as `addon_id` and `requires`; kws does the same, and refuses a requirement line Kerosene couldn't read.
+  `Makefile.sim` and `run_sim.sh` build examples\library-addon as shared libraries for the services run
+  (KEROSENE_SIM_EXAMPLES).
+- `src/pixtex.cpp` (new): pictures from pixels from memory or through PNG files; simulator
+  `KEROSENE_SIM_HUD=2` checks the file path (and reads its PNGs back).
+- The style engine (`src/ui.cpp`): `Style g_styles[]`, one per `Part`, built by `buildStyles()` at the end of
+  `applyTheme()` (today's keys first, mapped to what drawMenu drew, then the file's `<part>_<property>` keys through
+  `splitKey`/`styleKey`/`styleResolve`, then `corner_radius`; heights and text sizes go back into `th::` for the rest
+  of Kerosene). drawMenu draws every part through `drawBox` (`drawShadow`, `drawFill`, `drawPicture`, `drawBorder`) and
+  `label`; a square box with a colour, gradient or stretched picture is the same `rect`/`vgrad`/`hgrad`/`drawImage`
+  calls as before. Rounded shapes are polygons in window pixels (`RBox`, `outline`, `clipToBox`, at most 56 points),
+  drawn with ViceHook's drawPoly; while the menu's column is drawn, `rect()` cuts anything reaching into a rounded
+  corner to the menu's outline (`g_clip`). Pictures that need cutting go through a cached mask grid (`maskGrid`, the
+  last 8, 512 x 512). The menu's layout is worked out before drawing, so the glow and the corners know this frame's
+  height (the glow used last frame's).
+- The Theme Studio (`src/studio.cpp`): its pages are dynamic menus whose rows write theme keys through `set()`, which
+  keeps the spelling the theme already uses (`ui::themeKeyId`: `panel` and `panel_color` are one key) and writes
+  today's colour keys as colours (they know neither `none` nor `accent`). The keys go to the theme engine with
+  `ui::themeOverride()`, so `applyTheme()` builds the look from them instead of the file (the live reload leaves that
+  file to the Studio, which watches it itself); `ui::themeValue()` gives what the theme in effect draws for any key
+  (before text, size and menu scales, as the file would say it), so every row starts at what's on screen. Undo keeps
+  whole key lists (50); a Studio page is built again when a change comes from elsewhere (Undo, Auto Colors, a reset:
+  `g_gen`). The menu framework gained
+  `Menu::swatch()` (a colour chip before a row's value) and words for a number row's value (`val()` on an integer or
+  real row: Square, Pill, Auto, At Once).
+- Particles (`ui.cpp`, `particles::draw`) are drawn in the banner, after the menu's last part (over the menu, inside its
+  rounded outline) or before the menu's frame (the screen). Theme pictures go through `themeImage`, which asks
+  ViceHook's `getImageInfo` once per texture and draws a GIF with `drawImageFrame` on `animHz()` when the theme sets
+  `animation_fps` or Theme Animations is off (`settings.themeAnimations`); the snow's 20 Hz clock is `animHz()` now (20 unless the theme says). A
+  Workshop theme's files: `themeFileOk` (`workshop.cpp`), `tools/workshop/themefiles.mjs` (kws, with a zip reader for
+  `kws inspect`) and the website's `theme-files.ts` (its pack rules are 4, so every zip is read again); `neon-glass` is
+  never in the game's list, like `midnight-gold`. The Studio's export writes a stored zip itself (`makeZip`, CRC-32,
+  no compression library).
+- `KEROSENE_SIM_THEME=1` draws every built-in theme, Midnight Gold, Neon Glass and test themes on six pages each and
+  checks the new keys and the Theme Studio (133 checks: particles of each area, Snow and Theme Animations apart, the animation clock, GIF frames with
+  and without `animation_fps` and with animations off, the Studio's export and its next version; and before, 114: the Studio's copy, live edits, the Color page, Undo and Redo
+  by key, the file a second later and the same drawing read back from it, pictures, sounds, a part's gradient and
+  Reset, Revert All, a hand edit, Duplicate and New From Blank; and before it 61: the controls, select styles, both indicator sides, a folder theme that imports
+  another with variables, fonts, alignment and the menu's place, and every sound); `tools/theme_compare.py` compares two runs' drawings call by call (the built-in themes
+  and Midnight Gold are the same as before the style engine, but for Midnight Gold's frame and glow, now their real
+  size), and `tools/theme_render.py` draws a run's frames as PNGs with polygons and masks.
+- Steps 2 to 4 of the Themes Revamp (`src/ui.cpp`): `select_style` presets and `indicator_side` are applied to the styles
+  before the file's own keys (so `select_*` changes a preset); `drawValue` and `badge` draw switches, sliders, lists,
+  arrows and tags from their styles (with no keys, the same calls as before); `TextScope` gives a part's font and
+  text offset to `text()` (drawTextFont) and to `estW`/`fit`/`wrap` (getTextWidthFont, kept per text, or Segoe UI's
+  advances times the font's width); `loadThemeFile` merges what a theme imports and `expandVariables` its `$names`;
+  `watchTheme` watches every file a theme read; `menuX`/`menuY`/`menuWidth` (in core.h, also used by the Spooner
+  panel and the notifications) give the menu's place; `playSfx` plays a theme's sounds through ViceHook's
+  `audioPlay`/`audioStop`. A Workshop theme's file is `theme.ini` where it has one (`firstIni`).
+- `tools/theme_keys.py` reads the parts, properties and keys from src/ui.cpp into `data/themes/keys.json`, which
+  `tools/workshop/kws.mjs` checks theme uploads against (a theme with the new keys gets `min_kerosene` 0.13.5), and
+  into the website's copy for its theme checker; `--check` says when either is out of date.
+- `src/input.cpp` is new (addons' hotkeys and input); `ui` gives it the pad reading, the pad-in-use flag and typed text
+  (collected on the keyboard handler's thread with ViceHook's keyToText, only while an addon asks for it).
 
-**Paste into Kerosene's text boxes with Ctrl+V.**
+## 0.13.1-alpha (2026-12-17)
 
-Added
-- **Ctrl+V pastes into every text box**: Spawn by Model, the searches, names, coordinates. A model name or hash copied
-  from a note or the log (Spooner's `0x99B4D5245434442A`) goes straight in. The first line of the clipboard is pasted,
-  up to the box's 40 characters; a longer paste is cut and a notification says so. Other Ctrl+letters no longer type
-  a letter.
+**Jason and Lucia stay themselves across restarts, Wear Their Look holds and can be changed, and spawning works at every point of the story.**
 
-### From the pull requests
+<!-- highlights: Jason and Lucia no longer load faceless or invisible after a restart, and a broken load repairs itself | Wear Their Look keeps Lucia in the look's face and body, also when you switch looks | Change a look in the Wardrobe, with the weapon wheel or in the game's wardrobe, clothes included (#219, #238) | Wear Their Clothes: a ped's outfit on you, no model change | Wearing Now shows everything you have on, and keeps up | Become Jason or Lucia is the real character swap (#177, #187) | Restore Original Character brings back every piece | Vehicles, animals and model changes work in every chapter | Controllers work in the game's pause menu, map and photo mode again (#258, #251) | Fix Game Weather no longer lags (#255) | Notifications in the menu's look, warnings off by default | Confirmed support for vodka-rdna, larp-more-better and SHADDER | No stray animals or people after a slow spawn -->
 
-**Remove All Ammo empties your guns, and Refill All Ammo fills them again.**
+A save made in another look no longer loads a faceless or invisible lead: the game's saves wait while your character
+isn't themselves (and while you're a model, which a switch turns off), a restored look is kept for the save, and a load
+that comes out broken repairs itself. Restore Original Character puts back every piece, and Become Jason or Lucia is
+the real character swap.
 
-Fixed
-- **Remove All Ammo did nothing** ([#115](https://github.com/ACDevkit/Kerosene/issues/115)). No ammo native lowers the
-  ammo on 1.0.2.1, and SET_AMMO_IN_CLIP crashes the game. It now writes the game's own ammo records: every gun you carry
-  goes to 0 / 0, magazine included. Throwables are left alone, since at 0 the game takes them away. It also turns Infinite
-  Ammo and No Reload off. The first use looks for your weapons for a few seconds, later ones are instant.
-- **Refill All Ammo fills a gun Remove All Ammo emptied.** SET_PED_AMMO_BY_TYPE doesn't raise an emptied record, so
-  Refill also writes the records: each gun you carry to its max ammo and a full magazine.
+Wear Their Look keeps Lucia in the look's face and body, also when you switch from one look to another, and a look can
+be changed: in the Wardrobe, with the weapon wheel or in the game's own wardrobe, clothes included, with nothing of the
+body going invisible. New: Wear Their Clothes puts the selected ped's outfit on you, and Wearing Now lists everything
+you wear.
 
-### From the pull requests
+Confirmed support for vodka-rdna, larp-more-better and SHADDER: they most likely ran Kerosene already, and now the
+installer and updater know each by name, their keys are checked against Kerosene's, and the menu says which one you're
+on.
 
-**Checked in game: Vehicle Mods (paint and nitrous), On the Road placement, Body Shape and animal attacks.**
+Also: no more stray animals and people after a slow spawn, notifications match the menu (warnings off by default),
+features checked in game left EXP, vehicles, animals and model changes work in parts of the story where the game's
+script couldn't create them, controllers and keyboards work in the game's own menus again, Fix Game Weather doesn't
+lag, Take Off Everything stays off, Vehicle Pictures need no setting, and Search All no longer lands on About.
 
-Changed
-- **Unlimited Nitrous and Refill Nitrous are no longer EXP.** Checked in game on 1.0.2.1 (2026-12-11, under Vodka)
-  with the rest of Vehicle Mods: custom paint (live and Apply Paint) and nitrous fitted and fired all work, and
-  Unlimited Nitrous keeps the tank full while Refill Nitrous fills it once. Docs updated to match.
-- **On the Road placement is no longer EXP.** Vehicle Spawner > Placement > On the Road lines a new vehicle up on the
-  nearest road through the game's road nodes: checked in game (2026-12-11, under Vodka).
-- **Body Shape and animal attacks checked in game.** Wardrobe > Body Shape works on 1.0.2.1 (2026-12-11, under Vodka),
-  and so do becoming a bird and Animal Controls' attack; the docs say so. Both stay EXP for what's still unchecked
-  (Animal Controls' jump, call and flying) and for Body Shape's known limits.
+### Added
 
-### From the pull requests
+- **Confirmed support: vodka-rdna (VGLALALA's AMD fork of Vodka)**: it most likely ran Kerosene already (the same
+  vodka.exe, launcher and keys as Vodka); now it's confirmed and named. Kerosene runs under it as under Vodka (menu on
+  F4; F5 to F10 and [ ] are left to it, Alt+Enter isn't used). install.bat and install.sh find it (from its launcher's
+  settings, `app.vglalala.vodka-rdna`, too), name it vodka-rdna (from its README), and remember it apart from Vodka;
+  update.bat and update.sh find it the same way. Settings > Hotkeys > Emulator says "vodka-rdna (Vodka)". Checked
+  against vodka-rdna 1.4.1.
+- **Confirmed support: SHADDER (shadder6/SHADDER, a fork of larp)**: confirmed and named now. Its engine
+  (`engine\shadder-v10-engine.exe`) loads every DLL in `engine\mods` itself, so install.bat puts Kerosene there with
+  no loader (and takes out a larp loader left beside the engine, which would start ViceHook twice). install.bat finds
+  it (its folder with Shadder.exe, or running), takes its folder, Shadder.exe, the engine folder or the engine dragged
+  in, and remembers it; update.bat finds and updates it. Under SHADDER the menu is F4, clean recording F3, Ghost
+  Observer F2, Noclip Home (F11 is SHADDER's borderless full screen), First Person F12, Spooner Mode F1; F5 to F11 and
+  [ ] are SHADDER's own and can't be hotkeys. Settings > Hotkeys > Emulator says "SHADDER (larp)". Checked against
+  SHADDER v10.0's engine and HOW-TO-PLAY.txt.
+- **Confirmed support: larp-more-better**: confirmed and named now. It has larp's layout (bin\larp.exe,
+  bin\larp-znver5.exe on AMD Zen 5, larp-launcher.exe) and a plugin loader of its own that loads `mods\` (and skips
+  ViceHook's loader in bin), so install.bat puts Kerosene in `mods\` with no loader and moves out a loader an earlier
+  larp-style install put in bin. install.bat and update.bat find it like larp and name it larp-more-better (from its
+  BUILD.txt or README.md). Its keys are larp's plus Shift+F9, Shift+F10 and Ctrl+F12 (a bug bundle), so under it First
+  Person is End, and Ctrl+F12 never counts as F12 for a hotkey. Settings > Hotkeys > Emulator says "larp-more-better
+  (larp)". Checked against larp-more-better v0.6.3's larp.exe.
+- **worldsmith shares the menu's pad combo**: worldsmith (worldsmithh's trainer, which SHADDER ships switched on) opens on
+  RB + d-pad left too. With worldsmith.dll loaded and Kerosene's combo still the automatic one, Kerosene says so once
+  (settings.ini `worldsmith_note`), with how to switch worldsmith off under SHADDER or give Kerosene another combo.
+- **ViceHook 0.13.0** in both zips (upstream's release, plus `createTextureFromPixels` / `setTexturePixels`; 0.10.1 in
+  0.13.0): plugins written for VISE or ScriptHook VI load too, crash reports, and the loader is upstream's own now.
+- **Hold Saves While a Model (Restore Character (Failsafe), on by default)**: while you're a model, an animal or an NPC
+  the game's autosaves wait until you're Jason or Lucia again, because a save made as someone else loads you in it
+  (the faceless or invisible lead after a restart). Switched off, the game saves as usual, and Repair Automatically
+  still puts a broken character right after the load. The notice when a save waits names the switch.
+- **Change a look from Wear Their Look in the Wardrobe, and keep it (#219)**: a mask, glasses, a hat, jewellery, a
+  bag or a hairstyle goes on over the look, and an accessory of the look (a chain, earrings) comes off it. The changes
+  are kept with the look in wear_look.ini and go back on whenever the look does: after a restart, a load, the game
+  dressing you again, or a repair. Jason's and Lucia's own wardrobe isn't touched. Clothes change too (tops,
+  hoodies, trousers, shoes): the game hides the body under clothes only when it builds a look, so after each change
+  the look is built again as a whole from everything worn (the game's own builder), checked piece by piece, and if
+  the build can't hold a change the look goes back as it was with your accessories kept, and a reason (in game,
+  hoodies added piece by piece over Sexyy Red's look had left parts of her body invisible). Take Off Everything
+  takes only a look's accessories off. Put Clothes Back drops your changes and puts the look on as the game makes it; another look
+  starts clean. Before, the Wardrobe refused anything while a look was on. Asked for in #219 by PizzaTimeLOL, and the
+  Kerosene half of #238 by xFireFox27.
+- **Wear Their Clothes (NPC Inspector > Clothing)**: puts everything the selected ped has on (clothes, accessories, hair
+  and beards) on the character you control, whoever that is. You stay you: no model change, no respawn, and a look from
+  Wear Their Look stays on (Sexyy Red on Lucia keeps her body; their clothes go over it, are kept with the look, and the
+  look is built again once at the end so no part goes invisible). Their pieces go on one by one, each built for your
+  body and taking the place of what it covers, then what they don't have comes off; hair is only replaced. A piece the
+  game has no version of for your body is named in ViceHook.log and counted in the message. Put Clothes Back returns
+  your own clothes. (The first build of this, in game, took the look off and ran the saved-outfit path, which needs
+  catalog pieces, so a ped's own kit pieces left Lucia bare.)
 
-Added
-- **Addon API 1.2: `spawn_vehicle` and `spawn_ped`.** An addon can create vehicles and peds through Kerosene's own
-  spawner instead of carrying a copy of it (which Kerosene stops as a second copy of itself). Called from inside one
-  of the addon's `post_job` jobs only (`KEROSENE_NOT_IN_JOB` elsewhere); the entity reference comes back as `{a, b}`.
-  At most 64 of an addon's spawns alive at once (*Addon Settings > Limits > Max Spawned Entities*, `addon_max_spawns`).
-  Other addons get `KEROSENE_EVENT_ENTITY_SPAWNED` for them, the addon that spawned doesn't. Addons built for 1.0 and
-  1.1 keep working. See docs/ADDONS.md, *Spawning vehicles and peds*.
+### Changed
 
-### From the pull requests
+- **Notifications match the menu, and warnings are off by default**: Kerosene draws its own notifications now, in
+  the menu's look (its description background, font and accent colour, a thin bar at the side, amber for a warning),
+  instead of the loader's fixed one-line box. Up to four show at once at the bottom left, moved beside the menu when
+  they would cover it; each fades in and out, a longer one stays longer (up to 10 s), the clock waits while the game
+  is in the background, and a message repeated is counted (x3) instead of stacking. Messages that say something
+  didn't work or can't be done are off unless **Settings > Appearance > Warning & Error Notifications** is on.
+  ViceHook.log keeps every message either way.
+- **Features checked in game are no longer EXP**: Take Off Everything, Character Looks (and Next Look), Saved
+  Character Looks, Body Layers, Extra Pieces, Clothing for NPCs and spawned peds (NPC Inspector, Ped Spawner), Cash
+  and Cash Amount, Remove All Ammo (Gamen0ut, #120), Unique Variants and Explosive Landing (Gamen0ut, #138). They show
+  without Experimental Options. Still EXP until seen in game: BuckMe deposits, Stay Undressed, Dress Like Me / Dress
+  Me Like This Ped, Body Shape, Copy Flags, Animal Controls, the densities, Peds Flee, No Random Police, Gravity,
+  Nitrous, Fix Game Weather, the minimap blips and the rest marked EXP in the menu.
 
-**Bodyguards follow again after fights, find aimed peds with aim assist, and can chase Ped ESP targets and form up at four spacings.** These are optional, off by default except Normal spacing.
+### Fixed
 
-Added
-- **Aimed-ped fallbacks:** free aim, the game's lock-on target, then a 12-degree / 60 m camera cone, with `bg aim` diagnostics.
-- **Auto-attack Ped ESP Hostiles:** engage peds Ped ESP marks hostile, that are shooting, or that fight your guards, inside `vis_ped_dist`.
-- **Pursue Gang Peds and Pursue Hostiles (experimental):** send up to `Point Guards` guards after gang or hostile targets within `Pursuit Radius`, with provoke / retry / give-up states and `bg esp`, `bg trace` diagnostics.
-- **Formation Spacing:** Tight, Normal, Loose and Wide offsets for the follow formation, with matching regroup and catch-up thresholds.
-- **Pursuit cooldown:** a failed chase leaves the target alone for 30 s instead of re-issuing every 6 s; dead guards are cleaned up and no longer saved.
-- **Wait outside or patrol when you go inside (experimental):** guards hold the entrance or walk a loop around the building within a defend radius, then rejoin you outside. `bg inside` and `bg station` show the probe and posts.
-- **Climb and vault when stuck (experimental):** an opt-in stall fallback that probes the obstacle and issues a climb, vault or straight go-to, with drop, water and give-up limits. `bg path` and `bg climb` show the state and raw probe.
-- **Bodyguard menu submenus:** Status, Hire, Orders, Behaviour, Targets & Pursuit, When You Go Inside, Climb & Vault and Your Guards keep the page short instead of one long list.
-- **Most-used bodyguard actions at the menu root:** Spawn Squad, Squad Size, Weapons, Attack Aimed Target, Follow Me, Hold Position, Bring Guards to Me and Dismiss All are one press from the root, using the same row builders as the Hire and Orders submenus.
+- **No more animals and people nobody asked for**: a spawn the game was slow to make (a fast PC gave it 300 frames,
+  about 2 s at 144 FPS; or no room for one more ped with about 120 spawned) was given up on while the game kept making
+  it, then asked for again through ViceHook's spawn and once more by the spawner's retry. When room came back, every
+  one of them landed, uncounted and never deleted (in a report, the Florida Bobcats after Delete All Spawned). Now a
+  create is waited for 12 s whatever the frame rate, one still being made is never asked for again, and if it lands
+  later what it made is removed at once. The Ped Spawner says when the game may have no room for more people. Saved
+  NPCs' hidden helper ped, used to learn a model's looks, is made under you as Wear Their Look's is, never beside you
+  for a frame.
+- **The menu's banner doesn't go striped and see-through**: Kerosene sized its drawing by whichever window of the
+  game was in front, so with ViceHook's console or a dialog in front its colour bands no longer met on whole pixels
+  and the game showed through between them, until the game was in front again. It now uses the game's own window, as
+  ViceHook does, and the bands overlap by a pixel so no seam can show.
+- **Long notifications aren't cut off**: a notification was one line in a fixed box, so a long one ran off the
+  screen and out of its background. Text now wraps (up to four lines) inside a box sized to it.
+- **Wear Their Look keeps Lucia in the look's face and body**: a report (0.11.1 and 0.12.1, Lucia, every NPC look, chapters
+  1 and 2) had her own face and body flicker back while the NPC's clothes stayed, and Wear Their Look then went quiet.
+  The watcher knew a look by where the game kept each of its pieces, and the game reuses those places: in game Sexyy
+  Red's head and Cs Mandy's were at the same address, so after the game dressed Lucia again her own face could sit
+  where the look's had been and still count as the look, or a new look had nothing of its own to watch ("0 head/body/
+  hair pieces kept watch on"). Now it knows a look by what its pieces are (their item hashes), the look counts as on
+  only with its own head, and the log says which pieces went and what took their place when the game takes it off.
+  Switching from one look to another while the first is on no longer takes the outgoing look's pieces for the new one's.
+- **The weapon wheel and the game's wardrobe work on a Wear Their Look look (#238)**: a mask, glasses or hat picked
+  on the weapon wheel, or clothes from the game's own wardrobe, made the game dress the lead in their own outfit, and the
+  look went back on without them (before 0.13.1 the lead simply turned back into Jason or Lucia). Now, each time the
+  game has dressed the lead, what they wear is compared with its last dressing: a piece that's new was picked, and goes
+  on over the look as a change to it (kept in wear_look.ini, built into the look as a whole when it's clothing); "none"
+  on the wheel takes yours off again. A piece the look left on is never taken for a picked one, nor anything during a
+  mission or when the game puts a whole outfit on (more than six pieces at once). Checked in game (a mask from the
+  wheel on Lucia in Sexyy Red's look). Reported by xFireFox27, with PizzaTimeLOL (#219).
+- **Vehicles, animals and model changes work at every point of the story**: in a report from chapter 3, every vehicle
+  spawn and every change into a chimpanzee failed ("this script program has no vehicle task type"), ViceHook's own
+  spawnVehicle too. The game's create calls take a type of the script they're called from, and ViceHook runs plugins
+  in the one script calling PLAYER_PED_ID each frame, which there imports none of the create types. Now, when that
+  script has no such type, a script program it imports (or the shared runtime nearly all of them import) is lent for
+  that one call (the program field of the script's current frame) and set back at once, on the same thread: vehicles,
+  peds, props and item gives go through. Checked in game with `spawn_borrow=1` in settings.ini (which lends on every
+  create): a car, an animal and its weapon made through a lent program.
+  Settings > Advanced > Diagnostics has a Spawning row (yes / lent / NO for vehicles, peds and objects), and the model
+  counts there reach the number listed (a model listed twice counted once, so 327 / 327 / 362 looked unfinished).
+- **Restore Original Character puts every piece back, and the body stays hidden under them**: in game, Jason came back
+  from a look without his T-shirt and with his body showing through his trousers. His own T-shirt went back on, the
+  game put the one of the outfit it keeps for him in its place, that one came off, and his own was never tried again.
+  Now a piece that went on and was replaced is put back again, and when the way back puts pieces on or takes them off
+  one by one, the character is built again as a whole from what they wear (the game decides what the body hides only
+  then), with anything that build drops put back on. Checked in game.
+- **Become Jason or Lucia in the Model Changer is the character swap (#177, #187)**: as Lucia, Story Characters >
+  Become Jason made a copy of Jason's model (Become Them) or put his look on Lucia (Wear Their Look). The game, the
+  story and the menu still took you for Lucia, Restore could only bring Lucia back, and Swap Character refused while
+  you were the copy. Now Become Jason / Become Lucia, and a lead's own body in Choose a Model, swap you into that
+  lead where you stand, whatever the Mode: from a model or an NPC back to your story character first, and a look of
+  the other lead taken off. Swap Character works from a model too, and the swap tries a fresh switch once if the game
+  doesn't hand control over at first. Someone already stuck as a copy gets out with Become Jason or Swap Character. The
+  same first step broke Jason > Lucia > Mandy before character switching unlocks (#187): Lucia is now Lucia herself,
+  so Mandy's look goes on her. Reported by Rypie109 (#177) and HACKDATESECK (#187).
+- **Search All doesn't land you on About's rows**: searching the menu also searched Settings > About (credits, libraries,
+  version), so a word like "search" or "look" could bring up a credit line. About isn't searched now; its own link still
+  is. About itself lists only what powers Kerosene (ViceHook, the NativeDB, the name lists, the libraries and the research
+  it learned from); contributors and issue reporters are credited in the changelog and `docs/CREDITS.md`.
+- **RB, d-pad Left and their keys work in the game's pause menu, map and photo mode (#258)**: the game's pad filter
+  lets go by itself 250 ms after Kerosene's last frame, as its other filters always did. Whatever your combo is (LB + B
+  kept B, so you couldn't go back in the pause menu; RB couldn't switch the photo mode's tabs), its buttons reach the
+  game's menus. Thanks to Paladin173 (#258, with mokkamokacaffe and jcnnik).
+- **Two-button game actions aren't held back by a combo's button (#251)**: a combo's button pressed together with a
+  button it makes no combo with (LB + RB, L3 + R3, a trigger) is the game's own press, so the game gets it at once,
+  not up to the Pad Combo Window late. With the fix above, this covers #251 (Xbox Elite pad on Vodka: Focus, the
+  map's waypoints, then the game's menus); reported by t0et0e, with GuitarFreak027 and thumpnail; not yet confirmed.
+- **The keyboard's stand-in pad isn't swallowed by the combo guard**: larp and its forks turn keys into pad buttons;
+  such a button (or one from a pad Kerosene can't read) is handed to the game while held, and a quick press as a
+  tap. Only a pad Kerosene reads makes a combo.
+- **A key Windows reads as held doesn't run the menu away (#260, #252)**: Windows can lose a key's release (Shift with
+  a numpad key and NumLock on, #260), and then every program reads that key as held until it's pressed again. The
+  menu scrolled or switched a row every frame by itself, even after a restart. Now a menu key already held when the
+  menu opens isn't the menu's until it's let go, and one that has repeated for 8 seconds (a text box's too) stops
+  until it's let go. A notification names the key ("Num 6 reads as held...: press Num 6 and let go once"). rxsvid
+  found the cause of #252 that way: numpad 6 read as held by Windows itself. #260 by moyun157, with xrnrvn; the
+  same symptom as #3 by P1nkz (the menu scrolling down as if Down were held).
+- **Wearing Now is complete and keeps up (Wardrobe, NPC Inspector > Clothing)**: it lists everything the character has
+  on, not only what the wardrobe holds: Kerosene's pieces, their own, a Wear Their Look look's, ones a mission or the
+  game put on, and pieces the game builds into the body, which are shown but can't be taken off. It names who it is
+  (Jason, Lucia or the ped), counts the pieces and the body parts, and rebuilds itself within a second when anything is
+  put on or taken off, from anywhere, or the ped changes. Its count in the Wardrobe and Clothing pages is live too.
+- **Fix Game Weather doesn't cause lag spikes (#255)**: with it on, Kerosene read the game's story table about 250 times
+  twice a second (a memory check on every page of it), which costs milliseconds each time under Wine and showed as
+  lag spikes while moving or driving on Vodka. Now it checks only the entries it looks at, trusts a page it has just
+  seen for 2 seconds, reads the story at most every 5 seconds, and does its pass once a second. A season that keeps
+  being put back (a save, another mod) is set at most 8 times in 10 minutes, since each set reloads the weather. A
+  pass that takes over 3 ms is logged in ViceHook.log ("weather fix: a pass took ..."). When Timed Weather Ends
+  Properly can't put its three bytes in (the code isn't 1.0.2.1's), it's tried once, not on every pass, which also
+  logged each time. Reported in #255 by Eldrax2.
+- **Jason and Lucia don't load without a head or body after a restart**: the game writes the outfit it holds for each
+  lead into the save, and a look of another model loads before that model's files are in. So a save made in Wear Their
+  Look or as an NPC's model came back faceless, headless, or invisible once a mask went on. Now the game's autosave
+  waits while you're not Jason or Lucia, or while a lead has no head or body, and a Wear Their Look outfit is kept out
+  of the save while it's written (it's back on a few seconds later). The same family as #149 (drako3333) and
+  discussion #140 (j4n3dyn4m1t3). The calls that write a look into the outfits the game keeps for the save are from
+  D-E-N-U's pull request #159.
+- **A broken character is repaired by itself (Repair Automatically)**: when the lead you play has had no head or body
+  for 8 seconds outside a mission, Kerosene restores them from the restore point, puts your Wear Their Look look back
+  on, and says so. At most twice in 10 minutes; after that it stops and points to Restore Character. A suit (an animal
+  costume, coveralls) counts as a body. Player > Model Changer > Restore Character (Failsafe) > Repair Automatically,
+  on by default.
+- **Restore Character lasts past the next restart**: Restore and the way back from a look fixed only the character on
+  screen, and the outfits the game keeps for the save still held the broken look, so it came back at every start
+  (Lucia faceless again after Restore). Now the restored look is written into those outfits too: the next save keeps it.
+- **Body Layers and Wear Their Look don't fight over the character**: with both on, each put back what the other took
+  off, every few seconds. Body Layers now leaves the character alone while a look of Wear Their Look is on, and a
+  layer can't be taken off a look: the game filled the empty place from the lead's own record and their own face came
+  back on the look (in game, Lucia's face on Sexyy Red's look after a load). If a change to a look ever lets that
+  happen, the look goes on again with nothing taken off it.
+- **Lucia in her own body counts as Lucia again**: once Change Model had put you in a lead's own body ("Lucia (Player
+  Model)"), Kerosene listed that body as a model you became. From then on it never learned it as hers (a ViceHook.log
+  line every 2 seconds) and could take her for someone else, which would also hold the game's saves. Jason's and
+  Lucia's own bodies are never on that list now.
+- **Take Off Everything works when the game keeps putting Lucia's clothes back**: on some saves the game put her
+  top, trousers and necklace straight back ("3 put back by the game"), and Stay Undressed fought it until it gave up.
+  Those pieces come from the outfit the game keeps for her. Now, when pieces come back, the outfit the game holds for
+  her is cleared (Restore Story Outfit still brings it back), they come off again, and what she wears is written as
+  the outfit the game keeps, so there's nothing left to fill them from. Stay Undressed does the same the third time,
+  and so does Restore Original Character's way back. Put Clothes Back writes her dressed look back. Jason too.
+- **Vehicle Pictures find the game's files under every layer, with no setting**: most layers don't run the game
+  from its own folder, so the card told many players to set game_folder= in settings.ini. Kerosene now asks the
+  running game: the files it has open and the ones mapped into it name its folder, whatever the layer (Vodka, larp
+  and its forks, darner, VIctory...). Not found yet (the game hadn't opened its files): looked for again 30 seconds
+  later. game_folder= still wins when set, and ViceHook.log says how the folder was found.
 
-Fixed
-- **Bodyguards stop following after a fight:** ordered foes now expire, targets clear and re-task as soon as the foe list empties, and one `after you` reading no longer triggers a reclaim loop.
-- **Recruit / Attack Aimed Target with aim assist:** the aimed-ped lookup no longer depends on free aim alone, and a failed lookup says which method found nothing.
-- **Silent bodyguard spawn failures:** refused, busy and failed spawns now log why.
-- **Bodyguard weapon loadouts:** the last Weapons entry is an explicit Unarmed choice, issued loadouts are verified with `HAS_PED_GOT_WEAPON`, and a guard that loses its set is re-armed (`bg arm`, `bg rearm`).
-- **Pursuit churn after repeat failures:** a target now cools down 30 s for the guard, 90 s squad-wide after a second failure and 300 s after a third, and the skip log says how long, how many failures and whose cooldown it is. Failures within one 15 s burst count as one episode, stale cooldowns decay, gang targets cap at 90 s, guards try the next candidate instead of idling, a fresh squad clears the memo, and duplicate start lines are suppressed. The Weapons entry "Unarmed" is now **Own Weapons**, which issues no loadout.
-- **Guards that spawn without a gun:** Own Weapons now gives the default set when a guard has nothing, partial loadouts fill their missing guns via item gives, the queued fallback keeps the resolved set, and pursuit waits until a guard has a weapon instead of chasing to a `no combat` end.
-- **Melee loadout:** a new Melee Weapons entry issues machetes, bats, knives, crowbars or knuckles as item gives, treats melee as armed for pursuit, and closes to 2.5 m before engaging with a 0.8 m chase stop.
+### Known limits
 
-Known limits
-- **Pursuit can end `no combat`:** on game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is actually shooting, so a 6 s no-combat give-up can fire during a real fight. See `docs/KNOWN-LIMITS.md`.
+- **Which notifications count as warnings is read from their wording**: a message that says something couldn't,
+  can't or didn't happen is a warning. A rare one worded otherwise can show with warnings off, or hide with them on;
+  ViceHook.log keeps them all.
+- **Some listed models aren't in this game build**: 45 of the 2540 listed peds and a few listed vehicles can't be
+  spawned or become anywhere (the same for everyone). Lending a program for a create is checked in game by forcing it
+  (`spawn_borrow=1`), not yet on a save that needs it.
+- **The low FPS in #177 isn't reproduced**: the 1 FPS on Lucia's options and the FPS staying low after model changes
+  didn't show in the simulator (Kerosene's work per frame is the same before and after five model changes and a
+  restore, with nothing left in the world). The swap above takes away the state it came from. If it still happens,
+  `perf_log=1` in settings.ini writes each part of Kerosene's time per frame to ViceHook.log.
+- **Kerosene can't release a key Windows reads as held**: the game and other programs still read it as held (Shift
+  stuck in the game, #260). Pressing that key and letting go frees it everywhere.
+- **Undressed this way is what a save keeps**: when the game kept putting a lead's clothes back, Take Off Everything
+  writes them undressed as the outfit it keeps, so a save made then loads them undressed. Put Clothes Back before
+  saving. Not yet checked in game.
+- **A save you make yourself in the pause menu isn't held**: made as another model, it can still load wrong. Repair
+  Automatically fixes it a few seconds after the load. Holding the game's saves needs ViceHook 0.9.1 or newer; with an
+  older one, only the repair works.
 
-### From the pull requests
+### Pull requests in this release
 
-**Map ESP: every world marker from the Open GTA 6 Map on screen, on the radar and as real map blips.**
+- [#159](https://github.com/ACDevkit/Kerosene/pull/159), [D-E-N-U](https://github.com/D-E-N-U): Wardrobe: Preview and
+  Keep In Save. Not merged as it stands; its outfit calls (the one that copies everything a ped wears, and the ones that
+  write a look into the outfits the game keeps for the save) are what `wardrobe::keepInSave` and the whole-look rebuild
+  for clothes on a look use, written into Kerosene's own code.
+- Fixes with no pull request, from issues: #258 (Paladin173, with mokkamokacaffe and jcnnik), #251 (t0et0e, with
+  GuitarFreak027 and thumpnail), #252 (rxsvid), #260 (moyun157, with xrnrvn), #3 (P1nkz), #219 (PizzaTimeLOL), #238
+  (xFireFox27), #255 (Eldrax2), #149 / discussion #140 (drako3333, j4n3dyn4m1t3), #177 (Rypie109) and #187
+  (HACKDATESECK).
 
-- **Map ESP** (Visuals > Map ESP): 8,797 static world markers from the Open GTA 6 Map (CC BY 4.0), in five groups, with range, max shown, distance, marker style, opacity and off-screen edge hints. Loaded from `mods\Kerosene\mapmarkers.txt`; no game memory reads, and marker selection is time-sliced. **Show on screen** (on by default) turns the 3D markers, labels and arrows off while leaving the radar and blips alone. Two options, both off by default: **Show on Radar** puts the markers as small dots on the overlay radar, and **Game Map Blips** makes real blips on the minimap and pause map, up to 10 to 200 (default 30) within a separate 100 to 3000 m Blip range, with a per-group style list. Blips go when the option is turned off, in Clean Recording Mode, on Turn Everything Off, or after a native fault (that switches them off for the session); a blip native is the only thing Map ESP calls, and only with Game Map Blips on. One time-sliced selection serves both the on-screen/radar set and the blip set; blip adds and removals share a 0.5 ms per-tick budget, existence checks are swept over 5 s, and the wanted set retargets at most every 2 s or after 50 m of movement. Tested in game on LarpCity v1.3.0-amd, game 1.0.2.1: 200 blips stable, no faults; the loot and weapon style defaults (pink objective, grey investigation) are not yet confirmed visible on the pause map.
-- **Map ESP** menu: the page is grouped into **Categories**, **On Screen**, and **Radar & Pause Map** submenus, with a count of enabled groups, the on-screen state, and the radar/blip state shown on each link. No behaviour or setting keys changed.
+### Developer notes
 
-### From the pull requests
+- `pads.cpp`: the GameInput stub (`kStub`) checks `StubData::gUntil` (+80) before `gkeep` and `orBits`; `guardPad`
+  renews it every call (`kGuardLapseMs`, 250 ms) and sets 0 when nothing is kept. The near `je done` (`0F 84`) makes
+  room for it; the imm64 fields moved to 11, 39 and 53 (`kStubImm`; the older stubs keep `kStubOldImm`). 0.13.0's stub
+  is `kStubV3`, told apart and replaced after a hot reload (its guard released first). Source: GNU as, intel syntax,
+  in the comment above `kStub`; byte-for-byte checked, and run for real by `tests/pads/stub_exec_test.c` (12 checks:
+  the guard's lapse with Kerosene's frames stopped; 0.13.0's stub fails 3 of them).
+- `pads::layerButtons`: what the layer hands the game before the stub (its own `GetGamepadState`), as XInput bits;
+  `ui.cpp` `layerOnly` hands on a guarded button only the layer has, counted from a press that starts that way (not a
+  pad press the layer saw a frame first, not a combo let go on the pad before the layer).
+- `ui.cpp` stuck keys: `g_keyStale` marks a key the menu leaves alone until its release (`onKeyboard`, or `g_down`
+  false): the menu's keys held when it opens (`kMenuNavKeys`, pad buttons included), and a button's keyboard keys
+  once it has repeated for `kRepeatMost` (8 s; a text box's repeat too). `stuckKeyName` names the menu's own keys for
+  the notification, 3 s (`kStaleSay`) after.
+- Simulator: KEROSENE_SIM_PADKEYS=1 has 82 checks (the keyboard's stand-in pad, a game's two-button press, Down held
+  9 s, Num 2 held from before the menu opens).
+- `failsafe.cpp` Repair Automatically (`autoTick`): a cheap `metaped::look` signature every 2 s, the full health read
+  only when it changes; repairs after `kAutoAfter` (8 s) broken, at most `kAutoMost` (2) per `kAutoWindow` (600 s),
+  never in a mission (`weatherfix::missionNow`); `repair_auto=` in restore_point.ini. `measure()` marks a costume
+  piece (0x596DBAB8: animal suits, coveralls) as `Health::suit`, a body for `bodyOk`, but not a layer a restore point
+  taken in it asks for (Jason's live look lists no body layers).
+- `failsafe.cpp` save guard (`saveGuardTick`): ViceHook's `holdGameSaves` / `autosaveRunning`, found with
+  `GetProcAddress` (looked up again every 5 s), renewed with `kHoldMs` (1.5 s) while there's a reason: another model,
+  a lead broken or being restored, a lead not yet checked after a change (at most 20 s), or a Wear Their Look look on.
+  For the last, a waiting save goes ahead with the leads' held outfit (`_SET_PERSCHAR_OUTFIT`) set to 0; it's put back
+  3 s later, once `autosaveRunning` is false. A save waiting a minute for another reason is said once.
+- `wardrobe::keepInSave`: writes a lead's look into the outfits the game keeps for the save, with the mirror natives
+  of D-E-N-U's pull request #159 (Wardrobe: Preview and Keep In Save; `191BF9A5317725A0`, `F3C87E2F9F2FF6B1`, `C4A66B60B1AB2291`, `FE3B247C095DE5E5`,
+  `8D7FC24751107432`, `01905CE10F8F2159`); SEH-guarded, off for the session after a fault. Called after Restore, the
+  auto repair and Wear Their Look's way back.
+- Wear Their Look changes (`wearlook.cpp` `Custom`, `<lead>_add` / `<lead>_off`): recorded by `wardrobe::wearOnPed` /
+  `takeOffPed` / Take Off Everything through `wearlook::pieceOn` / `pieceOff` while the lead's look is on (never while
+  `apply` puts it on); `apply` puts them back after `looks::wearFrom` with `wardrobe::dressOverLook` (never Body Layers'
+  kept-off layers), then drops from what the watcher checks the look's head / body / hair pieces that went with them (2
+  at most, never a head: more, and the look goes on again with nothing taken off it, logged "went with your changes").
+  `setPiece` on a lead in a look dresses the look live
+  instead of the wardrobe; `putBack` there is `wearlook::resetLook`. Simulator: the Wear Their Look section checks a
+  piece on, put back with the look, off again, a look piece kept off, Put Clothes Back and a new session.
+- Clothes on a look (`wearlook::bake`, `bakeInner`, `metaped::rebuild`): a change to a look's covering clothes
+  (`wearOnPed`, `takeOffPed`, and `apply` for the saved ones) has the look built again as a whole: a collection from
+  `_REQUEST_OUTFIT_COLLECTION` (F3C87E2F9F2FF6B1), the ped copied into it with 01905CE10F8F2159 (everything it wears:
+  pull request #159's mirror), tied to the ped and built by the routines `metaped::dress` uses, the game's own completion
+  putting it on. Checked after: every item that was on is on and a
+  head is; `g_expect` is read again by category (a build makes new definitions). If not, `dropClothes` and the look goes
+  on as the game makes it, with a notification. Take Off Everything removes the listable, non-covering, non-hair
+  categories only; Stay Undressed switches off. Not yet checked in game.
+- `wardrobe.cpp` `keepOffForGood` (Take Off Everything when `StripResult::returned` isn't empty, and Stay Undressed on
+  the third return in a minute): `clearHeldOutfit`, `metaped::remove` of what came back and `keepInSave` in the same
+  frame, then checked at 0.5 and 2 s; `g_keptBare` makes Put Clothes Back call `keepInSave` on the dressed lead.
+  `wearlook.cpp` `exact()`: the same pieces back on the next pass calls `keepInSave` right after the removal. From the
+  logs of "Can't remove Lucia's clothes" (0.13.0 and 0.11.1): the pieces that came back were the ones her story record
+  builds her in. Simulator: pants the game keeps putting back on Jason, off for good, and Put Clothes Back.
+- `vpreview.cpp` `findStore`: settings.ini game_folder=, then this process's handles (NtQueryInformationProcess class
+  51, ProcessHandleSnapshotInformation; under Wine, which lacks it, handle values 4 to 0x20000), disk files only
+  (GetFileType) through GetFinalPathNameByHandleW, then mapped regions (VirtualQuery, GetMappedFileNameW, device paths
+  turned into drive letters with QueryDosDevice), then 0.13.0's places. Each file gives the folder above its `\data\`
+  (else its own, climbed 4 levels by `storeUnder`); not found is looked for again after 30 s (`kLookAgain`).
+- `game.cpp` `ownBody`: `player_story000_00` / `_01` (0x6B13B6B43F959856 / 0xFBF1DAE41545B75D) are Lucia's and Jason's:
+  `storyModelMatch` answers 1 for them and `noteStoryModel` learns them even when `became_models` lists them; the
+  "model you became" line is logged once per body.
+- `wardrobe.cpp` `layersTick` returns while `wearlook::active()`; `wearlook::onMask` / `resume` put the looks back on
+  after an auto repair.
+- Simulator: the default run's failsafe section has the auto repair (timing, a suit, the limit, the look back on),
+  the kept outfits, and the save guard (held, the held outfit 0 while the save is written and back after, held while
+  broken, released after the repair).
 
-**Spooner: place objects, vehicles and peds from a free camera** (by [Kyuhl](https://github.com/Kyuhl), first
-released as the [Spooner addon](https://github.com/Kyuhl/spooner-kerosene)).
+## 0.13.0-alpha (2026-12-16)
 
-Added
-- **Spooner** (main menu, and the new **Spooner Mode** hotkey: F6, F12 under darner, Home under larp, End under Nerr,
-  F9 under MiniXS, F1 under Vodka). A free camera with a crosshair and a box around what's under it: left click selects
-  an object, vehicle or ped (a map prop, traffic, or one you spawned), holding drags it with the camera, the wheel
-  pushes it nearer or farther (or flies faster), and Shift / Alt / Ctrl with the wheel turn it. Keys for place on
-  ground, freeze, level, copy, spawn again, attach and delete; every key can be changed on Spooner > Controls.
-- **Spooner > Spawn:** objects from the new `objects.txt`, and every vehicle and ped in Kerosene's lists, at the
-  crosshair, settled on the ground (vehicles on their wheels, peds on their feet). **`objects.txt` is not every object
-  in the game**: GTA VI's lists of model names are obfuscated, so it holds about 4,800 names read from the running game
-  while flying and teleporting across the map, each checked with `IS_MODEL_VALID`. Spawn by Model Name takes any other name or key.
-- **Spooner > Selected:** exact position and rotation, frozen, collision, visible, opacity, duplicate, delete.
-- **Spooner > Attach to Vehicle.** Solid (the default): the Spooner moves it with the vehicle every frame and other
-  vehicles hit it (the game's own attach lets them pass through under every flag); its Moving style gives it the
-  vehicle's speed so they meet it properly. Off: the game's own attach, perfectly smooth.
-- **World > Clear Area covers spawned objects:** they are created like vehicles and peds (`game::createObject`, `vspawn::object`), so World > Clear Area clears
-  them too.
+**Customize Weapons, Vehicle Pictures, Search All, Favorites, every weapon in the game, an Item Spawner, text boxes that type like text boxes, and the game's own weather unstuck.**
 
-### From the pull requests
+Search All, at the top of the Main Menu (or / on any page), finds anything in the menu as you type: every option and
+page by name, and vehicles, peds, weapons, places and animations, and you use what it finds right there. Favorites
+keeps your own shortlist of up to 50 options and pages at the top of the Main Menu, and lists of your favorite vehicles,
+peds, weapons, items, places and animations: = on any row adds it. And every
+text box of the menu now types like any other: a held Backspace keeps deleting, there's a caret to move, and while you
+type no key reaches the game, Kerosene's hotkeys or another mod (MFG Unlocker opened on Backspace). And Fix Game
+Weather (World > Time & Weather) works around the launch build's stuck weather: the season follows your story out of
+winter, and weather a mission left behind goes back to the weather cycle. Give Weapons now has every weapon the game
+defines, read from its own item catalog: the ones no list had, the story versions, the hidden ones, and all 130 unique
+variants (The Silver 1922, Nightmare KZ-59, Raul's 1922, FIB SM-69...), by category or by maker. And the new Item
+Spawner gives you any of 1,627 items the game has, from its own catalog: every STAKS card, treasure, magazine, book,
+note, membership, valuable and story item, so whatever you missed comes back without unlocking anything else (Missing
+Only shows just what you don't have). **Customize Weapons** fits every part, finish, color and camo the game has on your
+guns, the game's way (seen on the gun at once), with what each does to Handling, Accuracy and Range, the 639 builds
+the game itself gives its guns, and each weapon's facts, and **Search Weapons** finds any gun as you type; **Saved
+Weapons** and **Saved Loadouts** now keep up to 200 each, 1:1 like Saved Vehicles (the weapons and every part and
+finish on them); Gamen0ut's **No Spread** and **No Recoil** come with it, with spread and bloom sliders from his
+research. On a controller, the menu's combo (RB + Left) no longer reaches the game first, so opening the menu doesn't
+put you in cover. And **Vehicle Pictures** shows each vehicle's own picture from the game beside the menu
+as you scroll, read from your game's files: nothing downloaded or saved.
 
-**Locations land at hotel doors and beside buildings, not on their roofs.**
+<!-- highlights: Customize Weapons: every part, finish, color and camo the game has, on 85 guns, seen on the gun at once (#195) | Game Builds: the 639 setups the game itself gives its guns, one press each | Saved Weapons and Saved Loadouts: 200 each, kept 1:1 with every part and finish | No Spread and No Recoil (Gamen0ut, #242), with spread and bloom sliders | Every weapon in the game: 130 from its own item catalog, 17 never listed before, by category or maker (#17) | Unique Variants: all 130 one-of-a-kind weapons, from The Silver 1922 to Raul's 1922 and the Cursed Knife (EXP) | Search Weapons: any gun as you type, in Give Weapons and Customize Weapons | Item Spawner: 1,627 items, every STAKS card, treasure, magazine and story item, and Missing Only for what you missed (#17) | Search All: the whole menu as you type, plus vehicles, peds, weapons, places and animations (/ on any page) | Favorites: 50 options and pages, plus your favorite vehicles, peds, weapons, items, places and animations (= on any row) | Vehicle Pictures: each vehicle's own picture from the game beside the menu, nothing downloaded | Fix Game Weather: the season follows your story out of winter, and weather a mission left behind lets go (EXP) | On a controller, RB + Left opens the menu without taking cover | Text boxes: hold Backspace to keep deleting, a caret, Ctrl+Backspace for a word, and typing reaches nothing else (not the game, a hotkey or MFG Unlocker) | Hotkeys for Search All and Favorites, and shorter, clearer descriptions across the menu | ViceHook 0.10.1 in both zips -->
 
-Fixed
-- **Locations put you on the roof of hotels and other buildings.** A Locations place is a map pin with no height, and
-  the ground probe answers the highest surface there: a building's roof. Now a roof gives way to the street beside the
-  building: the game's ped navigation is asked for a safe spot on the ground (`GET_SAFE_COORD_FOR_PED`); one within 40 m
-  and at least 3 m lower is used. A walkable roof (a rooftop bar, a pool deck) answers a spot on the roof, so it is asked
-  again from under the roof, 8 m deeper each time. Never for Nature & Landmarks places (from inside a hill the answer is
-  its slope). No answer: the roof stays, and the log says why. Waypoints and coordinates are unchanged.
+### Added
 
-Added
-- **Walk-in hotels land at their door, facing it** (`locations_surveyed.txt`, 7 hotels, X Hotel among them): door spots from
-  the game's own map data, written by `tools/gen_surveyed.py`. A Fix Last Location for the same place still wins, and
-  the calibration neither moves nor uses these spots.
+- **Search All: the whole menu by name, as you type** (Main Menu, first row; / on any page; a hotkey of its own in
+  Settings > Hotkeys, no automatic key; asked for by [Lenny4250gh](https://github.com/Lenny4250gh) in
+  [#147](https://github.com/ACDevkit/Kerosene/issues/147), and [Gamen0ut](https://github.com/Gamen0ut)'s pull request
+  [#200](https://github.com/ACDevkit/Kerosene/pull/200) had the same idea). The results follow every letter you type, and Up / Down (the d-pad) move
+  through them without stopping: Enter uses the selected one, Esc stops typing and keeps the results to work with the
+  menu's own keys. It finds every row and page of the menu by its name (in your language or in English), the pages on
+  the way to it and, from three letters, words in its description; several words find rows with all of them ("instant
+  repair", "police ignore"). A row found works right there, as on its own page: a switch flips, a number or a list steps
+  with Left / Right, an action runs, and a page opens above the results (Back comes back to them). Right on an action,
+  a page or a text row goes to it in the menu instead: its page, the row selected. It also finds **vehicles, peds,
+  weapons, places and animations by name** (spawn, give, teleport, play right from the results), up to 15 of each with
+  a row that opens that kind's own search for the rest, and **Look In** narrows it to the menu's options or one kind.
+  The last 8 searches are listed when the box is empty (kept in settings.ini). = on a result adds it to Favorites. A row
+  behind a link that sets something up first (a vehicle category, a saved outfit) is found by that link; clothing
+  pieces aren't searched (Wardrobe > Search has them). Checked in the simulator (the menu indexed in about 10 ms: 1,338
+  rows on 143 pages), not yet in game.
+- **Favorites: up to 50 options and pages of your own, and lists of your favorite things** (Main Menu, second row,
+  with how many you have; a hotkey of its own). **Things**: = on a vehicle, a ped or animal, a weapon, a unique variant,
+  an item, a place or an animation, wherever its row is (its category, a search, Search All's results), puts the thing
+  itself on Favorites, in a list of its kind (Vehicles, Peds, Weapons, Unique Variants, Items, Places, Animations,
+  Weapon Setups), up to 200 of each. Each list's rows are made by that kind's own page, so Enter spawns the vehicle (Right:
+  its versions), gives the weapon, adds the item, teleports to the place, plays the animation, spawns the ped beside you
+  (Right becomes it); = there takes one off, Shift+Up / Shift+Down move it, Remove All empties a list. Kept in
+  settings.ini as favthing.N, by the thing's own id (a model key, an item hash, a place's id), so they survive a
+  language switch and a reorganized menu. **All Switches On / All Switches Off** turn every favorite switch on or off
+  at once, each through its own page's code (the idea of [lemonteaau](https://github.com/lemonteaau)'s pull request
+  [#103](https://github.com/ACDevkit/Kerosene/pull/103)). Favorites hold options and **pages**, any page at any depth (Player > Movement, a vehicle category, Settings >
+  Hotkeys). Press **=** on any row of any page to add it, or on the row that opens a page to add the page; on any page,
+  **Shift+=** adds the page you're on (its title then shows the favorite's mark). = (or Shift+=) again takes it off.
+  Favorites > Add Favorite... does the same by going to a row and pressing Enter (Right on a page's row), for a
+  controller. On Favorites each one works as on its own page: a switch flips, a number or a list steps, an action runs,
+  a page opens (Back returns to Favorites); Right goes to it in the menu. A row behind a category or a saved item (a
+  vehicle in Super, say) is reached as you would reach it, so Enter there spawns it. **Organize Favorites** moves them
+  (or Shift+Up / Shift+Down on either page), gives one a name of your own, or takes one or all off, and says what each
+  is (a page, a switch, a number, a list, an action). A small diamond in the accent colour marks a favorite on its own
+  page, a favorite page by its title, and favorites in Search All's results. Kept in settings.ini by where each one
+  is (the links from the Main Menu and its English name), so a language switch or a reorganized page doesn't lose it; one
+  that isn't in the menu any more stays listed, dimmed, until you take it off. Checked in the simulator (two sessions:
+  things from Search All and categories, spawned from their list, All Switches, 50 kept), not yet in game.
+- **Text boxes edit like any other**: a caret you move with Left / Right (Ctrl: a word at a time), Home and End;
+  Delete; **Ctrl+Backspace** and Ctrl+Delete take a whole word; Ctrl+A selects everything (what you type next replaces
+  it), Ctrl+C copies and Ctrl+X cuts the text, Ctrl+V pastes at the caret; a long name scrolls to keep the caret in
+  view. Characters come from your keyboard layout (Shift and AltGr symbols, accented letters) through ViceHook's
+  keyToText; with an older ViceHook.dll, the US keys as before. Every text box of the menu has them: names, Spawn by
+  Hash, every search. Checked in the simulator.
+- **Search All and Favorites hotkeys** (Settings > Hotkeys): open the menu on Search All, typing, or on Favorites; the
+  same key again closes it. No automatic key; a pad combo too.
+- **Every weapon in the game** (Weapons > Give Weapons, issue #17). The list now comes from the game's own item catalog,
+  which defines 130 weapons besides Unarmed; 0.12 read the game's weapon text table instead, so it showed 113 and
+  missed every weapon that table doesn't name. New: a second H-AT launcher (a story version, a weapon type of its own),
+  a second Binoculars, two more Shovels, a throwable with no name and twelve unnamed items of Unarmed's type. Each row
+  shows the game's class ("Service Pistol") and says the gun's class, caliber, firing mode and maker and the game's own
+  description, in your language where the game has it. 17 categories: Pistols, Revolvers, SMGs, Assault Rifles,
+  Rifles, Shotguns, Sniper Rifles, Machine Guns, Launchers, **Special Guns** (flare gun, stun gun, speargun),
+  Throwables, **Knives & Blades**, **Bats, Clubs & Tools**, **Sports & Toys** (the five golf clubs by their own names:
+  Driver, Iron, Wedge, Putter, Mini Putter), **Gadgets** (binoculars, camera, flashlight, metal detector, gas can,
+  fishing rod), **Story & NPC Versions** (EXP) and **Hidden & Unused** (EXP: no name and no shop in the game's files;
+  they may do little in your hands). **By Manufacturer**: the 22 makers, each with its guns and their unique variants.
+  Search All finds every one by name. Checked in the simulator (39 checks) and in game. The **Metal Detector** is shown
+  grayed out (EXP): the game gives it, but won't put it in your hands from a menu, by either of its ways (only its own
+  metal detecting does). Any other weapon that won't go in your hands now says so instead of a plain "given".
+- **Unique Variants** (EXP; Weapons > Give Weapons): all 130 one-of-a-kind weapons the game has, by the weapon they're
+  built on (51 of them): the 28 shop exclusives (The Silver 1922 at Big Shots, Nightmare KZ-59 at Rodgers Ranch, Star
+  Spangled 556 at Phil's Ammu-Nation...), the two story signatures (Caminos Signature K17, Duval Signature ES9) and 100
+  named for the people, gangs and agencies that carry them (Raul's 1922, Brian's 1922, Marabunta Grande KZ-59, FIB
+  SM-69, IAA SMS-01, CPD Moreland 850, Francisco's LMG 6, Cursed Knife, Bae-Luxe's Bat...). Each is the weapon with a
+  named part in its base slot. Kerosene gives the weapon, then books the part into the gun's own slot with the game's
+  add request and fits it, as Customize Weapons fits a part; every step is in ViceHook.log. The weapons and the part go
+  in (in game, 16 Dec); the gun keeps showing its standard look.
+- **Item Spawner** (Spawner > Item Spawner, issue [#17](https://github.com/ACDevkit/Kerosene/issues/17) by
+  [king-linxi](https://github.com/king-linxi); on Discord 3060ti): any item the game has, into Jason's or Lucia's inventory, so a
+  collectible, card, magazine or story item you missed comes back without resetting the story or unlocking anything
+  else. 1,627 items from the game's own item catalog, with its names and descriptions in your language, in 15
+  categories: **STAKS Cards** (all 513, by who's on them: sports stars, comics, celebrities, each in its colors),
+  **Treasures & Relics** (relics, doubloons, meteorites, the Ornate Pocket Watch), **Magazines & Comics**, **Books &
+  Movies**, **Notes, Photos & Letters**, **Memberships & Passes**, **Valuables & Watches** (Novak and Crowex watches,
+  rings, chains, data), **Story Items** (EXP: Lucia's Chain, the Bracelet for Lucia, the Old Band T-Shirt for Jason...),
+  **Food & Drink**, **Health & Boosts**, **Tools & Lures** (lockpick, jammers, Key Cloner, parachute, lures),
+  **Contraband & Cash**, **Hunting & Wildlife** (EXP: 211 animals, Ruined, Good or Pristine), **Supplies & Salvage**
+  and **Hidden & Unused** (EXP: no name of their own). Each category shows how many you have of all it holds, each row
+  whether you have it; **Missing Only** hides what you have, so what's left is what you missed. **Search Items** by
+  name, an **Amount** for things that stack, and a link to the 130 **Unique Weapon Variants**. After each give Kerosene
+  checks your inventory and says whether it landed. The game's collection (EXP): what you're given is also counted as
+  found there when the game tracks it (**Mark Found in Collection**, once, never counted up twice), and **Register What
+  I Have** does it for everything you already own; nothing else is unlocked. Only Jason and Lucia keep items. Search
+  All and Spawn by Hash (a new Type, **Inventory Item**: by hash or name) find them too. **Works in game** (Vodka,
+  1.0.2.1, 15 Dec): STAKS cards and a business card went straight into Jason's pockets, each row showing Have; checked
+  in the simulator (40 checks). Giving works through the game's own purchase transaction, booked with no price: thank you to
+  [ReSerendipity](https://github.com/ReSerendipity), whose pull request #223 (Add All to Wardrobe) found it and wrote the
+  add-items call Kerosene uses, to [Gamen0ut](https://github.com/Gamen0ut), whose #236 (Fill Consumables) showed it filling
+  the same pockets slot, to [badswine](https://github.com/badswine) (#131: the game's transaction takes any item, not just
+  cash), to [Maxello1](https://github.com/Maxello1) (#122: loot through the inventory transaction), and to
+  [realKarasu](https://github.com/realKarasu) (#98) and [AC-Storm-YT](https://github.com/AC-Storm-YT) (#125), whose
+  BuckMe transaction it's all built on. None of those pull requests is merged here; their way of adding items is.
+- **Customize Weapons** (Weapons > Customize Weapons; asked for by HassanHitman88 on Discord, with Gamen0ut's notes in
+  [#195](https://github.com/ACDevkit/Kerosene/issues/195)): every part, finish, color
+  and camo the game has for a weapon, on the weapons Jason and Lucia own, fitted the way the game fits them. 85 weapons,
+  read from the game's own item catalog with its names in your language: each slot of a gun as a list (Magazine, Muzzle,
+  Optic, Light / Laser, Barrel, Stock, Grip, Foregrip, Trigger, Iron Sights, Frame, Slide, Handguard, Magwell...), Left /
+  Right to choose and Enter to fit it, with what each part does to **Handling, Accuracy and Range** (the shop's own
+  numbers) and the gun's **Part Stats** with everything fitted. A part that needs another (the Duke 1922's lights need
+  its Tactical frame) gets it fitted first. **Finishes**, region by region (Primary Frame, Secondary Parts, Details,
+  Polymer and Wood Furniture, Camo & Pattern): every color (192 a region), coating, plating, wood stain, camo and
+  pattern the game has, and each weapon's own finishes. **Setups**: Stock Setup, Best Handling, Best Accuracy, Best Range
+  and Random Setup. **Game Builds**: the setups the game itself gives each gun (its gangs', cops' and other people's
+  guns and the ones lying around the world): 639 on 63 weapons, read from the game's weapon data, named by their parts,
+  Enter fits one whole. **About This Weapon**: class, maker, caliber, firing mode, magazine, most ammo, damage per hit,
+  range and the shop's four bars, from the game's own weapon data. The 994 colors the game leaves unnamed are told apart
+  by their real color ("Color 12: Crimson"). The gun's **Unique Variants** are linked from its page. Weapon in Hand and the guns you carry come first;
+  Every Weapon lists all 85, and one you don't own can be given from its page. **Works in game** (Vodka, 1.0.2.1, 16 Dec:
+  muzzles, magazines and finishes changed on the Vom Feuer VF-G1, seen on the gun at once). How: the game's own slot
+  search names the part of the gun that holds each slot (a gun's own slot can hold several parts, each with slots of
+  its own), the part is booked there with the game's inventory transaction (ReSerendipity's #223), or with the game's
+  add request where the slot already holds a part (Maxello1's #122), and fitted; the gun is then put away and drawn
+  again so it shows. It goes on every copy of the gun you carry (each Give Weapon adds a copy, and the one in your hands
+  can be any of them). A finish goes into an empty finish slot; one already set stays as it is. Research:
+  research/weapons/MODS.md.
+- **Saved Weapons** (Customize Weapons > Saved Weapons, and Save This Weapon on any gun's page): up to 200 weapons
+  kept 1:1, like Saved Vehicles and outfits: the weapon, its base part (standard or a unique variant) and every part and
+  finish slot. Enter puts one back exactly, giving the weapon first if you don't have it; Right opens its page (Put It
+  On, Overwrite, Customize It, Rename, Delete) and shows what's on it slot by slot; = puts it on Favorites. 10 slots to
+  start, Add More Slots up to 200, Save Weapon in Hand As... over any slot. Kept in Kerosene\weapons_saved.ini; the
+  Saved Setups of earlier 0.13.0 builds come over by themselves.
+- **Saved Loadouts, 1:1** (Weapons > Loadouts): up to 200, each keeping every weapon you carry with its parts, finishes
+  and unique variant, and the one in your hands. Equipping puts all of it back exactly; Save Current Loadout... and
+  Save Current As... (into a slot you pick), a page per loadout (Equip, Overwrite With What I Carry, Edit in Builder,
+  Rename, Delete), and the Builder saves back into its slot, keeping the parts of the weapons that stay. Kept in
+  Kerosene\loadouts_saved.ini; loadouts.txt comes over by itself. When a part can't go in through the purchase
+  transaction, Kerosene now asks the game's own add request, the way [Maxello1](https://github.com/Maxello1)'s pull
+  request #122 found it (rechecked against 1.0.2.1 and signature-checked before use).
+- **Search Weapons** (top of Give Weapons and of Customize Weapons): Search All opened on weapons only, typing at once:
+  every weapon and unique variant to give, or every weapon that takes parts, each opening its Customize Weapons page.
+- **No Spread and No Recoil** (Weapons > Bullets & Gun Modes, and Customize Weapons; by
+  [Gamen0ut](https://github.com/Gamen0ut), pull request [#242](https://github.com/ACDevkit/Kerosene/pull/242); asked for by
+  [wy2503240700-source](https://github.com/wy2503240700-source) in [#195](https://github.com/ACDevkit/Kerosene/issues/195)
+  and [sshihabb007](https://github.com/sshihabb007) in [#214](https://github.com/ACDevkit/Kerosene/issues/214)): your bullets go where the crosshair points and its circle stays small while you fire; your aim doesn't climb.
+  For whatever weapon you hold, written to the game's own weapon data and put back when turned off or when Kerosene
+  unloads. Tested in game by Gamen0ut (Duke 556). New with them, from the fields his research mapped: **Spread**,
+  **Bloom While Firing**, **Bloom per Shot** and **Bloom Recovery** as a share of the game's own value (0-300%,
+  recovery to 500%), and Reset Gunplay. Gamen0ut's translations of both names (eight languages) and his research
+  notes on the weapon stats block and the recoil patterns (research/weapons/NOTES.md) come with them.
+- **Vehicle Pictures** (Settings > Appearance > Picture Previews, and on the Vehicle Spawner; on by default; asked for by
+  [HACKDATESECK](https://github.com/HACKDATESECK) in [#182](https://github.com/ACDevkit/Kerosene/issues/182) and #183
+  and [manyuedefuyun](https://github.com/manyuedefuyun) in [#185](https://github.com/ACDevkit/Kerosene/issues/185)): the selected vehicle's own picture from the game, beside the
+  menu wherever its row is (a category, Search Vehicles, Search All, Favorites > Vehicles): the picture edge to edge,
+  its name big along the bottom in Pricedown, its category and spawn code as small tags, the theme's accent lines, and
+  each new one rising into place. The pictures are the game's studio shots from its Progress menu (278 of the 327 vehicles have one; trailers,
+  trains and a few others don't, and the card says so). Nothing is shipped, downloaded or saved: Kerosene reads the one
+  picture asked for from the game's own texture store as you scroll (data\ttdb\ui\ttdb_ui.ttpf, about 100 KB),
+  decodes it in memory on a thread of its own (a few milliseconds, the game's frame untouched) and keeps the last 24.
+  Needs this release's ViceHook.dll (it draws pictures from memory). The game's folder is found however the game runs
+  (under Vodka, from its launcher's settings); settings.ini's game_folder= sets it by hand. The card is
+  [kipavy](https://github.com/kipavy)'s, from pull request [#221](https://github.com/ACDevkit/Kerosene/pull/221) (a
+  picture beside the Vehicle Spawner), and the idea of pictures for every vehicle [afkarxyz](https://github.com/afkarxyz)'s
+  #151; the store's format from [bcpack-rs](https://github.com/Ahmet-Dedeler/bcpack-rs) (Ahmet Dedeler, MIT / Apache-2.0).
+  All 278 pictures decode bit for bit as bcpack-rs does them (4 ms a picture, 11 for the 82 BCPack ones). **Works in
+  game** (Vodka, 16 Dec).
+- **Fix Game Weather** (EXP; World > Time & Weather > Fix Game Weather; off until you turn it on). Not Kerosene's
+  weather rows, which already worked: the game's own weather on 1.0.2.1 is stuck, which Rockstar fixed in 1.0.2.2
+  ("weather not changing for extended periods of time"). Read in the game's code: the season never moves (every save
+  stays in early winter, the driest part of the year: nothing but a loaded save changes it), a weather a mission sets
+  for a while stays for good (SET_WEATHER_TYPE always asks its timed change to stay, whatever the script asked) and
+  stops the weather cycle until a script lets go, which most never do, and some hold times land a day or more ahead.
+  With it on, in free roam only: **the season follows your story** forward (the five story points that start late
+  winter, spring, late spring, summer and autumn), or **Season** sets one of the eight yourself and keeps it, saves
+  included; **Let Go of Stuck Weather** hands a weather a mission or script forced and left behind back to the weather
+  cycle, the game's own way (20 s after a mission, 30 s after a loading screen, 3 minutes otherwise, counting only while
+  the clock runs); **Timed Weather Ends Properly** fixes the game's three bytes so a timed change stays only when the
+  script asked (put back when it's off); holds more than a day ahead are cleared. Never during a mission, an activity
+  or a scripted weather change, and never the weather you set in Time & Weather. **Let Go of Stuck Weather Now**, and
+  rows for what's going on: Status, Season Now, Story Season, Weather Lock, Fixed This Session. 1.0.2.1 only: every
+  address it uses is checked in the running game first (it says why if it can't run). Researched in the game's code
+  with the published work of lowbit (ps5-gta6-weather), VI-Patch (ZiZc3, TaPiOn-, idarius), sov87 / maxdoorman
+  (larp-weather-fix) and the larp authors. Checked in the simulator on a stand-in game image (30 checks), not yet in
+  game: send ViceHook.log with research/weather/weatherfix_lab.run.txt if the weather still sticks.
+
+### Fixed
+
+- **Pad combos no longer reach the game first** (Settings > Hotkeys > Pad Combo Window): pressing RB + Left to open the
+  menu used to put Jason into cover, because the game got RB the moment it went down. Now the buttons of every pad combo
+  (the menu's, the hotkeys', Key Bindings') are kept from the game's pad reading as they go down. If the other button
+  follows within 150 ms it's the combo and the game never sees either; if not, the button is the game's and reaches it
+  at most 150 ms late (a tap still a tap, a hold still a hold). And a combo is now two buttons pressed together: RB
+  held for the game and Left pressed later no longer opens the menu, so changing the radio in a car doesn't open it by
+  accident ([#216](https://github.com/ACDevkit/Kerosene/issues/216), [#217](https://github.com/ACDevkit/Kerosene/issues/217),
+  [manyuedefuyun](https://github.com/manyuedefuyun)). 0 ms turns this off (as before). Through the
+  GameInput filter, so every pad and every layer that reads pads through it. **Works in game** (Vodka, DualSense, 16
+  Dec: R1 + Left opens the menu with no cover).
+- **Holding Backspace in a text box deletes on and on**, as in any text box (as [Gamen0ut](https://github.com/Gamen0ut)'s
+  pull request [#202](https://github.com/ACDevkit/Kerosene/pull/202) does too): one character at once, then about 30 a
+  second after 0.4 s (Delete, the arrows and a held letter repeat too). ViceHook passes a key to Kerosene once when it
+  goes down and once when it comes up, never Windows' repeats, so a held key did nothing more: deleting a name meant
+  pressing Backspace once per letter. Checked in the simulator.
+- **Typing in a text box no longer reaches anything but the box.** The game already got no key, but another mod in the
+  game that reads the game window's own key messages still did: under builds with MFG Unlocker, Backspace in a name
+  opened it (the - key as Back was the way around it). While a box is open the key messages and the keyboard's raw input
+  of the game window are now kept from everything behind Kerosene as well, and the keys held when it closes (the Enter
+  or Esc that closed it, a held Backspace) stay kept until they're let go: the Esc that cancels a name no longer opens
+  the game's pause menu, and the Backspace that cleared a search doesn't go back a page. Kerosene's hotkeys and Key
+  Bindings already waited while you type. ViceHook's own console (`) and Reload Plugins (Insert) keys are ViceHook's and
+  still work. Checked in the simulator (the forwarder in front of the game window's procedure isn't in the simulator),
+  not yet in game.
+
+### Changed
+
+- **Shorter descriptions across the menu.** About 370 of the longest row descriptions were rewritten to say what the
+  row does in a line or two (most under 130 characters), and a few that no longer matched the menu were corrected: a
+  pad combo's buttons don't reach the game since the combo fix, and Key Bindings say so. A part slot's description
+  lists each part's changes as H(andling) / A(ccuracy) / R(ange), an item group names four items and counts the rest,
+  and a place's position note is one short sentence. Every language keeps its translation of the longer text until
+  it's translated again.
+- **ViceHook 0.10.1** (both zips): Kerosene's ViceHook is now upstream ViceHook 0.10.1 (where Kerosene's overlay, pad
+  and version-info work went as pull requests #51 to #54), plus the loader for larp, Nerr and VODKA and
+  `createTextureFromPixels` / `setTexturePixels`, which Vehicle Pictures draws with. From upstream it brings the menu
+  above a borderless full-screen game under Wine's X11 driver (Linux: X11, XWayland, Gamescope; XandarNull's #60) and
+  everything of 0.10.0. ViceHook.dll's Properties say 0.10.1 (0.3.5 before).
+- **The Main Menu starts with Search All and Favorites**, above Player.
+- **Settings, in the order you reach for them**: Appearance, Hotkeys, Key Bindings, Language, Remember Options, Experimental
+  Options, then Turn Everything Off, Reset Kerosene, Advanced and About. Appearance starts with the theme, then where the
+  menu sits and how wide, then what it shows: Picture Previews (new), the banner, Pricedown headings, snow, key hints and
+  **NEW Tags** (moved here from Settings, with Mark All as Seen).
+- **Give Weapons' categories are the game's own** (from its catalog, not the weapon groups): Heavy & Launchers is
+  Launchers, Melee is Knives & Blades and Bats, Clubs & Tools, Tools & Other is Sports & Toys and Gadgets. Golf clubs
+  are named by kind, not numbered. data/weapons.txt is the whole catalog, readable, without the calibers, makers and
+  firing modes the text table had mixed in; the locale files lose their name keys for those.
+- **Spawn by Hash knows inventory items**: a new Type, Inventory Item, and Auto finds the Item Spawner's 1,627 by hash
+  or name (Add to Inventory gives one as the Item Spawner does).
+- **/ and = are the menu's keys while it's open** (/ Search All, = add or take off a favorite; Num / and Num + too), kept
+  from the game like the menu's other keys. A hotkey you've put on one of them still wins.
+- **Every hotkey where you use it, and = can be changed**: Settings > Hotkeys has a new one, **Add / Remove Favorite**
+  (= until you pick another key, and it takes a pad combo too, so a controller can add favorites from any page; with
+  Shift it's the page you're on), and lists them in the order they're used (the menu, Search All, Favorites, Add /
+  Remove Favorite, Noclip, First Person, Spooner Mode, Ghost Observer, Clean Recording, the teleports, Auto Drive,
+  Vehicle Jump, Restore, ViceHook's reload), each row saying what it does. Each feature's own page now has its hotkey
+  row too (Enter picks the key or pad combo, Right clears it): Favorites (Favorites, Add / Remove Favorite and Search
+  All), Spooner, Noclip, First Person, Creator & Freecam (Ghost Observer, Clean Recording) and Teleport (Waypoint, Undo
+  Teleport), as Auto Drive, Vehicle Jump and Restore Original Character already had.
+
+### Pull requests in this release
+
+None of these is merged as it stands; what each one gave 0.13.0, and how. Each one (but #98, whose commit came with
+0.12.0) has a commit of its own just before the release commit, holding its lines of 0.13.0, with its author as
+co-author (the release commit adds the rest); Settings > About credits them all:
+
+- **Code carried into Kerosene** (adapted, with credit in the code):
+  - [#223](https://github.com/ACDevkit/Kerosene/pull/223), [ReSerendipity](https://github.com/ReSerendipity): the
+    add-items call through the game's purchase transaction (`wallet::addItems`, unchanged), behind the Item Spawner and
+    every weapon part.
+  - [#242](https://github.com/ACDevkit/Kerosene/pull/242), [Gamen0ut](https://github.com/Gamen0ut): No Spread and No
+    Recoil (the code, its translations into eight languages and its research notes).
+  - [#122](https://github.com/ACDevkit/Kerosene/pull/122), [Maxello1](https://github.com/Maxello1): the game's add
+    request with its parent and slot named (`wallet::addItemAt`), which fits a part into a slot that holds one already.
+  - [#221](https://github.com/ACDevkit/Kerosene/pull/221), [kipavy](https://github.com/kipavy): the picture card
+    beside the menu, where it sits and its frame (the glow, accent bar and border); the card shows the game's own
+    picture, where #221 loads a folder of pictures and spawns a turning preview car.
+  - Built on the transaction builder carried in 0.12.0 from [#98](https://github.com/ACDevkit/Kerosene/pull/98)
+    ([realKarasu](https://github.com/realKarasu)) and [#125](https://github.com/ACDevkit/Kerosene/pull/125)
+    ([AC-Storm-YT](https://github.com/AC-Storm-YT)); #125's reading of how many a slot takes is what tells a full slot
+    from a free one.
+- **Ideas and findings, done in Kerosene's own code**:
+  - [#200](https://github.com/ACDevkit/Kerosene/pull/200) and [#202](https://github.com/ACDevkit/Kerosene/pull/202),
+    Gamen0ut: a menu search, and text boxes that keep deleting while Backspace is held (Search All and the text boxes
+    do the same).
+  - [#236](https://github.com/ACDevkit/Kerosene/pull/236), Gamen0ut: the purchase transaction filling the pockets slot,
+    the proof the Item Spawner needed.
+  - [#131](https://github.com/ACDevkit/Kerosene/pull/131), [badswine](https://github.com/badswine): the game's
+    transaction takes any item, not just cash.
+  - [#103](https://github.com/ACDevkit/Kerosene/pull/103), [lemonteaau](https://github.com/lemonteaau): Favorites' All
+    Switches On / Off.
+  - [#151](https://github.com/ACDevkit/Kerosene/pull/151), [afkarxyz](https://github.com/afkarxyz): a picture for
+    every vehicle (Kerosene reads the game's own instead of shipping any).
+
+### Developer notes
+
+- `items.cpp`'s give (0.13.0): the game's own purchase transaction without a price, `wallet::addItems` from
+  ReSerendipity's pull request #223 (Add All to Wardrobe), as Gamen0ut's #236 (Fill Consumables) uses it for the same
+  pockets slot; carried unchanged in `wallet.cpp` (whichever of them lands first, the other drops its copy).
+  VI_GIVE_ITEM_TO_PED_ASYNC only reaches the weapon inventory (its submit, 0x2EE4C60, is the weapon inventory's) and stays as the last
+  try. research/items/CATALOG.md has the natives read on the way.
+- `spawn.cpp`: `vspawn::giveQuantity` (0.13.0): VI_GIVE_ITEM_TO_PED_ASYNC's block as the game reads it (0x192DA80): +0x18
+  is a quantity mode (1: exactly +0x1C), not a count; the old "count | -1 << 32" asked for -1 of an item. Used by the
+  Item Spawner and the unique weapon parts; weapons and clothing keep their tested give. research/items/CATALOG.md.
+- `items.cpp` (0.13.0, #17): the Item Spawner. `tools/re/gen_items.py` writes `src/items_catalog.inc` (kItemCats,
+  kItemGroups: the card subjects and animals, kItems: hash, category, flags, group, name, description), `data/items.txt`
+  and the `name.item.*`, `name.item_desc.*`, `name.item_group.*` keys of every locale from the game's text tables, from
+  the same catalog_sp.zmt inputs as gen_weapons.py. Gives with `vspawn::giveItem`; what you have is `inv::counts`, one
+  walk of your character node and the inventory's top level. The collection: `_COLLECTABLE_GET_CATEGORY`,
+  `_GET_NUM_FOUND`, `_INCREMENT_NUM_FOUND` (read in the executable: research/items/CATALOG.md). Lab: `items` (what the
+  collection tracks, the records you have against `_INVENTORY_GET_INVENTORY_ITEM_COUNT_WITH_ITEMID`), `igive HASH
+  [mark]`. Simulator: KEROSENE_SIM_ITEMS=1 (`items::simGive` stands in for the game's give task).
+- `inventory.cpp` (0.13.0): the inventory walk (recOf, childOf, rootOf, characterNode, findUnder, findMine) moved out of
+  weapons.cpp into `namespace inv`, shared by the weapons page and the Item Spawner; `inv::counts` is new.
+- `hashspawn.cpp`: a ninth Type, Inventory Item (kItem), appended so Recent's saved numbers keep their meaning.
+- `weapons.cpp`: the catalog. `tools/re/gen_weapons.py` writes `src/weapons_catalog.inc` (kCatalog: hash, category,
+  name, model, class, maker, caliber, firing mode, description; kVariants: mod, gun, slot, name, shop, description) and
+  `data/weapons.txt` from catalog_sp.zmt (items.json from cat.py, cat_sp.json from dec.py) and the text tables, and the
+  `name.weapon.*`, `name.weapon_desc.*`, `name.weapon_label.*` keys of every locale from each language's own text
+  (the old non-weapon keys go). `src/weapons_default.inc` is gone. research/weapons/CATALOG.md has the audit (the 17,
+  the categories, the unique variants and their slots, DurtyFree's 112 weapon types as a cross-check). Unique variants
+  (`giveVariant`): the gun, then the part with VI_GIVE_ITEM_TO_PED_ASYNC (to the character, then to the gun: the block's
+  GUID, `vspawn::giveItemRawTo`), found anywhere in the character's inventory
+  tree (from the wallet up to the root, then down, as the wardrobe reads it) and put on with
+  `_INVENTORY_EQUIP_ITEM_WITH_GUID` in the gun's slot; the log says where the game filed it. `_ADD_INVENTORY_ITEM_TO_PED`
+  (0xCB938A84ADA7AA53) faulted in game on the first test and the game hung: not used.
+  Lab: `wcat`, `wvar MOD`. Simulator: `KEROSENE_SIM_WEAPONS=1` (the catalog with one hidden item refused, a part
+  found under another item and put on, a part that never arrives).
+- `weaponmods.cpp` (new): Customize Weapons. `readGun` takes the gun's copies (`gunCopies`: every Give Weapon adds one)
+  and walks each one's tree three levels down, keeping each part's parent and the slot of the gun it hangs from
+  (`Part::rootSlot`); `inUse` counts what hangs from the gun's own slot. `fit` asks `wallet::slotOwners` which part of
+  the gun holds the slot, books the part there with `wallet::addItemTo` (6 when the slot is full: then
+  `wallet::addItemAt`), equips it with `_INVENTORY_EQUIP_ITEM_WITH_GUID` and takes the old one off; a set finish slot
+  is said at once ("finishset"). `onEveryCarriedCopy` runs a fitting on every copy in the locker's gun slots
+  (`7A78C04D`, `B0D77466`, `1D2757A5`); `redraw` puts the gun away and draws it again once a fitting ends. Kits
+  (`WEAPON:BASE:slot=part,...`) are what Saved Weapons (`weapons_saved.ini`) and Saved Loadouts (`loadouts_saved.ini`)
+  keep; the first builds' `wsetup.N` and `loadouts.txt` come over once. Gunplay scales the stats block's +0x24 / +0x50 /
+  +0x58 / +0x5C from the game's values, kept and put back as No Spread's. Catalogs: `src/weapon_mods_catalog.inc`
+  (`tools/re/gen_weapon_mods.py`) and `src/weapon_info_catalog.inc` (`tools/re/gen_weapon_info.py`: facts, Game Builds,
+  color tones; research/weapons/DATA.md). Lab: `wtree`, `wpart PART [SLOT]`. Simulator: `KEROSENE_SIM_WMODS=1` (53
+  checks: fitting, needs, finishes, setups, Game Builds, About, saved weapons and loadouts, Search Weapons).
+- `wallet.cpp`: `addItemTo` matches the slot search's owners against the parent with each 64-bit half's words swapped
+  (the search writes GUIDs that way), never another owner, and returns 6 for a full slot; `slotOwners` lists the owners
+  offered for an item (in the records' layout) with how many each takes; `addItemAt` is Maxello1's #122 add request
+  (the request layout checked by a static_assert, ten code signatures checked before the first use, the inventory's
+  mutex held round it).
+- `pads.cpp`: the GameInput stub (v3) also ANDs every reading's buttons with `gkeep` and ORs in `orBits` until `orUntil`;
+  `guardPad` sets them, `giBits` turns XInput bits into GameInput's. A 0.12.x stub found after a hot reload is replaced
+  as 0.11's was. `tests/pads/stub_exec_test.c` runs the stub's bytes on x64 (gcc, ms_abi). `ui.cpp`'s `padGuard`
+  decides per button (pending, passed on, combo) every frame; `comboPressed` wants the second button within
+  `pad_combo_window` (settings.ini, ms, 0 off) of the first. Simulator: `KEROSENE_SIM_PADKEYS=1` (59 checks).
+- `search.cpp`: `search::openIn(source)` opens Search All on one kind, typing; a source added with `inEverything` false
+  (Customize Weapons) is reached only through Look In.
+- `build.bat` keeps the compiler's output in `build\cl.log`.
+
+- `weatherfix.cpp` (new): Fix Game Weather. 19 addresses of 1.0.2.1's weather state, each checked against the
+  instruction that uses it (`kRefs`) after the PE timestamp; the season through native 0xA1AFF1EBFAAD1345 with the
+  names read from the game's season tables; the story's season from the game's condition set (linear probing, as
+  0xFCE80); the 3-byte patch at 0x3E95141 checked with the code round it and put back on DllMain detach.
+  `weather::owned()` tells it Kerosene's own weather is in force. Lab: `wfix`, `wfixgo`. Notes:
+  research/weather/FIX-NOTES.md. Simulator: `KEROSENE_SIM_WFIX=1` maps a stand-in image (weatherfix::testUseImage).
+- `weather.cpp`: Snow on the Ground, in lab builds only (`build.bat lab`: KEROSENE_LAB; or KEROSENE_SNOW_GROUND)
+  until it's seen working in game. The fallen snow renderer at image+0x92E32C8 (research/weather/SNOW-NOTES.md): its
+  coverage type (+0x220) set to 2, its three constant buffers (+0x2A0) pointed at winter's, its CFallenSnowData items
+  (+0x230) changed, the per-frame temperature skipped (+0x810, +0x808), the coverage texture slot (image+0x9165038,
+  empty: the 1x1 black default image+0xA958670 drawn) given the engine's 1x1 white (image+0x9DD6F30); all put back on
+  Off and on DllMain detach, thirteen code signatures checked first. Checked in game on 15 Dec (Vodka, darner): every
+  value set as meant, and still nothing lies on the ground. Its rows (Snow on the Ground, White Christmas, Snow Cover
+  Settings), Snow's Whiteout and ground snow under Snow and Snow Day are left out of a release build, which has Snow as
+  0.12.1 had it. Lab: `wfallen`, `wfset`, `wground`. Simulator: eight stand-in items (`weather::testFallen`), built
+  with -DKEROSENE_SNOW_GROUND; a plain build checks the release's Time & Weather.
+- `ui.cpp`: the text box keeps a caret (a byte offset on a UTF-8 boundary) and a select-all flag; `textInputFrame` takes
+  each key pressed this frame, then repeats the last repeatable one while `g_down` holds it (0.42 s, then every
+  0.033 s, at most three a frame). Characters from ViceHook's `keyToText` (GetProcAddress), else `charFor` (more US
+  punctuation now). `kTextMax` is 40 characters, not bytes; the clipboard keeps any printable text (UTF-8). A live text
+  box (`ui::textInputLive`, Search All) types into the page's search field (`Menu::search`, drawn in the breadcrumb bar
+  with a caret) while Up / Down (not Num 8 / 2) and Page Up / Down move the page; it ends with the page. `endTyping`
+  records what's held: every key stays kept from the game (`VH_BLOCK_KEYBOARD`) until those are let go, and the
+  menu's buttons held then (`g_btnSwallow`) don't press or repeat until let go.
+- `ui.cpp`, the typing guard: a forwarder in front of the focused game window's procedure (the Spooner's technique:
+  code in memory of its own, never freed, found again through a window property after a reload, `fn` cleared in
+  DllMain's detach via `ui::shutdownInput`). While typing it keeps WM_KEYDOWN / WM_SYSKEYDOWN (not Alt+F4), the
+  character messages and keyboard WM_INPUT (handed to DefWindowProc, which frees it) from the window's procedure, and
+  afterwards the repeats and releases of those keys only; a release of a key pressed before the typing passes. Flags
+  of keys let go without a release message (focus lost) are cleared from `g_down`.
+- `ui.cpp`: `RowRef` names a row by the link keys from the Main Menu to its page, the page's name and the row's key.
+  Each nav `Frame` keeps its chain (`chainFor`: the page shown, and its link to the new one; a copy of a link goes by its
+  original's). `findRef` follows a chain without running anything (dynamic pages built at most once a frame, never
+  from inside their own rebuild) and says whether the row can be used where it is (no link on the way sets something
+  up); `goToRef` rebuilds the nav from the Main Menu pressing each link, so what they set up runs as it would. A copy
+  of a row (`Item::ref`) on another page works through its own pointers and callbacks; Key Bindings' pick, favoriting
+  and Search All go by the original. `Menu::copies` pages are never searched, favorited or remembered; `Menu::reorder`
+  is Shift+Up / Down.
+- `search.cpp`: the index is a breadth-first walk from the Main Menu through every link, building dynamic pages as
+  opening them does; a dynamic page behind a link that sets something up (a category) isn't opened, its link is
+  indexed. Made when you arrive on Search All if the last one is over 30 s old, never while you stay; typing only
+  scores the index (name, word start, English name, the path, then the description) and builds the rows shown (60 at
+  most, each looked up with `findRef`). `search::addSource` lets a module offer things by name, built by its own row
+  code: vehicles (Search Vehicles' rows), peds (Ped Spawner's search, spawning), weapons (Give Weapon), locations and
+  animations.
+- `favorites.cpp`: `favorite.N=<page>|<row>|<chain known>|<your name>|<name when added>|<link>...` in settings.ini; the
+  marks are a set of page and row names, so drawing them costs a lookup per row shown.
+- `ui::currentPageRef`: the page shown as the link that opens it (its chain without the last key, the parent's name, that
+  key), found by following the links' targets (nothing runs or is built): Shift+= and the title's mark.
+- Simulator: `KEROSENE_SIM_QUICK=1` then `=2` (93 checks: the text boxes, Search All, Favorites, the hotkeys, two
+  sessions); `=3` draws pictures. The NEW tags run checks 0.13.0's tags; the Snow and Reset checks allow for the NEW row
+  at the top of the Main Menu. The Grip and Vehicle Jump runs check their NEW tags only in 0.11.x, the series they
+  belong to (those checks failed since 0.12.0). The whole simulator passes.
+
+## 0.12.1-alpha (2026-12-14)
+
+**Silent aim, Linux install, the menu in Polish, Body Layers and Explosive Landing.**
+
+Weapons > Aim Assist puts your shots on the person nearest your crosshair (silent aim, from selebate's #29); Linux gets
+its own installer and updater in the same two zips (from herabel's #42), with the Gamescope and Wayland fixes from #38,
+#22 and #87; Kerosene speaks Polish (from An0th3r's #141); Wardrobe > Body Layers takes any layer of Jason's or Lucia's
+body off and keeps it off (from Syarx's #66); and Super Jump lands with an explosion (from Gamen0ut's #138). Also:
+saved outfits bring back the gloves, masks and other pieces you put on with Wear by Hash, Clear Wanted Level ends the
+chase and the heat in one press (from Syarx's #85), Remove All Ammo works (from Gamen0ut's #120), No Vehicle Ejection
+keeps you on a bike in a crash (from TRYINGTHINGSYO's #161), addons can spawn vehicles, peds and props through Kerosene
+(addon API 1.2, from Kyuhl's #102), the Chinese menu covers everything 0.12.0 added (from ReSerendipity's #189), and
+Everyone Ignores You and Auto Repair in a parked car are fixed (#207, #186).
+
+<!-- highlights: Weapons > Aim Assist: silent aim inside a circle round the crosshair (#29) | Linux: bash install.sh and bash update.sh, in the same two zips (#42) | Gamescope and Wayland: the menu gets your keys, closes cleanly, and says what to do when Wayland hides it (#38, #22, #87) | Polski: the menu in Polish, with the game's own Polish names (#141) | Wardrobe > Body Layers takes any layer of Jason's or Lucia's body off, and keeps it off (#66) | Super Jump: Explosive Landing, bigger the higher you jump (#138) | Saved outfits keep the gloves, masks and other pieces you put on with Wear by Hash | Clear Wanted Level ends the chase and the heat in one press (#85) | Remove All Ammo empties your guns, and Refill fills them again (#115, #120) | No Vehicle Ejection: stay on a motorcycle or bicycle in a crash (#161) | Addons can spawn vehicles, peds and props through Kerosene (#102) | Everyone Ignores You: people no longer spot you and start a fight (#207) | Auto Repair no longer makes your hand and phone jump in a parked car (#186) | Animal costumes go on and come off as a set, with their heads | Everything 0.12.0 added, in Simplified Chinese (#189) -->
+
+### Added
+
+- **Weapons > Aim Assist: silent aim** (off by default; from [selebate](https://github.com/selebate)'s
+  [#29](https://github.com/ACDevkit/Kerosene/pull/29)). Your shots go to the person nearest your crosshair inside a
+  circle round it, wherever the gun points: **Silent Aim (Bullet)** fires a bullet of the weapon in your hands into
+  them, **Silent Aim (Direct Hit)** takes the damage you set straight from them. Aim at the head (double damage) or the
+  chest; **Target Filter** locks only people fighting you, also police, SWAT, soldiers, guards, gangs and criminals, or
+  anyone, and never you, your bodyguards, anyone in your vehicle or animals; **FOV Radius**, **Max Distance**,
+  **Damage**, a **Line-of-Sight Check**, the circle and a lock box with a dotted line on screen, and the **Locked
+  Target** row. With keyboard and mouse or a pad, on every layer. Nothing happens without a gun in your hands, with the
+  menu open, or in the freecam, Noclip or Spooner Mode. Remember Options keeps it; Turn Everything Off switches it off.
+  **Works in game** (2026-12-14): selebate tested #29 on LarpCity, and the 0.12.1 version was tested in game before
+  the release; the simulator checks the rest.
+- **Linux: install.sh and update.sh, in the same two zips** (from [herabel](https://github.com/herabel)'s
+  [#42](https://github.com/ACDevkit/Kerosene/pull/42)). Kerosene has always run under Wine and Proton (the same
+  Kerosene.asi and ViceHook.dll), but installing meant finding your layer's folder inside a Wine prefix by hand. Both
+  zips now have `install.sh` and `update.sh` beside `install.bat` and `update.bat`. `bash install.sh` does everything
+  install.bat does, for every layer (VIctory, foxhound, Ocean Drive, darner with its DARNER_MODS line, larp and its Linux
+  builds, Nerr, Vodka, MiniXS, bandaid), with the same [1] find and [2] paste, backups, second-copy clean-up and SDL3
+  rule, and finds the layers' folders in every Wine prefix: Steam's compatdata in every library (Flatpak and Snap Steam
+  too), Lutris, Heroic, Bottles, umu, `~/.wine` and the prefix of a game that's running. `bash update.sh` updates every
+  copy from the newest release, checked against its SHA-256 list as update.bat does, and is in the Kerosene folder of
+  every install. No root and no separate Linux download: still two zips. INSTALL.txt has a Linux section. herabel
+  tested #42's script on LarpCity's Linux build; the new scripts are checked by 229 tests on Linux, not yet on a
+  player's Linux install.
+- **Polski** (Settings > Language; from [An0th3r](https://github.com/An0th3r)'s
+  [#141](https://github.com/ACDevkit/Kerosene/pull/141)): the whole menu in Polish, the ninth language. Clothing,
+  weapons, vehicles, places and animals have the game's own Polish names (6,263 clothing pieces), the animations and
+  the other animals are translated, and the police "heat" is the game's Rozpoznawalność. Checked in the simulator,
+  not yet read in game.
+- **Wardrobe > Body Layers** (EXP; from [Syarx](https://github.com/Syarx)'s
+  [#66](https://github.com/ACDevkit/Kerosene/pull/66), the idea from worldsmith by worldsmithh). One row for every layer
+  of Jason's or Lucia's body that isn't clothing: pubic and body hair, brows, lashes, skin details, colouring. Select one
+  to take it off and again to put it back; **Put All Back** brings them all back. A layer taken off stays off: when the
+  game puts it back (a change of clothes, an interior, a respawn) it's taken off again within half a second, also after
+  you restart the game (kept in `Kerosene\body_layers.ini`), and a saved outfit doesn't put it back on. If the game
+  keeps fighting it (30 times in a minute) it's left on and you're told. Layers the game has no name for show their
+  number. Reset Kerosene's Reset Settings to Defaults puts them all back with the other settings. Syarx tested it in
+  game; checked again in the simulator after the changes below.
+- **Super Jump: Explosive Landing** (Player > Movement, EXP; from [Gamen0ut](https://github.com/Gamen0ut)'s
+  [#138](https://github.com/ACDevkit/Kerosene/pull/138), asked for by [Randomx6hype](https://github.com/Randomx6hype) in
+  [#126](https://github.com/ACDevkit/Kerosene/issues/126)). A super jump lands with an explosion at your feet, bigger
+  the higher the Jump Height is set: one blast at 2 m, and from 8 m a ring of smaller ones around it (3 at 8 m, up to 8
+  at 50 m, about 2.5 to 7.5 m out), with a camera shake that grows with it. The jump's landing protection is still on,
+  so you're unhurt and stay on your feet; what's around you takes the blast. Gamen0ut tested it in game; checked again
+  in the simulator after the changes below.
+- **No Vehicle Ejection** (Player > Health & Abilities, under No Ragdoll; from
+  [TRYINGTHINGSYO](https://github.com/TRYINGTHINGSYO)'s [#161](https://github.com/ACDevkit/Kerosene/pull/161), first
+  proposed by [menger288](https://github.com/menger288) in [#107](https://github.com/ACDevkit/Kerosene/pull/107)). A
+  crash no longer throws you off a motorcycle or bicycle, as rider or passenger, even where No Ragdoll didn't help (being
+  knocked off isn't a ragdoll). You still get off normally, and cars are left as they are. Off by default; Remember Options
+  keeps it. Both authors tested it in game.
+- **Addon API 1.2: addons can spawn vehicles, peds and props** (from [Kyuhl](https://github.com/Kyuhl)'s
+  [#102](https://github.com/ACDevkit/Kerosene/pull/102)). An addon used to need its own copy of Kerosene's spawner to
+  make anything, and Kerosene stops a plugin with its code in it as a second copy of itself. Now `spawn_vehicle`,
+  `spawn_ped` and `spawn_object` make them the way Kerosene's own spawners do, from inside one of the addon's jobs;
+  `delete_spawned` deletes them again, `model_key` gives a model name's key, `model_kind` says what a key is, and
+  `get_player_position` says where you stand, so an addon needs nothing but Kerosene's header to place things around
+  you. At most 64 of one addon's spawns alive at once (*Addon Settings > Limits > Max Spawned Entities*). Addons built
+  for API 1.0 and 1.1 keep working. The Example Addon has a new **Spawning** page. See docs/ADDONS.md, *Spawning
+  vehicles, peds and props*. Checked in the simulator, not yet in game.
+
+### Fixed
+
+- **Everyone Ignores You let people spot you and fight** ([#207](https://github.com/ACDevkit/Kerosene/issues/207),
+  reported by [justAnameIG](https://github.com/justAnameIG) on LarpCity). Kerosene handed the game's ignore switch your
+  character, where the game most likely wants the player's number, as it does for the wanted level: both are sent now,
+  for Police Ignore You too. And anyone already fighting you when it's on, or who starts anyway, is made to stop (twice
+  a second, not your bodyguards; only police for Police Ignore You). Checked in the simulator, not yet in game.
+- **Auto Repair made the phone and hand jump twice a second in a parked car**
+  ([#186](https://github.com/ACDevkit/Kerosene/issues/186), measured by [TimxSan](https://github.com/TimxSan)). A car
+  resting against a step or kerb keeps losing a sliver of body health where it touches, so it was repaired again every
+  half second, and each repair resets the car. A scrape like that on a car standing still now waits until it moves;
+  real damage is still fixed at once. Checked in the simulator, not yet in game.
+- **Gamescope: the menu got none of your keys, and stayed on screen after closing** ([#38](https://github.com/ACDevkit/Kerosene/issues/38),
+  found and worked out by [To0wnn](https://github.com/To0wnn)). Under Gamescope (the Steam Deck's game mode, a gamescope
+  session) Wine keeps the keyboard from the game unless its UseTakeFocus setting is off: Kerosene turns it off the first
+  time it starts there (only when it isn't set at all) and asks you to restart the game once. And Gamescope kept showing
+  the menu's last picture after it closed, or a notification after it went: Kerosene now lets it show the empty overlay
+  first. Nothing changes on Windows. Checked in the simulator, not yet on a Steam Deck.
+- **Saved outfits keep pieces from Wear by Hash.** A piece put on by its hash that isn't in the Wardrobe's catalog or
+  Extra Pieces (blue gloves `0x8C8642BF` and a black balaclava `0xC0DE3D00`, from a report on 0.12.0) was saved with
+  the outfit, but wearing the outfit left it off and said "except 2 pieces the game wouldn't change". The outfit's one
+  build of the look can only list catalog pieces, so it took them off, nothing put them back, and the 1:1 pass after it
+  had no key for them (the game keeps none in their record, and Kerosene only built keys for its own lists). They now
+  go back on once the build has landed, loaded while it lands and put on together, and the 1:1 pass builds a key for
+  any piece the game knows. Outfits saved with 0.12.0 work as they are; there's no need to save them again.
+- **Animal costumes go on and come off as a set, with their heads** (Extra Pieces > Costumes). The black suit's head
+  (Animal Costume 1 style 2) didn't show over a balaclava or a hat, and switching to another costume left the old head
+  on. Now a suit's head takes the place of any mask, balaclava, hat or helmet; another costume takes the old head off,
+  or swaps it for its own; taking the suit off takes its head with it and puts back what the set replaced; and a suit
+  picked again while its head is missing puts the head back. Animal Costume 1 style 1, 5 style 1 and 6 style 2 have no
+  head in the game: switching to one of them takes the old head off.
+- **Restore Story Outfit could put gloves or a haircut on.** When the game refused a piece Kerosene asked it to give,
+  it could leave that piece as the character's story outfit, and Kerosene kept it as the outfit to restore. Pieces
+  Kerosene gives are never kept as the story outfit now, and one kept that way before is forgotten instead of put on.
+- **Remove All Ammo did nothing** (Weapons > Ammo; [#115](https://github.com/ACDevkit/Kerosene/issues/115), fixed in
+  [Gamen0ut](https://github.com/Gamen0ut)'s [#120](https://github.com/ACDevkit/Kerosene/pull/120)). No ammo native
+  lowers the ammo on 1.0.2.1, and the one that should empty a magazine crashes the game. It now writes the game's own
+  ammo records: every gun you carry goes to 0 / 0, magazine included. Throwables are left alone (at 0 the game takes
+  them away), and Infinite Ammo and No Reload are switched off. The first use of a session looks for your weapons for a
+  few seconds (it says so); later ones are instant. Refill All Ammo, Infinite Ammo and giving a weapon fill an emptied
+  gun again, which the game's own refill couldn't. Game build 1.0.2.1 only. Gamen0ut tested it in game; checked again
+  in the simulator after the changes below.
+- **The NEW dot on Settings > Hotkeys** (from [Maksim1235678901](https://github.com/Maksim1235678901)'s
+  [#172](https://github.com/ACDevkit/Kerosene/pull/172)). It came back at every start after you had seen every new
+  hotkey (0.11.x), and in 0.12 it didn't show for the new Spooner Mode hotkey at all. It now follows the page's rows and
+  what you've seen of them, like every other page.
+- **An animation search only found the English names.** In Chinese, and the other languages whose animation names
+  are translated, typing a word in that language found nothing (Polish from #141 too). It now finds the name and
+  group as the menu shows them, and the English still works.
+- **Spooner > Controls named some keys as words in other languages.** The key names went through the translation, so in
+  Chinese the Down arrow key read 倒地 ("knocked down") and Delete 删除 (the verb), and in French Down read "À terre",
+  while Up and Left stayed English. Keys now read as they're written on the keyboard in every language ("None" is still
+  translated).
+- **Picking a by-hash piece in the Wardrobe could report it on when it wasn't.** When the piece went on in one build
+  of the whole look, it was left out of that build without a word and the notification still named it. It now goes on
+  after the build, and "didn't go on. Try again" when it won't.
+
+### Changed
+
+- **Linux on Wayland: a tip, once, when the menu may not show** ([#22](https://github.com/ACDevkit/Kerosene/issues/22),
+  [CashKhonshu](https://github.com/CashKhonshu) and [ai-joe-git](https://github.com/ai-joe-git);
+  [#87](https://github.com/ACDevkit/Kerosene/issues/87), [progsunc](https://github.com/progsunc)). On a Wayland desktop
+  without Proton's Wayland driver the menu can come out black, invisible or flickering: the first time, a notification
+  says to play borderless (Alt+Enter) or start the game with `PROTON_ENABLE_WAYLAND=1`. Under Wine, ViceHook.log gets a
+  `Linux:` line (Wine's version, X11 or Wayland, the desktop, Gamescope) for bug reports, and the update notification
+  names update.sh. The menu is still a window over the game, so a few setups can't show it yet: that waits for VISE.
+- **Clear Wanted Level ends the chase and the heat in one press** (Player > Wanted Level; from
+  [Syarx](https://github.com/Syarx)'s [#85](https://github.com/ACDevkit/Kerosene/pull/85)). In a chase the police kept
+  the crime and came back, and the red heat stars stayed after the wanted stars were gone. Now the stars are held at 0
+  for a second so the police drop the crime, then the heat is cleared as the Heat page does it, and one notification
+  says what was cleared. If the police come back anyway it says so instead of claiming success. Clearing the heat needs
+  game build 1.0.2.1. Checked in the simulator, not yet in game.
+- **Simplified Chinese covers everything 0.12.0 added** (from [ReSerendipity](https://github.com/ReSerendipity)'s
+  [#189](https://github.com/ACDevkit/Kerosene/pull/189)): the Spooner, the Sandbox, Training Levels, Spawn by Hash,
+  Restore Character, Reset Kerosene and the rest, 406 texts and category names that showed in English. Also in Chinese
+  now: Spooner > Controls (its rows, descriptions and section headers had no translatable text), the Spooner's Spawn
+  rows and group and category names, and Ped Spawner's categories (their names were translated, but the menu never
+  asked for them). Spooner > Controls' camera rows are now **Fly Forward**, **Fly Back**, **Fly Left**, **Fly Right**,
+  **Fly Up** and **Fly Down** (your keys for them are kept). The other six languages don't have 0.12.0's texts yet.
+
+### Developer notes
+
+- `player.cpp` (#207): `setIgnore` sends SET_EVERYONE_IGNORE_PLAYER and SET_POLICE_IGNORE_PLAYER with your ped (as
+  before) and with `game::player()` (GTA V's argument; the NativeDB lists an entity, but GET_PLAYER_WANTED_LEVEL, listed
+  the same way, works only with the index); the wrong form names nobody. `stopFights` (every 0.5 s while either is on):
+  peds within 120 m in combat with you, not bodyguards (COP group only for Police Ignore You), get `_REMOVE_TARGET` and
+  CLEAR_PED_TASKS, as Riot Mode's stop does; logged once a session. Simulator: 4 checks at the end of the Aim Assist run
+  (the index form on and off, a ped fighting you stops); the native-argument check accepts the index form for these two.
+- `vehicles.cpp`, `damaged()` (#186): a car whose worst of engine, body and tank health is 975 or more, with no tyre
+  burst, isn't repaired while its speed is 1 m/s or less. Simulator: 3 more checks in the shop run (a scrape on a
+  standing car waits, the same scrape on a moving car is fixed, 960 on a standing car is fixed).
+- `aimassist.cpp` (#29): selebate's design (the modes, filters, aim points, circle, lock indicator, the line-of-sight
+  test on the three nearest the crosshair, the bullet mode's landing check), reworked on merge. It's a feature on the
+  engine (core.h + engine.h, no hook code); the engine gained `world::storyCharacter`, `world::probe`,
+  `screen::gameplayCameraPosition`, `entity::setHealthBy`, `entity::push` and `weapon::held` / `isGun` / `fireBullet`
+  (the natives #29 used, the probe as the gun modes have it). Its options are kept by Remember Options (#29 wrote nine
+  `aim_*` keys to settings.ini through settings.cpp). Cost: who's nearest the crosshair is worked out 15 times a second
+  and on the frame you fire, the lock follows its target in between, and only the people inside the circle get the
+  further checks; the 4-a-second scan keeps what it knew of each ped and reaches past your own list through 4 others'
+  (#29 read every ped's list and every candidate every frame). With 34 people around that's about 50 natives a frame
+  in the simulator. The bullet mode checks a shot 0.15 s after it, up to 16 in flight (#29 checked the next frame, so
+  a hit not landed yet got the fallback too, and a second shot dropped the first's check); a made-up shot lowers what
+  the shots still in flight at that target expect. The line-of-sight test ignores your vehicle while you're in one,
+  takes a hit on the target's vehicle as seeing it, and doesn't block every lock if the game gives no answer. Police
+  & Gangs is the ped list's categories (#29 named categories the list doesn't have, so only Gangs matched). Nothing
+  runs without a gun (melee, throwables and tools aren't guns), and nothing is drawn then. Not taken: Force Native
+  Lock-On (SET_PLAYER_TARGETING_MODE changes the game's own setting with no way back, and its arguments aren't
+  confirmed). `weapons::probeLine` isn't needed: the gun modes keep their probe. The log has one line for the first
+  shot, one every 5 s at most for a made-up shot, one every 10 s for a shot with nobody locked (#29 logged every shot).
+  Texts in all nine languages (#29 had English and Chinese; its Chinese is kept where the English is).
+- `game.cpp`, `nearbyPeds`: the sort reads each ped's position once (it read two per comparison, about 300 positions
+  for 34 peds each time; every feature that scans peds pays less).
+- Simulator: an Aim Assist run (`KEROSENE_SIM_AIM=1`, 29 checks, then `=2` for Remember Options): a real projection
+  from the gameplay camera, the line-of-sight probe answered (a ped behind a wall), IS_ENTITY_DEAD from the health
+  model and bullets that hurt or don't. Off by default; Hostile Only, All Living Peds and Police & Gangs by category;
+  the circle; Max Distance; walls; a direct head shot (200, your doing, pushed); a bullet that lands and one that
+  doesn't (made up 0.15 s later, not sooner), three in flight; the menu open; no gun; the cost with 34 people around.
+- `release/install.sh` (#42): a port of install.bat, not of #42's script. #42 moved the whole `mods/Kerosene` folder to
+  the backup (settings, bookmarks and outfits with it), took any `.asi` with "Kerosene" in it for a second copy (an addon
+  too), replaced other `.dll` files by name, installed into every VIctory prefix it found without asking, looked for larp
+  in MiniXS's folder and had no Nerr, Vodka, MiniXS, bandaid, darner settings, SDL3, `version.txt` or installs list.
+  Kept from it: prefix discovery, the `-y` option, `cmp` checks and the `WINEDLLOVERRIDES="xinput1_4=n,b"` tip. The
+  same rules as install.bat for second copies (by content), backups (the newest 3), the loader, SDL3 (pads counted from
+  `/proc/bus/input/devices`; Steam's virtual pads, 28de, read as Xbox pads), darner's settings (line endings kept) and
+  `--list` / `--which` for update.sh; MiniXS's mods folder is `AppData/Local/larp/mods` in its prefix. Wine paths
+  (`C:\`, `Z:\`) go through the prefix's `dosdevices`; running layers are found from `/proc/*/cmdline` and their
+  prefix from `/proc/*/environ`. Installs are remembered in `~/.local/share/Kerosene` (XDG_DATA_HOME).
+- `release/update.sh`: update.bat's flow (GitHub, then git.kerosene.gg; the highest non-draft release with both zips and
+  the SHA-256 list; size and SHA-256 checked; the zip's Kerosene.asi version must be the release's; the new zip's
+  install.sh run for each older copy, then checked byte for byte; exit codes 0, 1, 2). It replaces itself safely: the
+  whole run is one function called on the last line, which bash has read before anything changes.
+- `tests/installer/run-tests.sh`: 229 checks (VIctory and darner in Proton prefixes, darner's settings and moved home,
+  Wine paths, larp, Nerr, Vodka, bandaid, larp from source, MiniXS, SDL3, `--list` / `--which`, update.sh against a
+  fake release feed: SHA-256 mismatch, a wrong version inside the zip, newer and same versions, the game running,
+  cancel) plus ASCII, LF and shellcheck on both scripts. `KEROSENE_PREFIX_SEARCH`, `KEROSENE_LARP_SEARCH`,
+  `KEROSENE_TEST_RUNNING`, `KEROSENE_TEST_OTHER_PADS` and `KEROSENE_UPDATE_FEED` keep it inside its own folder.
+- `release.bat`: install.sh and update.sh go into both zips (and `Kerosene/update.sh`, `Kerosene/updater/install.sh`),
+  get the version like the .bat files, and must be LF and ASCII (checked before and after). `.gitattributes`: `*.sh`,
+  `Makefile` and `*.mk` are LF.
+- `wine.cpp`: Wine from ntdll's `wine_get_version` (and `wine_get_host_version`), Gamescope from
+  `GAMESCOPE_WAYLAND_DISPLAY` or `XDG_CURRENT_DESKTOP=gamescope`, Proton's Wayland driver from `winewayland.drv` or
+  `PROTON_ENABLE_WAYLAND=1`. UseTakeFocus=N is written to `HKCU\Software\Wine\X11 Driver` only when the value is
+  missing. Under Gamescope, `wine::frame` draws a 1-pixel rect with an alpha of 1 for 0.4 s after the last frame
+  `ui::rect` or `ui::text` drew (`ui::takeDrew`) and for 5.3 s after Kerosene's last notification (ViceHook's 4.5 s and
+  0.4 s fade), so ViceHook doesn't hide its window while Gamescope still shows the last picture (To0wnn's finding in
+  #38; the same in ViceHook's overlay would cover every plugin). The Wayland tip is remembered as `linux_wayland_tip=1`
+  in settings.ini. `wine::scripts` names update.sh and install.sh in the update and SDL3 notifications under Wine.
+  The two new texts are in all nine languages. #38's other idea, larp's Z-ROX `menu_open` flag, isn't needed: Kerosene
+  has kept the game's GameInput from the pad while the menu is open since 0.10.2.
+- Simulator: a Wine run (`KEROSENE_SIM_WINE_RUN`, 45 checks over Windows, Gamescope with UseTakeFocus unset and set,
+  Wayland across two starts, and Proton's Wayland driver): the shim's ntdll answers `wine_get_version` when
+  `KEROSENE_SIM_WINE` is set, and it keeps a registry in memory.
+- `Makefile` (#118, from [saucecode](https://github.com/saucecode)): builds Kerosene.asi on Linux with clang-cl and
+  lld-link and Microsoft's runtime and SDK from xwin. Reworked from #118 to build what build.bat builds: build.bat's
+  switches (`/EHsc`, the static runtime `/MT` instead of #118's MSVCRT and vcruntime DLLs, `/utf-8`, `/W3`, `/Brepro`,
+  and no `UNICODE`, which #118 defined and build.bat doesn't), the version resource (llvm-rc), `make LAB=1`, its own
+  `build-linux/` (#118 used `build/`, and its `make clean` deleted build.bat's ViceHook.dll, loader and release files
+  with it), xwin's layout found by itself (#118 had SDK 10.0.26100 written in), header dependencies, and `make check`
+  (no lab, the version marker). Checked with clang 18 and xwin 0.7.0 (`--manifest-version 16`: Visual Studio 2019's
+  runtime and SDK 10.0.22621, as xwin can't read Visual Studio 2022's list this month): it builds 0.12.1 and the lab
+  build without errors, with build.bat's imports and no runtime DLL, the version info, no exports, and the same bytes
+  on every build. Not yet run in game.
+- `wardrobe.cpp`, Body Layers (#66): Syarx's code, with these changes. The half-second check (`layersTick`) reads the
+  look (`metaped::look`, a few pointer reads) and reads every piece only when the look has changed since the layers
+  were last found off; #66 read every piece twice a second, the cost 0.11.1 took out of Wear Their Look's guard (#116).
+  A saved outfit's 1:1 list leaves out kept-off layers (`applyList`, and `exactly()` for Outfits and Saved NPCs), so it
+  no longer puts one on for the check to take off again, or rebuilds a look that only differs by it. Put All Back is one
+  job that loads every key together (`wearKeys`), and a layer the game won't put back stays in the list. The page link
+  is under Hair & Body, marked EXP and new; `body_layers.ini` is in Reset Kerosene's settings files. Layer rows: pieces
+  outside the listed categories and the body's build parts (`metaped::buildPart`), named from worldsmith's 8 pubic hair
+  items, the catalog, or the category and item. Credits: README and THIRD-PARTY.txt (worldsmith, the idea and the pubic
+  hair list; no code taken). Texts in all eight languages (#66 had English and Chinese; its Chinese is used as is).
+- Simulator: 9 Body Layers checks in the main run (listed without clothing, off and kept in `body_layers.ini`, read
+  back as at the next start, taken off again when the game puts it back, no piece read while the look is unchanged,
+  an outfit saved with it on leaves it off, Put All Back). Without the look gate the read check fails (13 reads in 5 s);
+  without the outfit change the outfit check fails.
+- `settings.cpp`, `ui.cpp` (#172): the Hotkeys page is built once when Settings is built, not on every opening, so its
+  link's NEW dot comes from its rows and the saved seen state; the page-level `newInside` stamp that stood in for its rows
+  while it wasn't built is gone (its only user). Maksim1235678901's change as he made it; in 0.12 it also fixes the dot
+  missing for the 0.12.0 Spooner Mode row (the stamp said 0.11.0). Simulator: the NEW-tags run checks the dot before the
+  page is ever opened, gone once the row is seen, and still gone after a restart without opening it (`ui::testPageDot`).
+- `player.cpp`, No Vehicle Ejection (#161, #107): TRYINGTHINGSYO's code as he wrote it: SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE
+  1 every frame while you ride a bike (IS_PED_ON_ANY_BIKE, else the vehicle's model in Kerosene's list), 0 given back once
+  on getting off, a character switch, switching it off or Turn Everything Off; the row N/A off build 1.0.2.1 or without the
+  native. Changed on merge: whether a vehicle is a bike by the list is worked out once per vehicle (#161 searched the
+  list every frame while you sat in a car), from any listing of the model. His simulator sessions are kept
+  (`KEROSENE_SIM_EJECTION=1`, then `=2`, in run_sim.sh), with a Turn Everything Off check added; the simulator answers
+  IS_PED_ON_ANY_BIKE and puts the player in any seat (`g_simRiderSeat`). The NEW-tags run now expects 0.12.1's NEW on
+  Health & Abilities. #107 (menger288's Don't Fall Off) is the same native: closed in favour of #161, credited.
+- `ammo.cpp` (#120, #115): Gamen0ut's method and layout (research/ammo/NOTES.md): the weapon pool found by a search of
+  writable private and mapped memory for its class, walked by its stride (0x11D0), the player's weapons by
+  `[owner-0x70] == [image+0xAB56E38]`, each ammo record (magazine size -0xC, magazine -4, total +0) written by
+  compare-and-swap under SEH, the object's 16-bit copy of the total kept in step. Changed on merge: the search takes
+  either class seen in the pool and goes on past a find whose pool has none of your weapons (#120 stopped at the first
+  object of the pistol's class); the pool is walked again on every use (a weapon picked up since is in it) and searched
+  for again when it's gone or holds none of yours (once a minute at most); Refill All Ammo, Infinite Ammo and a full-ammo
+  give write only the records Remove emptied and never search (#120 searched for seconds on every session's first
+  Refill, though the natives refill a gun shot empty, and left Infinite Ammo unable to fill an emptied gun); IS_WEAPON_VALID
+  and not GROUP_THROWN before any write; an odd record logged once; the first search says it's looking. The old
+  "Empties every weapon." text is gone from every locale; the new ones are in all eight languages.
+- Simulator: an ammo run (`KEROSENE_SIM_AMMO=1`, 22 checks) with the pool and records in test memory (`ammo::setTestMemory`):
+  a stray NPC pistol found first, your rifle (the other class), pistol and SMG emptied, a grenade, an NPC's pistol and an
+  odd record untouched, Refill before any Remove (no search), a second Remove (no search), Refill and Infinite Ammo
+  filling only what Remove emptied, a weapon picked up since, the pool moved by a load. The sim answers GET_MAX_AMMO,
+  GET_WEAPONTYPE_GROUP and GET_CURRENT_PED_WEAPON for it.
+- `player.cpp`, Explosive Landing (#138): Gamen0ut's `landingBlast` (sizes, ring, shake, `ADD_EXPLOSION` type 0, the
+  1.5 m least fall, the log line), with two changes. The main blast goes off at your feet (the ped's origin is about a
+  metre over them): #138 put it on the first surface the game finds from 1 km up whenever that was above your feet's
+  height minus 3 m, so under a roof, a bridge or a tree it went off on top of it. A ring blast takes the ground under
+  its spot only near your feet's height. And the blast is once per landing by a flag (`Jump::blasted`), not by the
+  landing time still being 0, which a frame with no time passed would have repeated.
+- Simulator: the Super Jump run (`KEROSENE_SIM_JUMP=1`) has 12 more checks for Explosive Landing: off, 10 m (the blast
+  at your feet and a ring of 4), protection through it, no second blast on a bounce, none for a hop, under a roof, 30 m
+  (size 3.5, a ring of 6 at 5.1 m), off again. #138's placement fails the roof check. The run's ground can be set
+  (`g_simGround`).
+- `addons.cpp`, API 1.2 (#102): Kyuhl's calls and design (appended to the table, `KEROSENE_NOT_IN_JOB` = 9, the job
+  marker that `guarded()` clears around every other call into an addon, the fiber check on Windows, the per-addon limit,
+  no event back to the addon that spawned), with these changes. Each spawn now goes the way the Vehicle Spawner, Ped
+  Spawner and Spooner go: the kind checked (Kerosene's lists, then the game; a ped the game only knows once requested is
+  checked again after loading), the model loaded, made, retried once after 250 ms, released; a ped or prop turned to the
+  heading after it's made. #102 called the create alone, so a model not yet in memory relied on the create's own wait,
+  a refused create wasn't retried, a ped's heading wasn't set and the model was never released. Added: `spawn_object`
+  (Kerosene has had an object create since 0.12.0, #106), `delete_spawned` (only the calling addon's own spawns, from any
+  fiber), `model_key` (Kerosene's lists first, so a model with a 0x key column gets that key), `model_kind`,
+  `get_player_position`, and `KEROSENE_ENTITY_OBJECT` (never in an event). The spawn event is marked for the caller
+  after it's queued (instead of a global set during the create, which another create on the worker could have taken),
+  an addon switched off and on keeps counting its live spawns, and jobs are no longer reported as slow callbacks
+  (they may `WAIT`, so every waiting job was logged). Settings: `addon_max_spawns` (1 to 512, 64).
+- Examples: Example Addon's Spawning page (a car, a ped, a prop, and deleting them); both examples check
+  `abi_major` instead of the whole table's size, so built with this header they still load on an older Kerosene.
+- Simulator: 29 checks for API 1.2 in the addon test (Kyuhl's, plus model_key / model_kind / get_player_position,
+  objects, a ped the game knows only once requested, a wrong kind refused before loading, headings, delete_spawned and
+  whose spawns it takes, the limit across a restart). Without the 0.12.1 changes 7 of them fail. The simulator's ViceHook
+  `spawnPed` makes a requested lazy ped, as `IS_MODEL_A_PED` already answered for it.
+- `player.cpp` (#85): Clear Wanted Level is a job. `dropStars` holds the cap at 0 with the wanted level disabled and
+  cleared every frame for 1 s (Never Wanted's hold, which got a chase to 0 in game where a bare clear only came down to
+  5), puts the cap back, watches 1.5 s and holds once more if the level returns; Turn Everything Off and Unload put the
+  cap back and stop it (`stopClearWanted`). Then `heat::clearNow` (Clear Heat's record clear, now callable from a job),
+  searched once more 1.5 s later if a chase left no heat yet. #85 used worldsmith's clear sequence (incident, law
+  records, the five kinds of heat, criminal status, police reports); #62's notes found that sequence changes nothing on
+  1.0.2.1 and that the game calls none of it when a heat ends, so it isn't used and worldsmith isn't credited for it.
+  The old description key is gone from every locale; the new texts are in all eight languages.
+- `wardrobe.cpp`, costume sets: `dressCostume` (when a piece goes into the MetaPed costume category, or is picked again
+  while on) takes off every costume head but its own, clears the head's place (masks, wraps, hats, helmets: `kHeadPlace`)
+  keeping what was there in `PedState::underCostume`, forgets the head's never-loaded memo (its kit came in with the
+  suit), puts the head on and tries once more after 0.5 s; a costume with no head puts back what the old head
+  replaced. `costumeOff` (Wearing Now's take-off, Jason and Lucia or any ped) takes the head off with the suit and puts
+  `underCostume` back where nothing else has that category now. The game's outfits pair heads by look, not item: the
+  black suit's NPC outfits wear its head as 82545BDC, a child of 45C56B41 with no record (the dist kits, checked).
+- `wardrobe.cpp`, story outfits: `g_given` holds every item Kerosene gives; `clearStoryOutfit` never keeps one as
+  `<lead>_story`, and `restoreStoryOutfit` forgets a kept hash that is such a piece, a catalog piece outside Outfits &
+  Uniforms, or a piece in one of the character's saved outfits (`storyOutfitHash`). In game the getter answered the
+  last refused give (1DB87671 after the Buzz Cut, 8C8642BF after the gloves).
+- Simulator: the main run has 8 more checks: costume sets (over a balaclava and a cap, a swap, a costume with no head,
+  the head missing, taken off, a wrap put on since) and a piece kept as the story outfit. 0.12.0's code fails 7 of
+  them.
+- Simulator: the Heat run (`KEROSENE_SIM_HEAT=1`) simulates the wanted level (a chase that keeps the crime until the cap
+  has been 0 for half a second) and adds 12 checks: a 4-star chase with heat, stars only, nothing, heat only, 6 stars,
+  police that never let go, and Turn Everything Off mid-hold. 0.12.0's Clear Wanted Level fails 9 of them.
+- `wardrobe.cpp`: `builtKey` falls back to the game's key builder (`metaped::pieceKey`) for items in neither the
+  catalog nor Extra Pieces, as `wearOnPed` already did; `exactly()` never builds a key for a head or body part
+  (`metaped::buildPart`). `composeStory` puts live pieces outside the catalog on by hand after the build (it used to
+  drop them from its list and still record them as Kerosene's), asks for their files right after the dress call, and,
+  for a whole outfit (`outfit`: `applyList`), puts them on together with `wearKeys`. `applyList` leaves a non-catalog
+  piece whose 1:1 token has a key to `exactly()` (an Extra Pieces kit piece's pack is only in that key), records the
+  outfit's live pieces that are on after the 1:1 pass as Kerosene's, and with a 1:1 list reports what `exactly()` left
+  different instead of the larger of that and the build's misses.
+- Simulator: a 0.12.1 block in the story wardrobe test (gloves and a balaclava by hash, keyless, refused by the
+  wardrobe): setup, Save Current As, the outfit with and without a 1:1 list, saving again, and a piece the game keeps
+  taking off. 0.12.0's code fails 7 of its 9 checks; with the rest of 0.12.1, all 837 checks of the main run pass.
+- `pl-PL.ini` (#141): An0th3r's translation of 0.11.1 (3,192 texts, 220 category names), merged into 0.12.1. On
+  merge: its 15 keys whose English has changed since are dropped and their texts translated again; the 812 texts
+  0.12.0 and 0.12.1 added are translated, so every text Kerosene has is in Polish but units and format-only texts
+  (as #141 left them); 642 of its texts had machine-translation slips and are rewritten (blips as "plamy" and "brody",
+  "(no matches)" as matchsticks, "on" as a date, guards told to fall in behind themselves, the Bounce rows' springs as
+  springtime...); heat is the game's own Rozpoznawalność (#141 had Obława, a manhunt), with the Heat page's texts
+  rewritten to match. Names from the game's own Polish text (`data.rpf/7d7a577c510459de`,
+  `story000.rpf/eaa7edd666888de9`): weapons, vehicles, places, animals and categories where another language's game
+  name confirms the same text entry (a category only for places and plain words: the game's own "Sit" is the command
+  "Usiądź"); clothing rebuilt from the catalog's own text keys like the other languages (`make_catalog_inputs.py`,
+  `gen_wardrobe2.py --zh` with ` (...)` and Krótkie / Długie), a run that reproduces all 6,311 English names and every
+  name the first method found. The 1,424 animation names (578 phrases, the scenario kinds, the sexes) and 118 animals
+  are translated. #141's README and TRANSLATING.md lines are in the 0.12.1 docs; its TRANSLATING.md line that any
+  locale file is a language is corrected (only the codes in `kLanguages` are offered).
+  - `i18n.cpp`: Polski in `kLanguages`, after Deutsch as #141 had it (a remembered option is kept by its text, and
+    Settings isn't remembered, so nobody's language moves); headings capitalised with Windows' pl-PL casing.
+  - `animations.cpp`: a search matches the shown (translated) name and group too (`matches`). Simulator: in Polish
+    "taniec" finds the 76 dances, "dance" still does, and in English "taniec" finds nothing (`anims::testSearchCount`).
+    840 checks in the main run.
+  - Credits: Settings > About > Translation (all nine languages), README, TRANSLATING.md, KNOWN-LIMITS.md,
+    INSTALL.txt and INSTALL-larp.txt. The release script's `$Langs` needs pl-PL for 0.12.1 (release_0.12.0.ps1 lists
+    the eight it packaged).
+- `zh-CN.ini` (#189): ReSerendipity's 388 texts and 18 `name.category` names, as written, with one changed:
+  `C56298D0AF146FFA` says 额外服饰 like the Extra Pieces page title it links to (#189 had 额外部件). Checked on merge: no
+  key en-US.ini doesn't have, no duplicates, every placeholder, escape and trailing space as in the English; with it no
+  English text lacks Chinese. Then the whole menu was dumped in zh-CN in the simulator and the English left read page by
+  page; what was left came from code that never translated, fixed here:
+  - `spooner.cpp`: Spooner > Controls' rows, descriptions and section headers (`kBinds`) have English keys now (37 new
+    texts in en-US.ini and zh-CN.ini, in #189's words: 翻滚 for roll, 解除附着 for detach); Spawn Last Again's
+    description is one format text; group and category links show `i18n::tr` / `name.category` names (`catName`, an
+    animal path part by part) and keep the English for Remember Options with `saveAs`. The camera rows were
+    Forward/Back/Left/Right/Up/Down: one English text is one key, and "Down" already meant a downed bodyguard (倒地),
+    so they say "Fly ..." now; `spooner_key_*` in settings.ini go by their ini names, which haven't changed.
+  - `peds.cpp`: Ped Spawner's category links use `i18n::name("category", ...)` (#189's 18 names were never read),
+    `saveAs` the English name.
+  - `ui.cpp`, `core.h`: `Menu::keyNames()` marks a List whose options are key names (`Item::rawOpts`): `valueText`
+    shows them as written ("None" translated). Used by Spooner > Controls. Simulator: the main run switches to zh-CN on
+    that page and reads Look Down's and Delete's keys (`ui::testRowValue`); without `keyNames()` they read 倒地 and 删除.
+    839 checks in the main run.
+  - Credits: Settings > About > Translation (all eight languages), README, TRANSLATING.md. KNOWN-LIMITS.md: the other
+    six languages lack 0.12.0's texts (about 450 to 540 each).
+
+## 0.12.0-alpha (2026-12-13)
+
+**Jason and Lucia train from the menu, the Spooner places objects, vehicles and peds from a free camera, a Sandbox
+page brings 24 toys, anything the game has spawns, goes on or is fitted by its hash, and the Wardrobe gets every piece
+the game's NPCs wear: strength, cardio and focus with max health and stamina; Spooner Mode on its own key, with an
+object browser in the camera, rotating and full controller support, and no more walking on the spot in it, the freecam
+or Noclip; Tornado, Black Hole, Vehicle Gun, Super Punch, Ground Slam and 19 more; Spawn by Hash for vehicles, peds,
+objects, clothing, parts and weapons; police, SWAT and military gear, novelty masks and animal costumes; masks the game put on stay on and
+save with your outfits; a restore point that brings back an invisible Jason or Lucia when nothing else does; Swap
+Character, and a way back when Match Body swapped you; BuckMe money you can spend; and Reset Kerosene, every setting
+and both characters back as they were.**
+
+<!-- highlights: Training Levels: strength, cardio, focus, max health and stamina | The Spooner: place objects, vehicles and peds from a free camera | The Spooner on a controller, with rotating and an object browser | The Sandbox: Tornado, Black Hole, Vehicle Gun and 21 more toys | Spawn by Hash: anything the game has, by its hash or name | Every piece NPCs wear, in the Wardrobe | Restore Character (Failsafe) and Reset Kerosene | Swap Character, and no more getting stuck as the other lead | BuckMe money you can spend (#53) | No more walking on the spot in the Spooner, the freecam and Noclip -->
+
+### Added
+
+- **Training Levels** (Player > Jason & Lucia > Training Levels, game 1.0.2.1). For each lead: Strength, Cardio and
+  Focus Level (1 to 4 as the Fitness app shows them, Lucia's strength to her special 5), Strength and Cardio Workouts
+  (0 to 3 toward the next level), the points of each, and Lock Current Strength / Cardio / Focus, kept in
+  `training.ini` across sessions. A level changed here sets the game's record, its statistic and, for strength, the
+  body type and muscle; save and reload once to see the new body. From Daniel210191's #134; asked for by
+  EgoHeroic (#168); works in game (2026-12-13).
+- **Health & Fitness.** Max Health, Max Stamina and Muscle / Weight for either lead, and your
+  health for the one you play. A strength or cardio level set from the menu gives or takes the +10 max health or
+  stamina the game's own workouts give. Max health and stamina and the reward per level from codeApe-7's #160; the
+  muscle and weight attributes and the setter Kerosene writes them with from Syarx's #100 (after worldsmith by
+  worldsmithh).
+- **Max Out Training.** Strength, cardio and focus at level 4 in one press, progress at zero; Lucia's special strength
+  stays. On #134 by Daniel210191 and #160 by codeApe-7.
+- **Levels at a glance.** Training Levels shows each lead's strength / cardio / focus levels beside their name (#134).
+- **Spawn by Hash** (Spawner > Spawn by Hash; Wardrobe > Clothing > Wear by Hash). Type or paste a hash or a name:
+  `0x8AB4E6C3`, `8AB4E6C3`, a 16-digit model key, a decimal hash, or `banshee`, `a_c_alligator_01`, "aviator". Type
+  Auto asks the game what it is (or force Vehicle, Ped / Character, Object / Prop, Clothing & Accessory, Vehicle Part,
+  Weapon, Vehicle Preset); Found names it before anything happens, or says why not ("the game has no model with this
+  key", "that's a vehicle, not a ped"). Then only what that kind can do: spawn a vehicle (the Spawner's rules), spawn or
+  become a ped (Model Changer's Wear Their Look or Become Them), spawn an object on the ground in front of you (Freeze,
+  Delete Last / All), wear a piece or take it off, or put it on the NPC Inspector's ped, fit a part to your vehicle in
+  the slot the game names, give a weapon, apply a preset. A name that matches several things lists them all (clothing,
+  weapons, parts, vehicles, peds); Recent keeps the last 20 between sessions (`spawn_by_hash.ini`). Works in game
+  (2026-12-13). A model key the
+  game doesn't answer for straight away is asked again with the model loaded (as the Ped Spawner loads before it
+  asks), so a model that isn't streamed in yet is still found; the answer is kept for the session.
+- **Objects.** Props spawn from the menu (Spawn by Hash, the Spooner, the Sandbox's Money Gun): the game's object
+  create, through Kerosene's own script slot as vehicles and peds are, with ViceHook's `spawnObject` as the fallback;
+  the create Kyuhl wrote for his Spooner (#106), after ViceHook's spawning notes.
+- **Spooner** (main menu, by [Kyuhl](https://github.com/Kyuhl), pull request #106; first released as his
+  [Spooner addon](https://github.com/Kyuhl/spooner-kerosene)). Place objects, vehicles and peds from a free camera, in
+  the spirit of Menyoo's Object Spooner. **Spooner Mode** has its own hotkey (Settings > Hotkeys: F6, F12 under darner,
+  Home under larp, End under Nerr, F9 under MiniXS, F1 under Vodka): a free camera with a crosshair and a box around
+  what's under it; left click selects an object, vehicle or ped (a map prop, traffic, or one you spawned), holding drags
+  it with the camera, the wheel pushes it nearer or farther (or flies faster), and Shift / Alt / Ctrl with the wheel
+  turn it. Keys for place on ground, freeze, level, copy, spawn again, attach and delete; every key can be changed on
+  Spooner > Controls. **Spawn:** objects from the new `objects.txt`, and every vehicle and ped in Kerosene's lists, at
+  the crosshair, settled on the ground. `objects.txt` is **not every object in the game**: GTA VI's lists of model names
+  are obfuscated, so it holds about 4,800 names read from the running game, each checked with `IS_MODEL_VALID`; Spawn by
+  Model Name takes any other name or key. **Selected:** exact position and rotation, frozen, collision, visible,
+  opacity, duplicate, delete. **Attach to Vehicle:** Solid (the default: the Spooner moves it with the vehicle every
+  frame, so other vehicles hit it) or the game's own attach (smooth, but other vehicles pass through). On merge: Spooner
+  Mode is never brought back at the start by Remember Options, Turn Everything Off, Unload and Reset Kerosene leave it,
+  Key Bindings stand aside while it's on (G, F, C, V and T are its keys), its settings are written off the game's
+  frame, and the mouse works under Vodka as under larp.
+- **Spooner on a controller.** Every pad Kerosene reads: the left stick flies, the right stick looks (finer near the
+  middle, faster the wider the view), LT / RT fly down and up, the left stick's click switches fast on and off; A selects
+  (hold it to drag), B deselects; LB / RB turn the selection by the Turn Step, d-pad up / down push a dragged thing
+  nearer or farther (else change the speed); X places on the ground, Start freezes, the right stick's click levels,
+  d-pad left copies, d-pad right attaches, View deletes (press it twice), Y opens the object browser. The bar at the
+  bottom shows the pad's buttons, in its own labels (Cross, Circle on a PlayStation pad), once you use it. The camera
+  eases in and out of moving, on the keyboard too.
+- **Rotating in the Spooner.** Hold LB with the right stick to turn the selection round (left / right) and tip it (up /
+  down), hold RB with it to roll it and push a dragged thing farther or nearer, up to 120 degrees a second and finer near
+  the stick's middle; a tap of LB / RB is one Turn Step. On the keyboard, Shift / Alt / Ctrl with the wheel (or Page Up /
+  Page Down) turn, tip and roll it. The selection's label shows how it stands (pitch / roll / yaw) while you turn it.
+- **The Spooner's object browser.** Tab (pad: Y) in Spooner Mode opens a panel where the menu sits, in the menu's
+  theme, without leaving the camera: **Recent** (the last 24 you spawned, kept between sessions), **Objects**,
+  **Vehicles** and **Peds** by category with their counts, and **Placed** (what the Spooner spawned or took over, with
+  how far away it is). Type to search the tab (every word, in any order: "cone road" finds the road cones); Enter / A
+  spawns at the crosshair, marked "Spawns here", and the browser stays open for the next one; on Placed, Enter / A
+  selects it and turns the camera to it, Delete / X deletes it. The sticks still fly and look while it's open; arrows,
+  d-pad, the wheel, Page Up / Down and Home / End move in it, Left / Right or LB / RB change tabs, Backspace / B go back,
+  Esc / Tab / Y close it. Only the rows in view are drawn, and they point into the lists instead of copying them, so it
+  costs next to nothing with all 4,760 objects.
+- **Sandbox** (main menu after the Spooner, by Gamen0ut, pull request #174; asked for by Randomx6hype in #126). 24
+  toys for the world around you, each with its own settings page: **Tornado** (forms 40 m ahead; what it reaches spins,
+  rises and is thrown out at the top; it wanders, follows you or stays put, drawn with the game's own dust and smoke),
+  **Black Hole** (opens where you look and pulls everything in; what reaches the core is deleted or piles up there;
+  Collapse closes it with a blast), **Vehicle Gun** (every shot also fires a vehicle of the chosen class the way you
+  aim; Launch Vehicle fires one without a gun), **Super Punch** and **Ground Slam**, **Telekinesis** (grab what you look
+  at and throw it), **Shockwave**, **Force Field** and **Gravity Inverter**, **Car Rain**, **Ped Rain** and **Meteor
+  Shower**, the **Freeze, Gravity, Ragdoll and Money Guns**, **Earthquake** and **Low-Gravity Cars**, and **Ejector
+  Seat**, **Dash**, **Fire Trail**, **Ignition Touch**, **Chain Explosions** and **Zombie Mode**. Your vehicle and your
+  bodyguards are never caught, and a story mission's peds and vehicles are never deleted. Shockwave, Ejector Seat and
+  the rest can go on a key with Key Bindings. On merge: the toys that act on the world by themselves aren't kept by
+  Remember Options (none starts at the next load), Turn Everything Off, Unload and Reset Kerosene stop them all, and
+  what the Sandbox made is cleaned up after a hot reload only in the same run of the game. Tested in game by Gamen0ut
+  (2026-12-12 to 2026-12-14, Vodka).
+- **NPC gear in the Wardrobe** (Wardrobe > Clothing > Extra Pieces, EXP). The 10,001 pieces only the game's NPCs wear
+  (5,887 men's, 4,114 women's), read from the game's 2,715 ped kit files, in the colours NPCs wear them: police and SWAT
+  armor, duty belts and holsters, tactical helmets, military and coast guard uniforms, security and work wear, the
+  animal costumes (furry suits) and their heads, named after what they are ("SWAT Torso Armor 1 (style 3)", "Police
+  Duty Belt 1", "Animal Costume 5 (style 1)"), each in its category and wearable on Jason, Lucia, any model and the NPC
+  Inspector's ped. Each goes on by the key the game itself uses for NPCs; when one loads or shows nothing, the piece's
+  other keys for the same look are tried and the one that shows is kept for the session. Asked for by TheAngryPenguin.
+  Shoes and the animal costume checked in game (Vodka); the rest in the simulator.
+- **Extra Pieces groups.** Extra Pieces opens with groups that gather pieces from every category (they stay in their
+  own lists too): **Tactical & Military Gear** (453: body armor, tactical, army and combat pieces, ski masks,
+  respirators), **Police & Security Gear** (159), **Novelty Masks** (79: the Senator Mask, Creepy, Old Person,
+  Caricature, Bigness, Luchador and Hockey masks), **Costumes** (64: the animal suits and the masks that are their heads,
+  the onesie, the bondage suit) and **Uniforms & Workwear** (144: hazmat suit, surgical mask, flight helmet, work wear). Spawn by Hash and Wear by Hash
+  find them by name, or by a group's name ("tactical military", "novelty masks"). Asked for by TheAngryPenguin.
+- **Peds in 27 categories** (Model Changer, Ped Spawner, Spawn by Hash). 2,540 peds: 2,236 people and 304 animals, sorted
+  by their names and the game's own ped data (personality, relationship group, loadout) instead of 809 in Mission &
+  Other (now 222). New lists: **Celebrities & Cameos** (Kodak Black `cs_tal_kb`, Sexyy Red `cs_tal_sr`, four cameos,
+  Jimmy De Santa), SWAT & Tactical, Military & Coast Guard, Security & Guards, Fire & Medical, Criminals & Prisoners,
+  Arcade Games, Beach & Water, Sports & Fitness, Nightlife & Entertainment, Shops & Retail, Food & Drink, Tattoo &
+  Salons, Trades & Labor, Drivers & Transport, Story Missions, Random Events, Exploration & Secrets and Mannequins;
+  mission peds the game calls gang members or cops join Gangs and Police & Law. 11 models that weren't listed:
+  player_story000_01 (Jason), cs_bret_vogel, cs_isabella, cs_jose_bermudez, cs_mister_mangrove, cs_party_exassist,
+  cs_yasmani_cabrera, ag_beuz_f_00, ag_beuz_m_00, ex_dtchdt_m_01, m_clb_tower_m_01. ESP groups follow (security, SWAT,
+  military and coast guard count as police). From DurtyFree's gta-vi-data-dumps (the game's ped data) and the Vice
+  Viewer VI name list.
+- **Ctrl+V pastes into every text box**: Spawn by Hash, Spawn by Model Name, the searches, names, coordinates. The
+  clipboard's first line, up to the box's 40 characters (a longer paste is cut, and a notification says so); other
+  Ctrl+letters no longer type a letter. From Gamen0ut's #121.
+
+- **Reset Kerosene** (Settings > Reset Kerosene, issue #101 by tomycrosound). **Reset Settings to Defaults** puts every
+  option back to how Kerosene comes: the switches, numbers and lists, Remembered Options, hotkeys and pad combos, Key
+  Bindings, the menu's position, size, colours, theme and language, NEW tags, Experimental Options, the Training Levels
+  locks and Body Shape. Effects are switched off first (Body Shape's own body back), ViceHook's Reload Plugins key goes
+  back to Insert, the files that hold them (settings.ini, training.ini, bodyshape.ini) are moved into
+  `Kerosene\backup\reset-<date>-<time>\`, and Kerosene reloads, so every option starts from the default it has built in;
+  until then nothing can write the old files back. With a ViceHook that can't reload plugins it finishes at the next game
+  start. **Reset Characters to Original** puts Jason and Lucia back as they were before Kerosene: Stay Undressed, Body
+  Shape and the training locks off, out of any model or character's look, each from their first good restore point.
+  **Reset Everything** does both. Each asks for a second press. Saved outfits, Saved NPCs, saved vehicles, places,
+  loadouts, Saved Character Looks, Spawn by Hash's Recent and the restore points stay; the game's own progress is never
+  set back.
+- **Restore Character (Failsafe)** (Player > Model Changer, and the Wardrobe). Kerosene keeps a restore point for Jason
+  and Lucia by itself: once a session when they're settled in your control, and again right before the first change
+  you make (a Wardrobe piece, Take Off Everything, an outfit, Wear Their Look, a model change, Character Looks, Body
+  Shape) if the look changed since. Every piece 1:1 with its key (a keyless piece gets the key the Wardrobe builds for
+  it), their wardrobe's worn pieces and their model, only from a whole look: a head and a body, never invisible, in a
+  character's look, as a model or mid-rebuild. Each lead keeps the latest point and the first good one, which later
+  sessions never replace, so a session that starts on a damaged save still has the good look. Kept in
+  `restore_point.ini` (a few KB, written in the background only when it changed), one log line per point, nothing on
+  screen, and no reads once the session's point is taken. Restore Jason / Restore Lucia (from the latest or the first
+  good point) works when the character is invisible and nothing else restores them: Stay Undressed and Wear Their Look
+  stand down, you're put back in the lead in their own body, their wardrobe goes back as it was, the game builds them
+  once from their story record, a head and body it leaves out go back on by their keys (else with their own model's
+  look 0, the #149 workaround), then every saved piece 1:1; the result is checked and kept as their clean look, and
+  you're told to save the game so the fix replaces the damaged look in your save. Restore Both Characters does both
+  leads (and Reset Kerosene's characters part, #101); Save Current As Restore Point keeps what you wear now. From the
+  reports of an invisible Jason in #149 by drako3333 and an invisible Lucia in discussion #140 by j4n3dyn4m1t3.
+- **Swap Character** (Player > Jason & Lucia). Swaps you to the other lead where you stand, the way the game's own
+  character swap does (on foot, in free roam, when the story lets you switch); the one you leave stays beside you as
+  your partner, and the row shows who you'd swap to. Before it, the only swap was Match Body's, and Bring Other
+  Protagonist, which only moves the other lead to you, was often pressed for it. A save keeps whoever you play when you
+  save, and the notice says so. From the reports of players stuck as Lucia on the Kerosene Discord.
+
+### Fixed
+
+- **No more walking on the spot in Spooner Mode, the Detached Freecam, Ghost Observer and Noclip** (in game, Vodka).
+  The left stick, the triggers and the pad's buttons still reached the game while your character was frozen, so they
+  walked (or drove) on the spot, and in Spooner Mode with the menu open WASD did too. Now the game gets none of the pad
+  in these modes (Kerosene's filter on the game's own pad reading leaves out the triggers and the left stick as well as
+  the buttons), nor the keyboard. In the freecam and Spooner Mode the right stick turns the camera itself (where the
+  game's pad reading can't be reached it still turns the game's camera, which they follow); in Noclip the game's camera
+  keeps the right stick. The freecam's right stick is curved like the Spooner's.
+
+- **BuckMe money you can spend** (Player > Cash & Bank, issue #53 by fulltunn101; pull requests #98 by realKarasu and
+  #125 by Størm). Add BuckMe wrote the number into the account's item: the balance showed, but the game refused purchases,
+  the ATM and transfers to family savings until a reload, and once the account's limit had risen with the story ($500,000
+  in Dantasstic's game) the number didn't show at all. Add BuckMe now pays in through the game's own transaction, as a
+  deposit (the steps of the game's cash credit, with the bank's currency definition, so the game itself spreads the money
+  over the account's slots), up to the account's own limit: "That's all BuckMe holds for now" says when it's reached, and
+  "the account is full for now" when nothing more fits. **Set BuckMe** is back: it raises the balance to the amount by
+  paying in the difference, and never lowers it (the game takes money out only through a spend or a transfer).
+  **Lock BuckMe** pays back what you spend the same way, as a job, waiting 10 s after a refill that didn't take so nothing
+  is paid twice. Your story character's account only (not a model's). Where the game's code isn't the expected one, the
+  rows are N/A instead of writing the number. Merged from #98 (the transaction, the account limit, Lock BuckMe) with #125's
+  call details (the new transaction's fourth argument passed as 0, the change record zeroed, the slot list checked);
+  left out: #98's Set BuckMe, which wrote the account down to $1 by hand before paying in (a hand-written balance is what
+  blocks the bank), and #125's fallback, which wrote extra money into the last bank stack (the savings account, per
+  `research/cash/NOTES.md`). Kerosene-VN's notes (Nihtmaere) on hand-written balances helped. Not checked in game yet.
+- **Match Body no longer leaves you stuck as the other character.** Wearing a woman's look as Jason (or a man's as
+  Lucia) with Match Body on swaps you to the lead whose body fits it, a real story swap. Nothing remembered it: Revert to
+  Yourself took the look off but left you the other lead, Restore Original Character said "You're already your own
+  character" (Lucia is one), and a save made then loaded you as Lucia with no button that swapped back. Now Kerosene
+  remembers the swap (in `state.ini`, across game runs) and undoes it: **Revert to Yourself** and **Restore Original
+  Character** take the look off and swap you back, Reset Kerosene's characters part ends on the lead you started as,
+  and the swap's notice says how to undo it. It's forgotten as soon as you're that lead again some other way (the
+  story's own switch, Swap Character, a reloaded save), so a swap the story makes is never undone. A swap that can't
+  happen now (in a vehicle, a mission) says why and is kept for the next press. A save made after a swap in an earlier
+  build has nothing remembered: Restore Original Character then names who you are and points to Swap Character.
+  Reported by players on the Kerosene Discord.
+
+- **A look without a head or body is never kept as the character** (#149 by drako3333, discussion #140 by
+  j4n3dyn4m1t3). After Wear Their Look, the way-back guard could store an invisible lead (only eyes, teeth and clothes)
+  as their clean look in `wear_look.ini`, and the way back then reported them "back exactly as they were" and put that
+  look back. Now the guard only keeps a lead with a head and a body, the way back repairs one without (by key, else
+  their own look 0) instead of keeping it, Original Outfit is never remembered from a worn look, a model or a broken
+  lead, and Restore Original Character on a headless or bodyless lead runs the repair instead of saying "You're already
+  your own character".
+- **No search in the background.** #134 searched the game's memory (up to 64 MiB) every few seconds even with no
+  Training page open and no lock; now it searches only while one is open or a lock is on.
+- **Locale-safe notifications.** Training's messages (#134) are translated once, not twice.
+- **Masks and the game's own pieces stay on, and save with your outfits** (TheAngryPenguin's report). A mask the game put
+  on (bought in its shop, from a mission) or an NPC piece was gone after any change made in the Wardrobe, after Put
+  Clothes Back, and after wearing a saved outfit, and Save Current As didn't keep it: the game rebuilds the look from
+  the wardrobe, and those pieces aren't in it or have no key in their record. Now they're put back by their key (or one
+  built for them) unless the new piece takes their place; outfits save every piece worn, whoever put it on, and wear
+  it back 1:1; Put Clothes Back after Take Off Everything brings back the game's pieces and the ones put on with
+  Kerosene too; Original Outfit is remembered 1:1. Opening and browsing the Wardrobe's pages takes nothing off (all 18
+  checked in the simulator).
+- **NPC gear that didn't go on** (in game, Vodka). Some Extra Pieces never loaded (the Bondage Suit: "didn't load. Try
+  again") and some were taken by the game but showed nothing (SWAT Torso Armor, Military Belt Gear: "nothing changed on
+  screen"): their keys named an item that holds no record of its own, or a family's top item no NPC wears. Every NPC
+  kit piece now goes on by the item that holds its record, the one NPC outfits reach first, and 577 kit table and story
+  pieces with the same fault by their record's holder. Keys carry the byte the game sets in its own (0x04), so a saved
+  piece matches what the game keeps.
+- **NPC gear that took 6 seconds and then didn't load.** The game only knows an NPC piece while the kit of a ped model
+  that wears it is registered; asking for the piece never brings that kit in. Its global kit is always in (the catalog
+  and about a third of the NPC pieces load at once). For the rest the Wardrobe now asks for the look of a ped model whose
+  kit defines the piece first, the way a ped of that model does, and keeps that kit registered while the piece is kept;
+  a piece the game can't know is never asked for, so nothing waits 6 s for nothing, and a piece whose kit didn't come
+  in says so.
+- **Extra Pieces slow to answer and taking pieces off** (in game, Vodka). A pick that didn't load held up the Wardrobe
+  for 6 s per item it could go on by, and every click on it queued another wait. Now all of a piece's items are asked
+  for together and waited for 6 s in all (only pieces the game knows: see above); a piece that didn't load fails at once when picked again this session and
+  says the game didn't load it earlier; a second click on a piece still loading is the same pick, and picking another
+  piece stops the wait for the first. A piece picked while it was already on was taken off as "nothing changed"; now it
+  stays on and the notification says it's already worn. Each pick gives one notification. The Extra Pieces pages work
+  out their lists once instead of going through all 11,379 pieces on every open, long pages have a search, and the page
+  in view isn't rebuilt after each piece goes on.
+- **Animal costumes without their heads.** The game's animal suit has no head of its own: the NPC outfits that wear one
+  put a novelty mask on with it. Animal Costume 1 (styles 2 and 3), 5 (style 2) and 6 (style 1) now go on with their
+  head, in place of any mask you had on ("with its head"), and the heads are listed as "Animal Costume N Head" in
+  Costumes and Novelty Masks. The game gives the other three no head.
+- **Six animals that don't exist** (the a_c_* models from an old name list, such as a_c_alligator_01) are gone from the
+  lists; the game's own are the cr*_ models (DurtyFree's ped data). An animal in Wear Their Look no longer counts as a
+  man's body.
+- **Wardrobe memory and lag over a long session.** A kit registered for an NPC piece stayed in the game's memory for the
+  rest of the session (up to 24, each asked for every 3 s); now it's let go once none of its pieces has been worn for
+  2 minutes, and registered again when one is picked. Put Clothes Back puts back a piece the game had put on with no key
+  in its record (a kit piece) instead of counting it as one that didn't load. The Peds page and Saved NPCs read
+  saved_npcs.ini once instead of once per slot (with the Peds page open, up to 200 reads a second). Dressing Jason or
+  Lucia no longer writes to freed memory when the game despawns them during the change. Training Levels' search for a
+  lead it can't find (a lock for a lead who isn't loaded) waits longer between passes, 2 s up to 30 s, instead of
+  reading 64 MiB of game memory every 2 s for the rest of the session.
+- **install.bat and update.bat work with a ^ in a folder's name.** A larp, Vodka or mods folder pasted, dragged in or
+  found with a ^ in its path (`C:\Games^1\larp`), or a zip extracted into one, reached the installer's checks with each
+  ^ doubled, so it said the folder wasn't larp's or couldn't copy there; update.bat had the same trouble handing such a
+  folder to install.bat. Now every path arrives exactly as it is. A path pasted with spaces before it works too, and
+  install.bat waits for foxhound and Ocean Drive to close (they load from VIctory's mods folder) as it does for VIctory.
+
+### Changed
+
+- **Release builds leave out the developer lab.** The lab (`lab.run` commands for testing in a running game) shipped in
+  every build: a part that takes commands from a file, captures the screen and presses keys is what antivirus engines
+  flag a DLL as remote-control malware for (the 0.11.1 report on VirusTotal), and every player's game looked for
+  `lab.run` every 3 seconds. Now only a developer build has it (`build.bat lab`, or `build_lab.cmd`), and `release.bat`
+  refuses a `Kerosene.asi` that still has it. Nothing in the menu changes. A `lab.run` left in your Kerosene folder is
+  ignored, and ViceHook.log says so once.
+- **Every file in the zips now says who made it and which version it is.** `Kerosene.asi`, `ViceHook.dll` and the larp
+  loader (`xinput1_4.dll`) had no publisher, product name or version, which antivirus engines count against an unknown
+  DLL. Now Properties > Details shows each one's name, version, makers, MIT license and source link, and Kerosene's
+  matches the version in its menu. The loader names ViceHook, not Microsoft (ViceHook 0.3.5, in both zips).
+- **install.bat no longer asks PowerShell to bypass its execution policy.** The flag did nothing there (the policy
+  covers script files, never the short commands the installer runs), but it is one of the phrases antivirus engines
+  flag a .bat file for. The installer works exactly as before.
+
+### Developer notes
+
+- The menu for the website: `docs/menu.json` is the whole menu as the code builds it (every page from the main menu,
+  each row's English label, description, kind, value, EXP / N/A and NEW of this release series), written by the
+  simulator (`KEROSENE_SIM_DUMP=json`, `menuExportJson` in `tests/sim/dump_test.cpp`) through `tools/export_menu.sh`.
+  The website's menu replica and its "What's in it" are built from it; run the script before a release when the menu
+  changed.
+- Restore failsafe: `src/failsafe.cpp` (`failsafe::tick`, `beforeChange`, `health`, `restoreNow`); hooks are one line
+  each in `wardrobe.cpp` (the change entry points, `rememberOriginal`, `buildKey` / `wearExactly` wrappers),
+  `wearlook.cpp` (`start`, the guard's clean state, `restoreLead`'s result; `lookLeft`, `standDown`, `adopt`),
+  `game.cpp` (`setPlayerModel`, `playAsNpc`), `bodyshape.cpp` (`touch`) and `peds.cpp`. Simulator: the restore failsafe
+  block after the Wear Their Look tests.
+- The lab: `src/lab.cpp` compiles only with `KEROSENE_LAB` (Windows); without it `lab::tick` is a one-time check for a
+  leftover `lab.run`. `build.bat lab` passes `/DKEROSENE_LAB` (the argument only: an environment variable can't slip it
+  into a release, since `release.bat` hands its environment to `build.bat`); `build_lab.cmd` runs that. `release.bat`
+  step 1b fails if `build\Kerosene.asi` holds the import names `SendInput`, `PrintWindow` or `StretchBlt` (only
+  `lab.cpp` uses them). The release `Kerosene.asi` no longer imports `SendInput`, `PrintWindow`, `StretchBlt`, `GetDC`
+  or `CreateCompatibleBitmap`.
+- Version info: `src/Kerosene.rc` (a `VERSIONINFO` made from `src/version.h`, so a version bump needs nothing else;
+  `version.h` skips its `#pragma once` under `RC_INVOKED`). `build.bat` compiles it with `rc.exe` (Windows SDK, on the
+  path in a VS developer prompt) into `build\Kerosene.res` and links it in; with no `rc.exe` it builds without and warns.
+  ViceHook 0.3.5 (`larp-support`): `src/version.h` is its version (`kHookVersion` in `core.cpp`, now 0x000305, and the
+  `VICEHOOK_VERSION_STRING` its `build_and_publish_vicehook.cmd` prints), and `src/version.rc` / `loader/xinput1_4.rc`
+  are in CMake's sources for `ViceHook` and `ViceHookLoader`. `release.bat` step 2b fails unless `Kerosene.asi`'s
+  ProductName is Kerosene and its FileVersion and ProductVersion are `KEROSENE_VERSION_STRING`, and both ViceHook DLLs
+  have ProductName ViceHook (Windows' own reader, as Properties shows it).
+- install.bat and update.bat (0.12.0): a path reaches a CALL as `"%%NAME%%"`, never `"%NAME%"` (CALL doubles every
+  `^` in its text and expands `%%NAME%%` after that); a FOR variable or `%1` goes into a variable first (`set
+  "KS_F=%%~fF" & call :x "%%KS_F%%"`; no variable named after a FOR letter on that line). update.bat starts install.bat
+  without CALL: its command line is in variables, run with delayed expansion as `cmd /d /c ""!KS_I!" ... "!KS_ARG!""`,
+  and `/list` lines reach `:add_copy` in `KS_1`..`KS_5`. No `-ExecutionPolicy` anywhere in the zips' scripts:
+  `release.bat` refuses one, and `tests\installer` checks it (U16). Tests C1 to C4: a ^ in a named, searched, zip and
+  updated folder (`:runq` starts install.bat the way update.bat does).
+- NEW tags: 0.12.0 is a new release series, so the 0.11.x tags no longer show; the Spooner and Sandbox pages are new
+  (`Menu::newIn`, NEW on their home rows until opened), and Training Levels, Swap Character, Restore Character
+  (Failsafe), Reset Kerosene, Spawn by Hash and the Spooner Mode hotkey are new rows. `KEROSENE_SIM_NEW` checks the
+  0.12.0 tags across two sessions.
+- BuckMe: `wallet::bankCreditSupported`, `creditBank`, `topUpBank` and `guardedBankPay` in `wallet.cpp` (seven
+  signature-checked RVAs, SEH-guarded, the same as #98 and #125); Add / Set / Lock BuckMe in `player.cpp` (`buckChange`,
+  `moneyLockTick`). Lab: `wallet bank pay N` and `wallet bank topup N`. `wallet::add` / `set` on the Bank bucket stay for
+  the lab only.
+- Lead swap: `game::swappedFrom` / `noteSwap` / `homeLead` / `swapBack` in `game.cpp` (`swapped_from` in `state.ini`,
+  dropped by `transformTick` once you're that lead again); `wearlook::start` notes Match Body's swap, `revert` and
+  `swapBackSaying` undo it, `peds::restoreOriginal` calls it after the look is off, `failsafe::restoreBothNow` ends on
+  `homeLead()`. Swap Character is `player.cpp` (`swapCharacter`, `testSwap`). Simulator: in the Match Body block.
+- `tests/sim`: the character attribute natives (0x0CDE8ACB5D22736D, 0x5BEA2E0B99571F5A, 0xC9441974E6FA0BD7) and the
+  ped's attribute ranks are simulated; `training_test.cpp` checks the rewards, Max Out Training and an idle search.
+  #160's promotion requests need a ViceHook export no release has (`requestStoryWorkout`), so only its attribute map
+  and research were taken; #100's Fitness page (muscle, weight, body type, Apply Body Now) isn't merged, only its
+  setter and character keys are used. `research/training/NOTES.md`, `release/THIRD-PARTY.txt`.
+- Wardrobe: `tools/re/wardrobe_audit/scripts/npc_kits.py` decodes the ped kit files (`character_kits_streamed.rpf`,
+  `.#kit`, a PSO-like resource: piece definitions with item id, parent, MetaPed category and records of pack, tint and
+  drawable, and the outfits as item and pack) into `npc_kit_items.json`; `tools/re/gen_wardrobe2.py` writes them to
+  `src/wardrobe_catalog.inc` as kind 4 with `kThemes` / `kThemeItems` for the groups (catalog rows, ids and string
+  numbers unchanged). `wardrobe.cpp`: `builtKey`, `keepWorn` (and Put Clothes Back), keyless pieces saved as keys,
+  `extra()` indexed. `research/wardrobe/NOTES.md`. Simulator: the groups, kit pieces on by their keys, every page
+  opened with a keyless mask on, Put Clothes Back before and after Take Off Everything.
+- Peds: `tools/gen_ped_categories.py` rebuilds `data/peds.txt` and `src/models_default.inc` from the model names and
+  DurtyFree's gta-vi-data-dumps `peds.json`, naming 2,164 of its unnamed records from the Vice Viewer VI name list;
+  `src/ped_bodies.inc` regenerated. `KEROSENE_SIM_KITS` points the simulator at another ped name list.
+- NPC kit loading (research/wardrobe/NOTES.md, KIT_LOADING_RE.md, KIT_LOADING_DATA.md): the game resolves a MetaPed item
+  only through its item database, filled by registered kits (the global character_kits_streamed.zmt always; a ped
+  model's kit while a look of it is asked for). `npc_kits.py` writes kit_pins.json (kKitPins), kit_record_holders.json
+  and the costume heads (kKitWith); `wardrobe.cpp` ensureKit / keepPin / pinTick / pinsInUse, `looks::pinKit`.
+  Simulator: `metaped::simUnregistered`, `looks::simPin`.
+- Reset Kerosene: `src/reset.cpp` (`resetkero::buildMenu`), `util::holdFiles` (writes to a moved-aside file dropped until
+  the reload), `ui::vhReloadable`, `bodyshape::resetAll`, `failsafe::restoreBothNow` / `havePoint`. Simulator: the main run
+  (no reload export: finishes at the next start) and the keybinds run (the reload asked for).
+- Credits: TheAngryPenguin (the NPC gear, masks and costumes, and the mask report); drako3333 (#149) and j4n3dyn4m1t3
+  (discussion #140), the invisible Jason and Lucia behind Restore Character (Failsafe); tomycrosound (#101), Reset
+  Kerosene; DurtyFree's gta-vi-data-dumps and the Vice Viewer VI name list (the ped categories). Daniel210191 (#134), codeApe-7 (#160), Syarx (#100); research: worldsmith by worldsmithh, and the Game
+  Modes and Shared script listings on leonidapedia.wiki that #160 checked its field map against. Asked for by EgoHeroic
+  (#168). Gamen0ut (#121, Ctrl+V; #174, the Sandbox, asked for by Randomx6hype in #126). realKarasu (#98) and Størm (AC-Storm-YT, #125), BuckMe through the game's own
+  transaction; fulltunn101 (#53) and Dantasstic, the BuckMe reports; Nihtmaere (Kerosene-VN), the notes on
+  hand-written balances. Players on the Kerosene Discord, stuck as Lucia after Match Body (Swap Character). Kyuhl (#106): the Spooner,
+  and the object create written first for it (`vspawn::object`, `game::createObject`, shared by Spawn by Hash, the
+  Spooner and the Sandbox).
+- Spooner: `src/spooner.cpp` (from #106; `spooner::tick` after `freecam::tick`, `drawHud`, `off`, `recoverAfterReload`,
+  `shutdown`), `data/objects.txt`, `ui::Hotkey::Spooner` (`spooner_key`, inserted before Reload Plugins with an
+  automatic key on every layer), `game::rotUnitsKnown`. Its pages set `Menu::remember = false`; its own settings are
+  `spooner_*` keys in settings.ini, and `spooner_active` in state.ini (the hot-reload recovery freecam and Noclip use).
+  Simulator: the Spooner block (F6 on and off, flying, the page, its settings, the Hotkeys row, the object browser by
+  keyboard) and the pad run (`KEROSENE_SIM_PAD=1`, now in `run_sim.sh`: flying, looking, the dead zone, the browser,
+  rotating). The object browser: `Browser`, `browserRebuild`, `browserInput`, `drawBrowser` in `spooner.cpp`, drawn with
+  `ui::panelLook()` / `panelHGrad` / `fitText` / `textWidth` (the theme in effect) and `ui::padButtonName`; Recent is
+  `spooner_recent` in settings.ini.
+- Pads: `pads::keepCameraPad(rightStick)` / `cameraPadKept()`. The GameInput `GetGamepadState` stub (v2, 147 bytes, its
+  nasm source in `pads.cpp`) zeroes the triggers and left stick while `zeroUntil` (+48) and the right stick while
+  `zeroRUntil` (+56) is ahead; an older copy's stub after a hot reload is told apart (`kStubV1`) and replaced by one that
+  calls what it called. The emulated Xbox pad leaves them out too.
+- Sandbox: `src/sandbox.cpp` (from #174; `sandbox::tick` after `world::tick`, `reset` in Turn Everything Off, Unload
+  and Reset Kerosene, `recoverAfterReload`), `research/sandbox/NOTES.md` (what each toy is built on, the particle
+  effects). `sandbox_state.ini` lists what it made, with the game's process id, for the cleanup after a hot reload.
+  Simulator: the Sandbox block (the page, Meteor Shower on and off, Remember Options, the reload cleanup).
+- Spawn by Hash (`src/hashspawn.cpp`) goes through each kind's existing path: `vehicles::spawnKey`, `peds::spawnKey` /
+  `becomeKey`, `wardrobe::wearItem` / `takeOffItem`, `vshop::fitByHash` (the slot from the game's item-slot native
+  0xAC7E989CA0303B7A), `weapons::giveMe`, `vpresets::applyKeepingBody`; objects through the new `vspawn::object` and
+  `game::createObject` (task type 0x5A67CA801EB43EC7, VI_CREATE_OBJECT_ASYNC, ViceHook's `docs/SPAWNING.md`).
+  `tests/sim/hashspawn_test.cpp` (`KEROSENE_SIM_HASH=1`, then `=2`): parsing, every kind, the page's actions, objects,
+  Recent across a restart, and every native's cell count (the Mod Shop's four-cell fit excepted, as in game).
+
 ## 0.11.1-alpha (2026-12-12)
 
 **Smooth again with Kerosene loaded: no more stutter after Wear Their Look, no more hitches on a steady beat, and one menu
@@ -363,7 +2096,7 @@ the Spawner (two independent sources agree: the game's model table and DurtyFree
 were the versions (police, taxi, lifeguard, special kits) and the parts. Thanks to [Gamen0ut](https://github.com/Gamen0ut)
 ([#133](https://github.com/ACDevkit/Kerosene/pull/133): the game's own slot and part lists the Mod Shop is built on,
 checked in game; co-author), [fraustiz](https://github.com/fraustiz) ([#128](https://github.com/ACDevkit/Kerosene/issues/128):
-the request and the method, from menyoo-dx12), [kellne](https://github.com/kellne) ([#86](https://github.com/ACDevkit/Kerosene/issues/86):
+the request and the method), [kellne](https://github.com/kellne) ([#86](https://github.com/ACDevkit/Kerosene/issues/86):
 tuning, colours and the missing versions) and [Maksim1235678901](https://github.com/Maksim1235678901)
 ([#130](https://github.com/ACDevkit/Kerosene/issues/130): Auto Repair turning turrets back).
 
@@ -1202,6 +2935,7 @@ Developer notes
 - Simulator: `KEROSENE_SIM_REMEMBER=1`, `=2`, `=3` run three sessions on one Kerosene folder (`run_sim.sh` runs them):
   on by default, what's written, what comes back and when, a list found by its text, a value changed outside the menu,
   Forget, switched off and still off after a restart. 36 checks.
+
 ## 0.10.2-alpha (2026-12-10)
 
 **Vehicle Mods, every controller, WASD with the menu open and update.bat.** Every controller works in the menu and the game with nothing to install, W and S keep driving under larp (the menu left larp's F5), darner loads Kerosene again, and the installer asks one simple question. Also new: MiniXS and bandaid.
@@ -1315,6 +3049,7 @@ Developer notes
   `KEROSENE_UPDATE_FEED`).
 - Logs: `pads:` and `keyboard:` lines say how input reaches the menu and the game; `vehicle mods:` lines say what was
   painted or fitted, and `vmods:` the paint catalog count per slot.
+
 ## 0.10.1-alpha (2026-12-09)
 
 **Nerr and Vodka, play as or copy any NPC, Saved NPCs, Infinite Fuel and Focus, Criminal Profile, Relationship, six

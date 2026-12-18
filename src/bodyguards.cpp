@@ -2506,7 +2506,8 @@ int buildMenu() {
         spawnSquadRow(m);
         m.val([] { return util::fmt("%d / %d", alive(), kMax); })
             .action("Spawn One Bodyguard", "Hire a single guard.", [] { spawn(1); })
-            .action("Recruit Aimed Ped", "Aim at any ped (not police), open the menu and press this (within 20 s): it joins you as a bodyguard.", [] {
+            .action("Recruit Aimed Ped", "Aim at a ped (not police), open the menu and press this within 20 s: they "
+                                         "join you as a bodyguard.", [] {
                 if (int(g_guards.size()) + g_pending >= kMax) return util::notify("You already have %d bodyguards", kMax);
                 const Handle t = wd::recentAimedPed(20.0);
                 if (!ent::isPed(t) || pd::isPlayer(t)) {

@@ -138,6 +138,7 @@ bool keyTaken(int vk, int mods, int except, std::string* why) {
         return true;
     }
     if (settingsm::hotkeyUses(vk, why)) return true;
+    if (input::keyUsed(vk, mods, why)) return true;  // an addon's hotkey (0.13.5)
     for (size_t i = 0; i < g_binds.size(); ++i)
         if (int(i) != except && g_binds[i].vk == vk && g_binds[i].mods == mods) {
             *why = util::fmt(i18n::tr("%s already runs %s").c_str(), keyText(g_binds[i]).c_str(), describe(g_binds[i]).c_str());
@@ -151,6 +152,7 @@ bool keyTaken(int vk, int mods, int except, std::string* why) {
 }
 bool padTaken(int combo, int except, std::string* why) {
     if (settingsm::hotkeyUsesPad(combo, why)) return true;
+    if (input::padUsed(combo, why)) return true;  // an addon's hotkey (0.13.5)
     for (size_t i = 0; i < g_binds.size(); ++i)
         if (int(i) != except && g_binds[i].pad == combo) {
             *why = util::fmt(i18n::tr("%s already runs %s").c_str(), padText(g_binds[i]).c_str(), describe(g_binds[i]).c_str());
@@ -246,6 +248,12 @@ bool keyUsed(int vk, int mods, std::string* who) {
         }
     return false;
 }
+int padCombos(int* out, int max) {
+    int n = 0;
+    for (const Binding& b : g_binds)
+        if (b.pad && n < max) out[n++] = b.pad;
+    return n;
+}
 bool padUsed(int combo, std::string* who) {
     if (combo <= 0) return false;
     for (const Binding& b : g_binds)
@@ -315,11 +323,8 @@ int buildMenu() {
 
     ui::get(g_menu).rebuild = [](ui::Menu& m) {
         m.action("Add Binding",
-                 "Bind a key, a combination such as Alt+E, or two pad buttons to any row of the menu: press this, go to "
-                 "the row on any page and press Enter (on a link, Right binds the page), then press the key or hold one "
-                 "pad button and press another. With the menu closed it then does what Enter does there: Speed Boost, "
-                 "God Mode on and off, a list's next option, a number's next step, a page to open. Letters and digits "
-                 "work too (they're the game's keys as well: see Keep From Game).",
+                 "Put any menu row on a key, a combo like Alt+E, or two pad buttons. Press this, pick the row "
+                 "(Enter), then press the key. With the menu closed it does what Enter does there.",
                  [] { startAdd(); })
             .val([] {
                 if (ui::pickingRow()) return i18n::tr("Pick a row...");
@@ -335,11 +340,8 @@ int buildMenu() {
                 .val([i] { return valid(int(i)) ? i18n::tr(kWhenNames[g_binds[i].when]) : std::string(); });
         }
         if (g_binds.empty()) m.info("No key bindings yet", "Add Binding above.");
-        m.info("How They Run", "With the menu closed, not while you type. An action runs; a switch flips (a notification "
-               "says on or off); a list steps to its next option; a number steps up, back to its lowest past its highest; "
-               "a link opens the menu on its page; a row that asks for a name or a key opens the menu on it. On a pad: two "
-               "buttons held together, as the hotkeys (the game gets the buttons too). A key a hotkey, the emulator or "
-               "ViceHook uses can't be a binding's.");
+        m.info("How They Run", "Works with the menu closed: an action runs, a switch flips, a list or number steps "
+               "on, a link opens its page. A key already used by a hotkey, the emulator or ViceHook can't be used.");
     };
 
     ui::get(g_editMenu).rebuild = [](ui::Menu& m) {
@@ -354,8 +356,8 @@ int buildMenu() {
         keep = b.keep;
         mods = b.mods;
         m.info("Runs", "The row this binding runs, and its page.", [] { return valid(g_edit) ? describe(g_binds[size_t(g_edit)]) : std::string(); });
-        m.action("Key", "Press this, then the key, with Ctrl, Alt or Shift held for a combination (Alt+E). Esc: no key; "
-                 "Backspace cancels. Right clears it.",
+        m.action("Key", "Press this, then the key, holding Ctrl, Alt or Shift for a combination (Alt+E). Esc: no "
+                 "key. Right clears it.",
                  [] { if (valid(g_edit)) askKey(g_edit, 0, Binding()); })
             .val([] {
                 if (g_waitRow == 0 && ui::capturingKey()) return i18n::tr("Key or 2 pad buttons...");
@@ -372,8 +374,8 @@ int buildMenu() {
                 ui::refresh();
             }, "Clear Key");
         m.list("Modifier", &mods, modNames(),
-               "Held with the key: the binding runs with exactly these held, so E and Alt+E can run different rows (E "
-               "alone also runs with Shift held to sprint, unless Shift+E has a binding of its own).",
+               "Keys held with it. E and Alt+E can run different rows; E alone still works while Shift is held to "
+               "sprint.",
                [] {
                    if (!valid(g_edit)) return;
                    Binding& x = g_binds[size_t(g_edit)];
@@ -388,8 +390,8 @@ int buildMenu() {
                    save();
                })
             .noWrap();
-        m.action("Pad Combo", "Press this, then hold one pad button and press another (B alone cancels). Esc: no pad combo. "
-                 "Right clears it. The game gets the buttons too.",
+        m.action("Pad Combo", "Press this, then hold one pad button and press another (B alone cancels). Esc: no "
+                 "combo. Right clears it. The two buttons don't reach the game.",
                  [] { if (valid(g_edit)) askKey(g_edit, 1, Binding()); })
             .val([] {
                 if (g_waitRow == 1 && ui::capturingKey())
@@ -407,18 +409,16 @@ int buildMenu() {
                 ui::refresh();
             }, "Clear Pad Combo");
         m.list("When", &when, {kWhenNames[0], kWhenNames[1], kWhenNames[2]},
-               "Always, only on foot, or only in a vehicle (any seat). On Foot / In a Vehicle let one key do two things: "
-               "bind E to an action in a vehicle and the game keeps its own E on foot.",
+               "Always, only on foot, or only in a vehicle. Lets one key do two things: E runs your row in a vehicle "
+               "and stays the game's E on foot.",
                [] {
                    if (!valid(g_edit)) return;
                    g_binds[size_t(g_edit)].when = when;
                    save();
                });
         m.toggle("Keep From Game", &keep,
-                 "On: while the binding can run (see When), the game doesn't get its key (a combination: while its Ctrl, "
-                 "Alt or Shift are held), so it only runs the row. Off: the game gets it too. Needs the layer's keyboard "
-                 "filter (the one that lets WASD through with the menu open): where there's none, the game always gets "
-                 "the key. Pad buttons always reach the game.",
+                 "On: the game doesn't get the key while the binding can run, so it only runs your row. Needs the "
+                 "layer's keyboard filter; without one the game always gets it.",
                  [] {
                      if (!valid(g_edit)) return;
                      g_binds[size_t(g_edit)].keep = keep;
@@ -445,6 +445,11 @@ int buildMenu() {
 
 void tick(double) {
     if (g_binds.empty() || ui::isOpen() || ui::textInputActive() || ui::capturingKey() || ui::pickingRow()) return;
+    // Spooner Mode (0.12.0, Kyuhl's #106) has the keyboard: G, F, C, V, T and the rest are its own there, so a binding on
+    // one of them (G for God Mode) would fire as well
+    if (spooner::active()) return;
+    // 0.13.5: an addon's own screen has the keyboard (input_capture): its keys are that screen's
+    if (input::keyboardCaptured()) return;
     bool anyWhen = false;
     for (const Binding& b : g_binds) anyWhen = anyWhen || b.when != Always;
     const bool vehicle = anyWhen && inVehicle();

@@ -3,8 +3,7 @@
 These need a native function GTA VI 1.0.2.1 doesn't have, or one nobody has found yet. The rows are in the menu,
 marked **N/A**, and say what to use instead.
 
-- Liveries. Custom paint and nitrous are in Vehicle > Vehicle
-  Modifications (Vehicle Mods, since 0.10.2): they fit the game's own mod items with the four-cell fit (vehicle, item, false). Paint is matched to the
+- Vehicle paint, liveries, parts and nitrous (they work: Vehicle > Vehicle Modifications since 0.10.2, Mod Shop since 0.11.1). They fit the game's own mod items with the four-cell fit (vehicle, item, false). The limits that remain: paint is matched to the
   nearest of the game's own paints (about 4,000 in 1.0.2.1), so an exact RGB value can land a shade off. A vehicle with
   no mod component (some can't be modded) ignores the calls: the menu says so. Mod Shop (0.11.1, build 1.0.2.1 only):
   Full Upgrade picks the highest "Stage" / "Level" by name, else the last part listed, which may not be the strongest
@@ -16,17 +15,47 @@ marked **N/A**, and say what to use instead.
   checked in game here.
 - Police Siren (#126): traffic and NPCs don't pull over for it. A police car's siren is the engine's own code with its
   parts; no native makes ambient drivers react to another vehicle's siren.
+- Spawning many peds (0.13.1): the game has room for only so many people and animals at once. With about 120 spawned,
+  a new one may not be made: Kerosene waits 12 s, then says the game may have no room (Ped Spawner > Delete All Spawned
+  frees it). It never asks for that one again, and if the game makes it later anyway, it's removed at once (ViceHook.log:
+  "was made after all: removed"), so nothing you didn't ask for appears. Before 0.13.1 such a spawn could land later,
+  two or three times, as people and animals nobody spawned. Vehicles and Spawn by Hash objects work the same way.
 - Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Spawner >
   Ped Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
-  model's own kit, still to be mapped. Paint, nitrous, Unlimited Nitrous and Refill Nitrous were checked in game
-  (2026-12-11, under Vodka).
-- Wardrobe for NPCs, spawned peds and models you became (0.10.0, EXP, build 1.0.2.1 only): NPC Inspector > Clothing, Peds >
-  Spawner > Clothing and the Wardrobe while you're a model work on the ped's live look through the game's own loader.
   The catalog is Jason's and Lucia's: a piece made for another body may not show (the notification says so). The game
   can dress an ambient ped again when it reloads it (peds you spawned keep their clothes). Put Clothes Back only knows
   the look from before Kerosene's first change in this session; a piece whose key the game's record doesn't hold, and
   that isn't in the catalog, can't be put back. Outfits are per model name. Hair and brow colours only show on the
   catalog's hairstyles (most peds' own hair isn't one): put a hairstyle on first.
+- Reset Kerosene (0.12.0, Settings): Reset Settings to Defaults reloads Kerosene through ViceHook's plugin reload (the
+  same as Reload Plugins); with an older ViceHook.dll that can't, the defaults come at the next game start, and nothing is
+  saved to settings.ini until then. Your old settings are in `Kerosene\backup\reset-<date>-<time>\`: copy them back with
+  the game closed to undo. Reset Characters to Original uses the restore points (Restore Character (Failsafe)): Jason and
+  Lucia go back to the first whole look Kerosene saw of them, which is their look from before Kerosene only if Kerosene
+  0.12.0 saw them before you changed them; with no restore point yet they aren't changed (you're told). The game's own
+  progress (cash, training levels, story) is never reset.
+- NPC gear in Extra Pieces (0.12.0, EXP): the pieces come from the NPCs' kits and are made for their bodies. One marked
+  "big body" is cut for a larger model and may not show, or show oddly, on Jason or Lucia; the game decides. A piece
+  that still shows nothing after its other keys are tried says so ("nothing changed on screen"). Most NPC pieces need
+  the kit of a ped model that wears them: the first one from a kit takes a few seconds while the game reads that kit, and
+  Kerosene keeps the last 24 kits registered; a piece whose kit doesn't come in within about 8 s says so. An animal costume's
+  head is a separate mask ("Animal Costume N Head", in Costumes): the four suits the game's outfits give a head put it
+  on with them, and since 0.12.1 the suit and its head are a set: the head takes the place of any mask, balaclava, hat or
+  helmet (kept, and put back when the suit comes off, where nothing else has taken that place), another costume takes the
+  old head off or swaps it, and a costume picked again puts a missing head back. Animal Costume 1 (style 1), 5 (style 1)
+  and 6 (style 2) have no head in the game; the game's NPCs also wear gloves and shoes with some suits, which Kerosene
+  leaves to you. Costume sets are checked in the simulator, not yet in game. The women's
+  animal costume is in no kit, so it has no item id and isn't listed (the men's is). There are no radios in any kit. An
+  item that comes in several packs is listed once per pack, with the same name and a style number. The
+  game's own pieces (a shop or mission mask) are kept over a Wardrobe change, Put Clothes Back and saved outfits by
+  their key or one built for them; one the game has no key for on that body can't be put back (the log names it).
+- **Body Layers** (Wardrobe, 0.12.1, EXP, from Syarx's #66): Jason and Lucia only. Layers the game has no name for show
+  their item number, so finding the one you want can take a few tries. A layer is kept off by taking it off again when
+  the game puts it back, so it can show for up to half a second after a change of clothes, an interior or a respawn; if
+  the game puts layers back more than 30 times in a minute they're left on (and you're told). A layer taken off without
+  a key the game can rebuild can't be put back on its own: select it again (Kerosene stops keeping it off), then Put
+  Clothes Back or a respawn brings it back. Kept-off layers
+  are per body model, so they come back if the character's body model changes (Match Body, a mod).
 - Character Looks (0.10.0, EXP, build 1.0.2.1 only): a look goes on once. When the game dresses the ped again itself (a
   cutscene, a respawn, a model change, an ambient ped reloaded) it picks a look of its own: choose it again. Only models
   with looks in the game's outfit data have any (the page says when one has none). Checked in game on you (all nine of
@@ -69,9 +98,52 @@ marked **N/A**, and say what to use instead.
   the siren from then on (spawn another for a plain horn). The first time in a session the parts are looked up (from the
   item catalog at once, or by a memory search of about 2 s); ViceHook.log's `siren:` lines say which way it went and
   how it ended: please send them if it doesn't work.
+- No Vehicle Ejection (0.12.1, #161, build 1.0.2.1): motorcycles and bicycles only (a bike the game doesn't call one
+  and Kerosene's list doesn't have, such as an addon model, isn't held); going through a car's windscreen is another
+  mechanism, not covered.
+- Give Weapons (0.13.0, #17): the list is the game's item catalog of 1.0.2.1 (130 weapons); a weapon a later build adds
+  isn't listed until the catalog is read again (tools/re/gen_weapons.py), though Spawn by Hash gives it. Hidden & Unused
+  (EXP) are items with no name, no shop and no description: the game accepts them as weapons, but they may do little
+  or nothing in your hands. The Story & NPC Versions (EXP) are what missions and NPCs carry. Names, classes and
+  descriptions are the game's in every language it has; Turkish has no game text, and the new category names are in
+  English until they're translated. Engraved, a weapon part that fits no gun, is left out. The Metal Detector is grayed
+  out: the game gives it but won't put it in your hands from a menu (SET_CURRENT_PED_WEAPON and the same by its
+  inventory GUID both leave you unarmed, checked in game); only its own metal detecting does.
+- Item Spawner (0.13.0, #17): works in game (STAKS cards and a document, 15 Dec); other kinds not each checked yet. Only
+  Jason and Lucia keep items (as anyone else it says so). Items are booked through the game's purchase transaction (no
+  price): a kind the game finds no slot for is refused, and the log says so ("no slot for it").
+  Have is the game's own quantity of the item. Where an item lands is the game's choice; a give that lands nowhere is
+  tried two other ways and then reported (the log says where it went). Story Items (EXP) are the items missions hand you: outside their mission one may do nothing or confuse that
+  mission, so save first. Hunting & Wildlife and Hidden & Unused are EXP (carcasses and nameless items may do nothing).
+  The game's collection (Mark Found in Collection, Register What I Have, EXP): the STAKS cards aren't tracked there by
+  their item hash (checked in game), so for them it does nothing; an item it doesn't track is simply given, and one it
+  does is counted found once, never more (research/items/CATALOG.md: `lab items` tells). The list is the catalog of 1.0.2.1; Spawn by Hash's Inventory Item takes any other hash.
+- Unique Variants (0.13.0, EXP): the gun and the variant's part go in (in game, 16 Dec), and the gun keeps showing its
+  standard look: a gun's own slot holds one base part, and the standard one stays the one shown. ViceHook.log's
+  `weapons: variant` line says what happened (research/weapons/MODS.md).
+- Customize Weapons (0.13.0, works in game): only Jason and Lucia keep parts. A part goes on every copy of the gun you
+  carry (each Give Weapon adds a copy; the one in your hands can be any of them), and a copy kept elsewhere (a stash)
+  keeps what it had. A finish goes into an empty finish slot; one already set stays as it is (the game takes no second
+  finish there). Parts and finishes are the game's own inventory items; whether they stay after a save and reload isn't checked.
+  A gun with a unique variant on takes its standard base part back before a part goes on (a variant's base part has
+  no part slots). ViceHook.log's `wmods:` lines say where each part went.
+- Remove All Ammo (0.12.1, #120, build 1.0.2.1 only): no ammo native lowers the ammo, so it writes the game's ammo
+  records, found by a search the first time in a session (a few seconds, when other jobs wait), and again after a load
+  moves them. Throwables are left alone (at 0 the game takes them away). A weapon it emptied is filled again by Refill
+  All Ammo, Infinite Ammo or giving it again (the game's own refill can't).
+- Aim Assist (0.12.1, #29): the head and chest are fixed heights above the ped's middle (the game's bone positions
+  aren't confirmed yet), so a crouching, lying or seated person can be missed high in Bullet mode (Direct Hit takes its
+  damage anyway). The lock follows a target between its 15 looks a second, so the person nearest the crosshair can
+  change a moment late. Bullet mode fires a bullet from just in front of the target, so with the Line-of-Sight Check
+  off it reaches people behind walls. A bullet that doesn't hurt is made up for 0.15 s later; a target the game won't
+  let you hurt (a story character in a scene) can't be killed this way either. Shots go where the lock is even when a
+  closer person stands in the line of fire. The circle and box are drawn by the overlay, so they show in recordings
+  unless Visuals > Hide From Capture is on.
 - Super Jump (0.11.0): there's no super-jump native, so Kerosene shapes the game's own jump, and the game fights it near
   the top: up to about 20 m you get close to Jump Height, above that less (50 m reaches about 38 m). A wall in the way
-  stops the push along the ground.
+  stops the push along the ground. Explosive Landing (0.12.1, #138) needs a fall of 1.5 m or more (not a hop onto a
+  ledge); its blasts hurt everyone around you, bodyguards included, and set nearby cars alight (one that blows up after
+  the landing's protected second can still hurt you).
 - Heat (0.11.0, build 1.0.2.1 only; Player > Wanted Level > Heat): Clear Heat and the clothing, appearance and vehicle
   icons work on the police records in the game's memory, with the wanted stars still on too (0.11.1, #114), which have no fixed address: the first option looks for them
   (a few seconds), in writable memory below 8 GB, where every record seen in game was. If a heat is on and an option says
@@ -80,14 +152,15 @@ marked **N/A**, and say what to use instead.
   writing a higher or lower tier changed the record but not the red stars. The CCTV, cloud CCTV and couple icons haven't
   been seen in game yet. See [research/heat/NOTES.md](../research/heat/NOTES.md).
 - Body Shape (0.10.0, EXP, build 1.0.2.1 only): Jason and Lucia only, never a model you became (those keep the game's
-  body). Checked in game (2026-12-11). A body control the game keeps setting itself (one an animation drives) is left to the
+  body). Not yet checked in game. A body control the game keeps setting itself (one an animation drives) is left to the
   game: the slider stops holding it until you move it again. Size goes from the character's own up to 125%, never
   smaller. Face, fit, bounce and standing need the game's skeleton-posing routine untouched: with another mod that
   hooks it (the Modmee Character Editor itself), they stay off and the page says why; body sliders and size still work.
   After a fault in a game call that part is off until the game restarts (ViceHook.log says which).
 - Outfits (0.10.0): a story model's own clothes have no key, so its outfit is saved as its look plus the pieces put on
   or taken off; until Kerosene has seen that look (put it on once in Character Looks) the outfit isn't saved. A piece
-  with no key that isn't in the catalog can't be put back on a ped that no longer wears it (it's kept when it's on).
+  with no key that isn't in the catalog can't be put back on a ped that no longer wears it (it's kept when it's on),
+  unless the game's own key builder knows it for that body (0.12.1: Wear by Hash pieces, in an outfit's 1:1 list).
   Outfits saved by an earlier 0.10.0 build were never written (they were dropped when the file was saved). Wearing an
   outfit of another model on an NPC swaps the NPC for a new ped of that model (its tasks and ties to a mission don't
   carry over); Jason, Lucia and bodyguards aren't swapped. 0.11.0: every outfit also keeps every piece worn when it was
@@ -100,7 +173,9 @@ marked **N/A**, and say what to use instead.
   saved outfit, and a piece put on from the Wardrobe, goes on in one build of the game's own dressing with every piece in
   it (what's on now, less what the new piece replaces; over a mission or cutscene look a piece still goes on over it);
   a piece the build leaves out goes on by hand once the build has landed and is checked twice
-  ([#75](https://github.com/ACDevkit/Kerosene/issues/75) by BrianFinch-1). A piece the game keeps removing is named in
+  ([#75](https://github.com/ACDevkit/Kerosene/issues/75) by BrianFinch-1). 0.12.1: a piece outside the catalog (Wear by
+  Hash) is never in that build: it goes on by its key after the build has landed, so an outfit with one takes a few
+  seconds instead of about one. A piece the game keeps removing is named in
   the notification ("... except N pieces ..."): select the outfit again. ViceHook.log says how many pieces each build
   took ("in one build: N pieces, N taken by the build"). Checked in the simulator, with a late build too, not yet in
   game.
@@ -119,8 +194,6 @@ marked **N/A**, and say what to use instead.
   choose it again or save it in an outfit. An outfit that exists only inside one scene, in neither the game's catalog
   nor the model's looks, can't be listed.
 - Animal Controls (0.10.0, EXP): the attack is Kerosene's own pounce and hit; the game's attack task only plays the
-  wardrobe change, a safe house or a respawn takes it off again.
-- Animal Controls (0.10.0, EXP; the attack checked in game, 2026-12-11, jump, call and flying not yet): the attack is Kerosene's own pounce and hit; the game's attack task only plays the
   bite clip, and some species may have none (the hit still lands). Calls use the game's bark and warn tasks, so a
   species without one is silent. A bird the game won't fly can be flown with Player > Noclip. Some species may have no attack or sound of their own (fish, insects).
   A water animal can't get along on land: become it in the water. Every animal model in the name list is listed; one
@@ -134,16 +207,64 @@ marked **N/A**, and say what to use instead.
   screenshots and recordings show it unless Visuals > Hide From Capture is on. Lossless Scaling and Magpie are handled
   since ViceHook 0.3.4 (the menu is kept out of their capture and drawn over their picture: #61); another scaler or
   frame-generation tool that captures the screen can still show it twice (its WGC capture, which takes the game's
-  window alone, avoids that). On Linux, a separate window over the game isn't always shown: under Wayland use the game
-  borderless (Alt+Enter) or `PROTON_ENABLE_WAYLAND=1` (#22, #87); under Gamescope set `UseTakeFocus=N` in the prefix's
-  `HKCU\Software\Wine\X11 Driver` (#38). Drawing the menu inside the game's picture comes with the move to VISE.
+  window alone, avoids that). On Linux, a separate window over the game isn't always shown: under Wayland through
+  XWayland it can be black, invisible or flicker, so play borderless (Alt+Enter) or start with `PROTON_ENABLE_WAYLAND=1`
+  (#22, #87; Kerosene says so once, 0.12.1). On niri neither helped in #87. Under Gamescope Wine keeps the keyboard from
+  the game unless `UseTakeFocus=N` is set in the prefix's `HKCU\Software\Wine\X11 Driver`: since 0.12.1 Kerosene sets
+  it when it isn't set (restart once), and clears the overlay's last picture that Gamescope kept showing after the menu
+  closed (#38). Another plugin's drawing can still be left on screen there until ViceHook does the same. Drawing the
+  menu inside the game's picture comes with the move to VISE.
 - Reload Plugins (0.11.0): its key is ViceHook's, changed only with the ViceHook.dll of Kerosene 0.11.0 (ViceHook 0.3.3);
   another ViceHook.dll keeps Insert. Each mods folder's ViceHook has its own `ViceHook.ini`.
 - Addons (0.10.0): ViceHook loads plugins only when the game starts or on its reload key (Insert unless moved), so a new addon copied in
   while the game runs shows up after that (Rescan Addons only finds plugins ViceHook has already loaded). An addon is
   native code in the game: Kerosene catches its crashes and exceptions and switches it off after three in 30 seconds,
   but an addon that overwrites the game's memory or never returns can still take the game down. Only install addons
-  you trust.
+  you trust. Addon spawning (API 1.2, 0.12.1, Kyuhl's #102) works from an addon's own jobs only, up to 64 spawns alive per
+  addon; what an addon spawned stays when it stops (Clear Area removes it). Checked in the simulator, not yet in game.
+- The Workshop (0.13.5): an addon installed or updated from it starts at ViceHook's next plugin reload (Reload Plugins
+  Now, or the reload key), like one copied in by hand; an addon that's running keeps its old file loaded until then
+  (Windows won't let a loaded DLL be deleted, so the old one is renamed aside and goes at the next start). A release
+  is listed only once the team has marked it checked and every file in it scanned clean, so new versions can take a
+  little while to show. An addon made for the other Kerosene download (larp, or VIctory / darner) is listed with a
+  warning, not hidden.
+- HUD widgets (0.13.5, addon API 1.3): drawn with ViceHook's overlay, which can't turn, crop or recolour a picture (a
+  glow can tint one), so a turning arrow is a shape, not a picture, and a font of pictures keeps its own colours. A
+  clip's edge is soft (ViceHook's mask is a grid over the window, about 4 pixels a cell at 1080p) and a glow isn't
+  clipped. Windows' fonts other than the menu's are measured closely, not exactly, by measure_text. On a ViceHook older
+  than 0.11.0, lines, shapes, clipping and glows are left out (logged once).
+- Pictures from pixels (Vehicle Pictures, addons' texture_create): where ViceHook can't take a picture's pixels from
+  memory (no createTextureFromPixels), each one is written as a PNG into
+  Kerosene\cache\pictures (emptied at each start) and loaded from there: a picture that changes many times a
+  second (a live minimap) costs a file write and a decode each time.
+- Addon hotkeys and input (0.13.5, addon API 1.3): under larp, Vodka and SHADDER the game holds the mouse pointer in the
+  middle of the window for looking around, so an addon reads its buttons and wheel but not where it points until their
+  cursor lock (F6) lets it go; Kerosene draws no pointer of its own. Keeping the mouse from the game, and the mouse
+  wheel, need the ViceHook in Kerosene's zips (0.12.0 or later). Keeping one key from the game (block_key, Keep From
+  Game) needs Kerosene's per-key filter, which some layers don't allow; then ViceHook's own blockGameKey is used.
+- Addon events (0.13.5, addon API 1.3): Kerosene watches the game for them, so they arrive at the next frame after the
+  moment. Save started and done are only the free-roam autosave (not manual or mission saves): that's what ViceHook can
+  see. Mission started and ended need game build 1.0.2.1 and ViceHook 0.14.1 or later, and ViceHook searches the game's
+  scripts for them while an addon listens (a short hitch every few seconds). Events from Lua mods and other ViceHook
+  plugins reach addons only with ViceHook 0.14.1 or later: on 0.14.0 any listening on ViceHook's event bus made the
+  game stutter, so Kerosene doesn't. Events can't be cancelled or changed.
+- Addon services and dependencies (0.13.5, addon API 1.3): an addon can only require other addons (and Kerosene), not a
+  ViceHook plugin or Lua mod that isn't one. A dependency copied in while the game runs is found at the next reload or
+  rescan, like any addon. The Workshop installs the newest listed version of a dependency, so an addon that asks for an
+  older range (`< 2`) waits and says so. Calls through an interface (`get_interface`) go straight into the other addon,
+  unguarded: a fault there counts against the caller. Plugins and Lua mods can call services (`kerosene.call`) only
+  with ViceHook 0.14.1 or later, and get the answer at the next frame as an event, not in their call.
+- Themes (0.13.5): `_image_tint` is read but not drawn yet (ViceHook can't tint a picture). A rounded corner needs
+  ViceHook 0.11.0 or later (an older one draws it square); a picture cut to a rounded box, or to its box (cover, tile),
+  has an edge about 4 pixels soft (ViceHook's mask is a grid). Sounds need ViceHook 0.14.0 or later; font files, fonts
+  by name and animated GIFs need ViceHook 0.15.0 or later, and where ViceHook can't measure a
+  font, Kerosene estimates its widths a little wide. Checked in game: the style engine, the controls and select styles,
+  a folder theme importing Neon Glass with variables, rows as cards, the menu's place, live edits and every sound.
+- Theme Studio (0.13.5): checked in game, with GIFs (a banner, switches) and fonts (a font file for the headings,
+  weights and italic). Its export, particles, the backdrop, pictures on every other part and Workshop themes with fonts
+  and sounds are checked in the simulator, kws and the website's tests, not yet in game. Pricedown stays the title's
+  letter pictures (no weights or italic). The Studio writes its theme's file again as you change it, so comments you
+  add by hand there aren't kept (its keys are).
 - Playing a single animation clip (1,424 scenario animations work).
 - Aborting a mission or skipping a checkpoint directly (Force Mission Fail runs the game's own fail screen).
 - Hiding the game's own HUD (Clean Recording Mode hides everything Kerosene draws).
@@ -155,12 +276,21 @@ marked **N/A**, and say what to use instead.
   (pick it again in Model Changer); Put Clothes Back dresses Jason or Lucia in their wardrobe outfit in place. Take Off
   Everything is one pass: a safe house, an interior or a respawn dresses the character again. Stay Undressed (0.9.2,
   EXP) checks twice a second and takes the clothes off again; it is session only and switches itself off when you dress.
+  0.13.1: when the game keeps putting a lead's clothes back (it fills them from the outfit it keeps for them), Take Off
+  Everything and Stay Undressed clear the outfit it holds and write what they wear as the outfit it keeps, so they stay
+  off; a save made then has them undressed until Put Clothes Back. Checked in the simulator, not yet in game.
 - Cash is EXP and for game build 1.0.2.1 only: Player > Add Cash / Set Cash change the wallet through the game's own
   inventory code (not a native), so they switch themselves off on any other build. The game's own cash display shows
   the new amount the next time it shows cash (a shop or a purchase); the wallet holds at most $20,000 (the game's own limit, above it the shops reject purchases), and Set
   Cash needs at least $1 in your wallet first (the game removes an empty cash item): Add Cash (0.10.1) works from $0, as
   it pays through the game's own transaction, and pays the character you control (an NPC without a wallet of its own
-  can't take cash). Add BuckMe raises your BuckMe bank account (up to $999,999,999) the same way; Set BuckMe is greyed out because it doesn't work reliably yet. See `research\cash\NOTES.md`.
+  can't take cash). BuckMe (0.12.0, #53): Add BuckMe and Set BuckMe pay into your story character's BuckMe account through the
+  game's own transaction, as a deposit, so the money can be spent, withdrawn and moved to family savings. The account's own
+  limit applies (it grows with the story; "That's all BuckMe holds for now" says when it's reached), and $999,999,999 at most.
+  Set BuckMe only raises the balance: the game takes money out only through a spend or a transfer. Up to 0.11.1 Add BuckMe
+  wrote the number: it showed, but the game refused bank transactions until a reload, and above the account's limit it
+  didn't show at all; loading the save again puts such an account right. Paying in only works as Jason or Lucia (not as a
+  model) and on game build 1.0.2.1; elsewhere the rows are N/A rather than writing the number. See `research\cash\NOTES.md`.
 - larp only: larp itself can stop with "GPU device removed" after a while (its own GPU work fails). The fix is
   the NVIDIA driver setting 0x001abc0f (GIMZZY's play.cmd offers to set it; for plain larp the CNF announcement has the NVIDIA Profile Inspector steps). See `research\larp\NOTES.md`.
 - Nerr (0.10.1): Kerosene runs there as under larp (it is larp's program, `runtime\bin\larp.exe`). Since 0.10.2 it has
@@ -189,6 +319,9 @@ marked **N/A**, and say what to use instead.
   image) and the game's GameInput keyboard reading. A layer that reads the keyboard some other way could still see the
   arrows and Enter while you work the menu; if none of its keyboard imports is found at all, the menu keeps the whole
   keyboard from the game, as before (Kerosene's log says which: `keyboard:` lines). `menu_keys_only=0` keeps it whole anyway.
+- A key Windows reads as held (0.13.1, #260, #252): when Windows loses a key's release (Shift with a numpad key and
+  NumLock on), every program reads it as held. The menu leaves such a key alone and says which one, but can't release
+  it: the game still reads it as held (Shift stuck) until you press that key and let go.
 - W and S in a vehicle (0.10.2): where the layer leaves them out, Kerosene adds full throttle or brake through the
   game's GameInput pad reading; it has no half throttle, and a layer that has no stand-in pad at all (the game reading
   the keyboard itself) gets nothing added. A layer that made W the left stick still also pushes the stick, so in an
@@ -223,6 +356,15 @@ marked **N/A**, and say what to use instead.
   F3, First Person F12). Vodka has no `bin` folder: the loader must be beside `vodka.exe`, and one copied into a `bin`
   folder there does nothing. Vodka's own first person (F7) and Kerosene's are the same view: use one of the two. Works
   in game under Vodka (2026-12-09; the port is woxa99's, pull request #20).
+- vodka-rdna, larp-more-better and SHADDER (0.13.1): confirmed support. They most likely ran Kerosene before; now
+  install.bat and update.bat know each by name and Settings > Hotkeys > Emulator says which one you're on. vodka-rdna
+  is Vodka for AMD cards (the same files and keys; checked against 1.4.1). larp-more-better (checked against v0.6.3)
+  loads Kerosene from its own `mods` folder with no loader; it keeps larp's keys plus Shift+F9, Shift+F10 and
+  Ctrl+F12, so First Person is End there. SHADDER (checked against v10.0) loads Kerosene from `engine\mods` with no
+  loader; it keeps F5 to F11 and [ ], so Noclip is Home and Spooner Mode F1, and its worldsmith trainer shares the
+  RB + d-pad left combo (Kerosene says so once). install.sh and update.sh on Linux don't name larp-more-better or
+  SHADDER yet: they install larp-more-better as larp (it skips the loader in `bin` and loads `mods` itself), and
+  SHADDER is installed by hand as INSTALL-larp.txt says.
 - Model Changer: the story needs the real Jason or Lucia (issue #41). This build can't change their model in place
   (SET_PLAYER_MODEL only queues a request nothing applies in free roam), so a model is a new ped your control moves
   into, and the real character is kept hidden until Restore Original Character. Everything of the story that looks for
@@ -250,6 +392,23 @@ marked **N/A**, and say what to use instead.
   their record for a moment: a hidden stand-in holds the camera, with no fade. A switch the game refuses (a phone, a
   scene, a mission start) is said and tried again on the next press. Restore never moves control off a ped it can't
   tell isn't yours.
+- Restore Character (Failsafe) (0.12.0, Model Changer and Wardrobe; #149, discussion #140, #101): checked in the
+  simulator, not yet in game. A restore point is only taken from a whole look: a head, and a body layer (basetops /
+  basebottoms, bodyuppers / bodylowers, fullbody) or, on a body whose layers the game doesn't list, at least four other
+  body parts (the first point) or half as many as the lead's point has. A lead who has never been seen whole since
+  0.12.0 has no point (their Original Outfit is used when it's whole); Restore then repairs only the head and body, with
+  their own model's look 0 (its hair and clothes). The head and body go back by their keys only when the game's record
+  of them held a key at capture (else look 0). Restore builds the lead once from the game's story record: a save that
+  baked a broken look in builds it again, which is why the repair follows the build and why you're told to save
+  afterwards; until you save, every load brings the damaged look back. Restore Lucia while you're Jason (or the other
+  way) uses the game's character swap, which the story refuses at times (said). Body Shape values aren't part of the
+  point (Body Shape keeps its own). Restore Both Characters ends on the lead you started on.
+  0.13.1: a restored look is written into the outfits the game keeps for the save, so the next save keeps it, and
+  **Repair Automatically** restores a lead with no head or body by itself (8 s, outside missions, twice in 10 minutes at
+  most). The game's autosaves wait while you're another model or a lead is broken; a save you make yourself in the
+  pause menu isn't held, so one made as another model can still load wrong (the repair then fixes it after the load).
+  Holding saves needs ViceHook 0.9.1 or newer. A costume suit counts as a body; a lead whose head is gone under a
+  suit is still repaired.
 - Wear Their Look (0.11.0, Model Changer's default Mode): you stay Jason or Lucia in another character's look, so the
   story works; checked in game (2026-12-11, under Vodka), Match Body's switch included. The game dresses its leads again itself (cutscenes, safe houses, respawns,
   loads, shops): the look comes back within a few seconds (Keep It On), so you can see your own look for a moment, and a
@@ -266,12 +425,21 @@ marked **N/A**, and say what to use instead.
   one of them, or before the other is unlocked), swap back before a mission or saving, since a save made as the
   "wrong" lead there is untested. It's a body swap where you stand (the other lead is put on your spot and heading, the one you left a
   step aside; a lead parked far away is fetched), with no switch scene or fade. Mid-mission, switching can upset a mission that
-  expects one lead: switch in free roam. Bodies come from DurtyFree's 1.0.2.1 ped data; a model not in it goes by its
+  expects one lead: switch in free roam. 0.12.0: the swap Match Body makes is remembered (`state.ini`, across game runs),
+  and Revert to Yourself or Restore Original Character swaps you back; it's forgotten once you're that lead again some
+  other way, so the story's own switches are never undone. A save keeps whoever you play when you save. Player > Jason &
+  Lucia > Swap Character swaps by hand (the same swap, so the same limits: on foot, outside a vehicle, when the story
+  lets you). A save made after a Match Body swap in 0.11.1 or earlier has nothing remembered: use Swap Character.
+  0.13.1 (#177, #187): Become Jason / Become Lucia and a lead's own model in Choose a Model are this swap too (before,
+  they made a copy of the lead's model that the game still took for the other lead), with the same limits. The low FPS
+  reported in #177 wasn't reproduced; `perf_log=1` in settings.ini times each part of Kerosene in ViceHook.log.
+  Bodies come from DurtyFree's 1.0.2.1 ped data; a model not in it goes by its
   name (`_f_` / `_m_`), else it isn't switched for. A child's, an XXL or a bodybuilder's look still doesn't fit either
   lead's size, and Jason and Lucia are a bit taller (1.027) or shorter (0.942) than most models (1.0).
   Your voice, walk and moves stay yours. While a look is worn the Wardrobe's clothes, outfits and Character Looks on
   you are paused (Revert to Yourself first); Take Off Everything still works. Animals and models with no look of their
-  own can't be worn: they're become, with the old limits. The look is watched by its head, body and hair pieces only.
+  own can't be worn: they're become, with the old limits. The look is watched by its head, body and hair pieces only. 0.13.1: by what they are (their item hashes), not where the game keeps
+  them, and only with the look's own head on; when the game takes a look off, ViceHook.log names what went and what took its place.
   The game's own accessory menu (the bandana) works on the real character's clothes: if the game redresses them for it,
   the worn look goes back on and the change shows after Revert to Yourself.
   **The way back** (Restore Original Character, Revert to Yourself): the game keeps an outfit of its own for each lead,
@@ -280,7 +448,9 @@ marked **N/A**, and say what to use instead.
   every piece with its key), reads the look's own pieces once off a hidden ped of its model, clears the outfit the game
   holds for them (kept for Restore Story Outfit), builds them afresh from their story record, dresses them from their
   wardrobe and then puts back exactly the pieces they wore before: extra ones off by item, missing ones on by their key,
-  a fresh build again when the head or body differs, watched for 6 s. A guard then takes a piece of the look off within
+  a fresh build again when the head or body differs, watched for 6 s. 0.13.1: a piece that went back on and was replaced by
+  the game is put back again, and when pieces were put on or taken off one by one the character is built again as a
+  whole (what the body hides under clothes is decided only then), checked in game. A guard then takes a piece of the look off within
   a couple of seconds if the game puts it back (pieces they wore before, their wardrobe's and their body's are never
   touched). Since 0.11.1 it costs one read a second (nothing more while their outfit doesn't change), never fights
   tattoos, make-up or skin detail, leaves alone for good a piece the game puts straight back after three fixes
@@ -291,6 +461,14 @@ marked **N/A**, and say what to use instead.
   (Jason in one of Jason's looks) the guard steps aside: its pieces are their own (0.11.1, #124). A piece with no key of its own on this body (some of a story model's
   own) can't be put back by itself (logged). Looks worn before this build have no "before": the first Restore builds the
   lead afresh from their record and wardrobe instead. Every step and piece is in ViceHook.log (`way back:`).
+  0.13.1: the Wardrobe changes a look while it's on: accessories and hair on over it, its accessories off, and clothes
+  (tops, hoodies, trousers, shoes), after which the game builds the look again as a whole so the body is hidden under
+  what's worn now (not yet checked in game; if the build can't hold a change the look goes back as it was, with a
+  notification, accessories and hair kept). The
+  changes go back on each time the look does, a few seconds after it, so after a load or a safe house the look can show
+  without them for a moment. A piece made for another body can clip on the look. Another look, or Put Clothes Back,
+  starts the look clean. While a save is written with a look on, the outfit the game holds for the lead is left out
+  of it, so a save loaded without Kerosene has them as themselves.
 - Fighting as another ped (0.11.0): the ped you become gets your brawling style, attributes, the player's health
   settings, side, interaction personality, health and carried weapons, and loses four flags that block a player
   fighting (Fight Like Your Character). Not yet checked in game: whether that's everything the game needs for melee,
@@ -320,9 +498,16 @@ marked **N/A**, and say what to use instead.
 - Relationship (Player, 0.10.1) can only be set on game build 1.0.2.1 (it widens the range the story allows in the
   game's memory for the call); elsewhere the page shows the value. Criminal Profile's Irredeemable is the game's
   "permanent" state; Kerosene takes it away again, and it was tested on a throwaway save, so try it on one first.
-- Lock Cash keeps your story character's wallet, not an NPC's you play as. Lock BuckMe only tops the balance back up
-  (Set BuckMe isn't reliable yet). 6 stars needs Never Wanted off; Clear Wanted Level during a chase may only drop a
-  star while the police still have the crime (Never Wanted ends it).
+- Training Levels (Player > Jason & Lucia, 0.12.0) works on game build 1.0.2.1 only: it finds the Fitness app's record
+  in the story's memory, a second or two after a Training page opens (elsewhere the page says the data isn't ready, and
+  a saved lock can still be switched off). The visible body follows a strength change after a save and reload. A level
+  set here skips the game's own workout, so Kerosene gives the +10 max health or stamina that workout would; Lucia's
+  special fifth strength level gives none. Locks belong to Jason and Lucia, not to a save: a locked level is put back
+  in any save you load until you switch the lock off (or use Turn Everything Off).
+- Lock Cash keeps your story character's wallet, not an NPC's you play as. Lock BuckMe only tops the balance back up, paying
+  in what was spent through the game's transaction (0.12.0), up to the account's limit, and only while you're Jason or Lucia. 6 stars needs Never Wanted off. Clear Wanted Level (0.12.1, #85) holds the stars at
+  0 for a second in a chase so the police drop the crime, twice at most; if they come back anyway it says so (Never Wanted
+  ends it). Its heat clear is the Heat page's, game build 1.0.2.1 only. Checked in the simulator, not yet in game.
 - Full screen: ViceHook draws the menu in its own see-through window over the game. Up to 0.9.2 it picked the game's
   window once at start, and the menu could stay hidden in larp's full screen; the ViceHook shipped with 0.10.0 covers
   whichever game window is in front, on any monitor and scaling (checked in full screen on LarpCity 1.2.5 rc1 at
@@ -331,21 +516,53 @@ marked **N/A**, and say what to use instead.
 - Weather (0.9.2): set the game's own persistent way (read from its code) and checked in game. Mission weathers
   are made for one mission's scene and can look odd elsewhere. Snow (EXP): GTA VI draws no falling snow of its own,
   so Snow is its hail effect on a rainy sky plus its snow level (snow on cars, specks on grass); the roads don't
-  turn white. The snow level is one value in the game's memory, written only on 1.0.2.1 after a check. Falling rain
+  turn white (see Snow on the ground, below). The snow level is one value in the game's memory, written only on 1.0.2.1 after a check. Falling rain
   doesn't draw under the PC layer we test on (larp):
   the game's own Heavy Rain and Thunderstorm weathers darken the sky and bring wind, thunder and rain sound, but no
   drops, with or without Kerosene. Kerosene sets everything the game uses for rain (the weather and its rain module);
   the drops are the GPU particle pass, which is the layer's to fix. Rain (EXP) uses the script timecycle slot, so a
   mission that sets its own timecycle look takes turns with it.
+- Snow on the ground: not in the release. The game has a renderer for snow lying on roads, roofs and trees, unused
+  in this build; Kerosene can switch it on (its xmas coverage, winter's full cover, the temperature skipped, a white
+  coverage texture), and in game every value is set as meant, but nothing lies on the ground (Vodka and darner, 15 Dec
+  2026). Until that's solved it's only in lab builds (`build.bat lab`); research/weather/SNOW-NOTES.md has what's
+  known.
 - Bodyguards: police outfits can't be bodyguards. In this game a police model won't fight police and goes after you
   when the police come for you, whatever Kerosene sets (its group, law flags, combat profile), so the SWAT types are gone
   and a cop can't be recruited (0.9.1). See `research\bodyguards\POLICE.md`.
-- Bodyguards: When You Go Inside and Climb & Vault are experimental and not yet tested in game. The interior natives behind the station probe are inferred; a disagreement outdoors or no answer leaves the guard following you. Teleporting inside gives no entrance, so the squad waits where you left them. There is no real path-permission native in the SDK, so climbing is a stall fallback only: a guard tries an obstacle for a few seconds, then gives up and falls back to the normal follow task.
-- Bodyguards: Pursue Gang Peds and Pursue Hostiles are experimental. On game 1.0.2.1 `IS_PED_IN_COMBAT` often reads 0 for a guard that is firing, so a pursuit that has reached its target can end `no combat` after 6 s (21 of 36 chases in testing); health loss and shooting are checked as well, but cannot prove combat in every case. Ped ESP must be on with the Ped / Gangs categories enabled; ESP's 64-ped view and category filters can hide a target. All gang pursuit can start a fight with a peaceful gang member and raise your wanted level.
 - No Trackers (0.9.2, checked in game): a tracker is a part from the car's factory preset. Kerosene takes it off with
   the game's own remove-part native. If a build ignores that call from a plugin, a plain spawn is put on a tracker-free preset (its paint and trim can differ from what the game picked), but a police
   version keeps its police preset and so its tracker (you're told), and so do the 16 models whose every preset has one
   (Astron, Cavalcade, Dubsta, Hermes, Spritz, Gresley XT, Ripley, Riot, the military ones, Ambulance, Fire Truck, Dibnah).
+- Spawn by Hash (Spawner, 0.12.0): models (vehicles, peds, objects) are 16-digit keys and items (clothing, parts,
+  weapons, presets) 8-digit hashes; an 8-digit "model hash" from a GTA V tool doesn't exist in GTA VI (type the model's
+  name instead). Objects are new in 0.12.0 (the game's object create, as Kyuhl's Spooner #106 and ViceHook do it): a key the game
+  accepts but can't place says it didn't load. A clothing piece goes on only a body it
+  has a version for (the game decides); a preset applies only to its own model's kits; a part made for another model may
+  not show. Only what this page spawned is deleted by its Delete rows. The text box takes 40 characters. A key the game
+  doesn't know at once is loaded and asked again (a second or two, "Asking the game"). Names from older GTA VI name
+  lists that 1.0.2.1 doesn't have (such as a_c_alligator_01: the game's own are crr_alligator_american_m_00 and the rest
+  of the cr*_ names) say the game has no such model; 0.12.0 took the six a_c_* animals out of the ped list.
+- Spooner (0.12.0, Kyuhl's #106): `objects.txt` is not every object in the game. GTA VI's lists of model names are
+  obfuscated, so it holds about 4,800 names read from the running game while flying and teleporting across the map;
+  Spawn by Model Name takes any other name or 64-bit key. The mouse wheel reaches Kerosene only through a forwarder in
+  front of the game window's procedure (it's put in when Spooner Mode starts and taken out when Kerosene unloads);
+  under larp and Vodka the first click after Alt+Tab goes to the layer, which takes the mouse back, and isn't a Spooner
+  click. Until Kerosene has learned the game's rotation units, the Spooner guesses them from the numbers it reads. A thing
+  attached Solid is moved with the vehicle every frame, so at high speed it can trail by a frame; the game's own attach
+  (Solid off) is smooth but other vehicles pass through it. The object browser's search needs the keyboard (on a pad,
+  browse by category); its letters type in the search, so WASD don't fly while it's open (the sticks do). The pad's
+  buttons in Spooner Mode are fixed (the keys can be changed). Keeping the pad from the game in the camera modes goes
+  through Kerosene's filter on the game's own pad reading (GameInput): where that can't be put in (settings.ini
+  pad_game_filter=0, or a layer whose reading Kerosene doesn't reach) the left stick still reaches the game and the
+  right stick turns the game's camera, which the freecam and Spooner Mode follow.
+- Sandbox (0.12.0, Gamen0ut's #174): toys that spawn things (Car / Ped Rain, Vehicle Gun) keep only as many as
+  their settings say and delete the oldest; the game's vehicle budget still caps how many can exist. Black Hole
+  deletes only what isn't a story mission's (those pile up at the core). After a hot reload what the Sandbox made is
+  deleted; after a game restart or crash it's left to the game (its handles mean nothing in another run). The toys
+  that act on the world by themselves start off each session (Remember Options doesn't keep them).
+- Vehicle Spawner > Placement > On the Road is EXP: the game's road nodes (GET_CLOSEST_VEHICLE_NODE_WITH_HEADING) aren't
+  checked in game yet; Beside You is the default. `lab vplace` shows what a spawn would do.
 - larp only: larp has its own first-person view (F7, and its F10 menu). While it's on, Kerosene's First Person can't
   turn it off: use one of the two.
 - Ped relationship groups (who likes or hates you) and wanted-level tuning: not in the menu yet. Their natives
@@ -355,3 +572,53 @@ marked **N/A**, and say what to use instead.
   "..." on a narrow menu. One English text is one key, so a word used for two things ("Heavy", a weapon class and a
   rain strength; "Down", a key and a downed bodyguard) gets one translation that fits one of them better. The game's
   Russian has no vehicle names, so Russian shows them in English, as the game does.
+- Translations (0.12.1): Simplified Chinese has every text (0.12.0's from #189), and so does the new Polish (#141;
+  loaded and checked in the simulator, not yet read in game). French, German, Latin American
+  Spanish, Brazilian Portuguese, Russian and Turkish don't have 0.12.0's yet (the Spooner, the Sandbox, Training Levels,
+  Spawn by Hash and the rest, about 450 to 540 texts each): those show in English until they're translated.
+- Search All (0.13.0) searches every row and page of the menu, and vehicles, peds, weapons, places and animations by
+  name. A page behind a link that sets something up first (a vehicle category, a wardrobe category, a saved outfit or
+  vehicle) isn't opened to search it: its link is found, and the things in it are found through their own kind (a
+  vehicle by name) or not at all (clothing pieces: Wardrobe > Search has them, Spawn by Hash for any piece). Several
+  words must all match; a word inside a description counts from three letters. The menu is indexed when you arrive on
+  Search All, at most every 30 s (about 10 ms in the simulator), so a row that appeared since is found the next time.
+  A controller can use Search All's results but can't type: the text comes from the keyboard.
+- Favorites (0.13.0) holds 15. A favorite on a page behind such a link (a vehicle in Super) can't work on the Favorites
+  page itself: Enter there goes to it, as you would, and uses it. A row whose name changes with its value (a slot named
+  after what's saved in it) is kept by its name when you added it: once the name changes it's listed as not found.
+  Reset Kerosene's Reset Settings to Defaults takes Favorites and the last searches with the other settings (the old
+  settings.ini is in the backup), as it does Key Bindings.
+- Text boxes (0.13.0): while you type, keys reach nothing but the box, including other mods that read the game window's
+  key messages or raw input (MFG Unlocker). ViceHook's own keys still work (` its console, Insert Reload Plugins unless
+  you moved it), and a program with a system-wide keyboard hook (outside the game) still sees keys. Characters come from
+  your keyboard layout through ViceHook's keyToText; dead keys (^ then e) don't combine, and an input method (Chinese,
+  Japanese) can't type into the box. 40 characters at most.
+- Wear Their Clothes (0.13.1, EXP, NPC Inspector > Clothing): each piece is built for your body by the game's key builder,
+  so a piece made for the other gender, or one the game has no version of for you, is left off and counted in the message
+  (ViceHook.log names it). The ped's own head, skin and make-up are never copied. The pieces are live pieces, like Extra
+  Pieces: Put Clothes Back returns your own clothes, and the game dressing you again (a safe house) drops them unless a
+  look from Wear Their Look holds them (then they are kept with the look). Not yet checked in game.
+- Wearing Now (0.13.1): pieces the game builds into the body show as Not removable and can't be taken off; the head, eyes,
+  teeth, skin and body layers are counted, never listed.
+- Fix Game Weather's lag (0.13.1, #255): fixed in code, not yet seen in game. If it still lags, ViceHook.log has
+  "weather fix: a pass took X ms" for any pass over 3 ms.
+- Fix Game Weather (0.13.0, EXP): 1.0.2.1 only (later builds have Rockstar's own fix; it says so and stays off), and
+  only in free roam: a mission's weather stays the mission's. It moves the season forward with the story, never back
+  (pick a season to go back), through five story points: the story's later parts may have more. A weather a script
+  forced in free roam is let go after 3 minutes even if the script meant it to stay (a free-roam story scene with its
+  own weather); Let Go of Stuck Weather off keeps every such weather. Some of the launch build's smaller weather bugs
+  aren't fixed (a weather at the turn of a season's first day can be the wrong one; CLEAR_WEATHER_TYPE_PERSIST during a
+  timed change; _RESET_WEATHER_OVERRIDES does nothing): those need hooks in the game's code. A season you pick is
+  saved with your game. If your layer has a weather fix of its own turned on (larpcity's, Vodka's Dynamic Weather Fix),
+  use one or the other. Not yet checked in game: research/weather/weatherfix_lab.run.txt logs what it sees.
+  0.13.1: the autosaves wait while you're a model only with Hold Saves While a Model on (the default); off, a save
+  made as a model loads you in it, and Repair Automatically puts a broken lead right after the load.
+  0.13.1 (#238): a mask, glasses or hat from the weapon wheel, or clothes from the game's wardrobe, are found by
+  comparing what the game dressed the lead in with its last dressing, and kept with the look. Not during a mission, nor
+  when the game puts on more than six pieces at once (a whole outfit); hair from a barber isn't carried over (the
+  look's hair is how it's known). Checked in game with a mask from the wheel.
+
+- Spawning in some parts of the story (0.13.1): the game's create calls take a task type of the script they're called
+  from. When the script ViceHook runs Kerosene in has none (seen in chapter 3: every vehicle and animal failed), a script
+  program it imports is lent for the one call (Settings > Advanced > Diagnostics > Spawning says yes / lent / NO). Checked
+  in game by forcing it (`spawn_borrow=1` in settings.ini lends on every create), not yet on a save that needs it.

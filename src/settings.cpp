@@ -71,6 +71,10 @@ static void bindPad(ui::Hotkey h, int combo) {
         util::notify("%s: change that key binding first", who.c_str());
         return ui::refresh();
     }
+    if (input::padUsed(combo, &who)) {  // an addon's hotkey (0.13.5)
+        util::notify("%s: change that one first (Addon Hotkeys)", who.c_str());
+        return ui::refresh();
+    }
     ui::settings.pads[int(h)] = combo;
     save();
     if (combo & (0x0001 | 0x0002 | 0x0004 | 0x0008 | 0x1000 | 0x2000)) {
@@ -113,6 +117,10 @@ static void rebindReload(int vk) {
         }
         if (keybinds::keyUsed(vk, -1, &who)) {
             util::notify("%s: change that key binding first", who.c_str());
+            return ui::refresh();
+        }
+        if (input::keyUsed(vk, -1, &who)) {  // an addon's hotkey (0.13.5)
+            util::notify("%s: change that one first (Addon Hotkeys)", who.c_str());
             return ui::refresh();
         }
     }
@@ -162,6 +170,10 @@ void rebindHotkey(ui::Hotkey h) {
             util::notify("%s: change that key binding first", who.c_str());
             return ui::refresh();
         }
+        if (input::keyUsed(vk, -1, &who)) {  // an addon's hotkey, with any modifiers (0.13.5)
+            util::notify("%s: change that one first (Addon Hotkeys)", who.c_str());
+            return ui::refresh();
+        }
         // A key you picked for another hotkey: change that one first. One an automatic hotkey has: that one moves to a
         // spare key.
         int moved = -1;
@@ -206,7 +218,7 @@ void clearHotkey(ui::Hotkey h) {
     if (h == ui::Hotkey::ReloadPlugins && ui::vhKeysChangeable() && ui::vhKey(1) != VK_INSERT) {
         // ViceHook's key back to Insert, unless a hotkey or a key binding has Insert now.
         std::string who;
-        bool taken = keybinds::keyUsed(VK_INSERT, -1, &who);
+        bool taken = keybinds::keyUsed(VK_INSERT, -1, &who) || input::keyUsed(VK_INSERT, -1, &who);
         for (int j = 0; j < int(ui::Hotkey::Count) && !taken; ++j)
             if (j != int(h) && ui::hotkey(ui::Hotkey(j)) == VK_INSERT)
                 taken = true, who = util::fmt("Insert is the %s hotkey", i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
@@ -225,10 +237,19 @@ void clearHotkey(ui::Hotkey h) {
 
 // A key or a pad combo a hotkey has (ViceHook's reload key too, as Reload Plugins): who names it. For Key Bindings
 // (0.11.0). ViceHook's console key and the emulator's keys are ui::reservedKey's.
+void hotkeyRow(ui::Menu& m, ui::Hotkey h, const char* label) {
+    m.action(label, util::fmt(i18n::tr("The %s hotkey. Press this, then a key, or hold one pad button and press "
+                                       "another. Esc: no key. Right: back to automatic.").c_str(), i18n::tr(ui::hotkeyLabel(h)).c_str()),
+             [h] { rebindHotkey(h); })
+        .val([h] { return hotkeyValue(h); })
+        .right([h] { clearHotkey(h); }, "Clear Hotkey")
+        .noSave();
+}
+
 bool hotkeyUses(int vk, std::string* who) {
     if (vk <= 0) return false;
     for (int j = 0; j < int(ui::Hotkey::Count); ++j)
-        if (ui::hotkey(ui::Hotkey(j)) == vk) {
+        if (j != int(ui::Hotkey::FavoriteRow) && ui::hotkey(ui::Hotkey(j)) == vk) {  // (that one works only in the open menu)
             if (who) *who = util::fmt("%s is the %s hotkey", ui::keyName(vk).c_str(), i18n::tr(ui::hotkeyLabel(ui::Hotkey(j))).c_str());
             return true;
         }
@@ -276,7 +297,13 @@ void load() {
     // Kept as snow2, so a settings.ini that saved snow=1 under the old default doesn't turn it back on; switching it on
     // in Settings > Appearance keeps it on.
     s.snow = ini.geti("snow2", s.snow) != 0;
+    s.themeAnimations = ini.geti("theme_animations", s.themeAnimations ? 1 : 0) != 0;  // 0.13.5
     s.showHints = ini.geti("show_hints", s.showHints) != 0;
+    s.menuSounds = ini.geti("menu_sounds", s.menuSounds) != 0;
+    s.menuSoundVolume = std::max(0, std::min(100, ini.geti("menu_sound_volume", s.menuSoundVolume)));
+    s.warnings = ini.geti("warning_notifications", s.warnings) != 0;  // 0.13.1
+    s.pictures = ini.geti("picture_previews", s.pictures) != 0;
+    s.padWindow = std::clamp(ini.geti("pad_combo_window", s.padWindow), 0, 400);
     s.pricedown = ini.geti("pricedown_headings", s.pricedown) != 0;
     s.textNudge = std::max(-0.3f, std::min(0.3f, ini.getf("text_nudge", s.textNudge)));
     s.experimental = ini.geti("experimental", s.experimental) != 0;
@@ -326,9 +353,11 @@ void load() {
                   ui::keyName(ui::hotkey(h)).c_str());
         util::toast("%s: %s is %s, so it's %s now", i18n::tr(ui::hotkeyLabel(h)).c_str(), was.c_str(), i18n::tr(who).c_str(), ui::keyName(ui::hotkey(h)).c_str());
     }
-    aimbot::readSettings(ini);
     quick::readSettings(ini);
     addons::readSettings(ini);
+    workshop::readSettings(ini);  // 0.13.5
+    hud::readSettings(ini);       // 0.13.5: HUD widgets
+    input::readSettings(ini);     // 0.13.5: addons' hotkeys
     // Clean recording mode always starts off, so a fresh game never hides the menu's notifications.
 }
 
@@ -344,7 +373,13 @@ void save() {
     ini.seti("holiday_2026", 1);
     ini.seti("show_logo", s.showLogo);
     ini.seti("snow2", s.snow);
+    ini.seti("theme_animations", s.themeAnimations);
     ini.seti("show_hints", s.showHints);
+    ini.seti("menu_sounds", s.menuSounds);
+    ini.seti("menu_sound_volume", s.menuSoundVolume);
+    ini.seti("warning_notifications", s.warnings);
+    ini.seti("picture_previews", s.pictures);
+    ini.seti("pad_combo_window", s.padWindow);
     ini.seti("pricedown_headings", s.pricedown);
     ini.set("language", s.language.empty() ? "en-US" : s.language);
     ini.setf("text_nudge", s.textNudge);
@@ -360,18 +395,24 @@ void save() {
             ini.set(ui::hotkeyIniKey(ui::Hotkey(i)), s.keys[i] > 0 ? ui::keyName(s.keys[i]) : std::string(s.keys[i] < 0 ? "none" : "auto"));
         ini.set(padIniKey(ui::Hotkey(i)).c_str(), s.pads[i] ? ui::padComboName(s.pads[i], true) : std::string(i ? "none" : "auto"));
     }
-    aimbot::writeSettings(ini);
     quick::writeSettings(ini);
     addons::writeSettings(ini);
+    workshop::writeSettings(ini);  // 0.13.5
+    hud::writeSettings(ini);       // 0.13.5
+    input::writeSettings(ini);     // 0.13.5: addons' hotkeys
     ini.saveSoon(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                          "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
-                         "# auto_drive_key, vehicle_jump_key, restore_character_key): F1-F12, B-Z (not W/A/S/D), 0-9, Home, End,\n"
+                         "# auto_drive_key, vehicle_jump_key, restore_character_key, spooner_key, search_key, favorites_key,\n"
+                         "# favorite_row_key: the open menu's Add / Remove Favorite key, = unless changed):\n"
+                         "# F1-F12, B-Z (not W/A/S/D), 0-9, Home, End,\n"
                          "# Page Up, Page Down, Delete, Insert (once ViceHook's plugin reload has another key), Num 9, Num *, Num /,\n"
                          "# Num -, Num +, Num ., Scroll Lock, Pause, ; ' , . / [ ] =, none (no key; not for menu_key),\n"
                          "# or auto (F7/F8/F9/F11/F5; F6/F10/F9/F11/F5 under darner;\n"
-                         "# F4/F3/F1/F11/F12 under larp; F5/F8/Home/F11/F12 under Nerr; F4/F2/Home/F11/End under MiniXS;\n"
-                         "# F4/F3/F2/F11/F12 under Vodka). Not the emulator's own keys: darner F1-F3/F7/F8, larp F2/F5-F10,\n"
-                         "# Nerr F1-F4/F6/F7/F9/F10, MiniXS F1/F3/F5-F8/F10/F12, Vodka F5-F10.\n"
+                         "# F4/F3/F1/F11/F12 under larp (End for First Person under larp-more-better); F5/F8/Home/F11/F12 under\n"
+                         "# Nerr; F4/F2/Home/F11/End under MiniXS;\n"
+                         "# F4/F3/F2/F11/F12 under Vodka; F4/F3/F2/Home/F12 under SHADDER). Not the emulator's own keys: darner\n"
+                         "# F1-F3/F7/F8, larp F2/F5-F10, Nerr F1-F4/F6/F7/F9/F10, MiniXS F1/F3/F5-F8/F10/F12, Vodka F5-F10,\n"
+                         "# SHADDER F5-F11.\n"
                          "# Pad combos (menu_pad, clean_pad, ...: two buttons held together): two of A B X Y LB RB LT RT LS RS\n"
                          "# View Menu Up Down Left Right, as RB+Left; none (menu_pad: auto, RB+Left). Not RB+Right (ViceMenu's).\n"
                          "# Reload Plugins: its key is ViceHook's own (ViceHook.ini beside ViceHook.dll: [keys] reload_key=Insert, or\n"
@@ -388,9 +429,10 @@ void allOff() {
     firstperson::off();
     player::reset();
     world::reset();
+    sandbox::reset();
+    aimassist::off();
     visuals::reset();
     mapesp::reset();
-    aimbot::reset();
     npc::reset();
     vautodrive::reset();
     extras::off();
@@ -412,6 +454,7 @@ int buildMenu() {
     ui::get(advancedM).remember = false;
     int diag = ui::create("Diagnostics", "diagnostics");
     int about = ui::create("About", "about");
+    ui::get(about).noSearch = true;  // 0.13.1: Search All's results were landing people on About's rows
     int keysM = ui::create("Hotkeys", "hotkeys");
     const int bindM = keybinds::buildMenu();  // Key Bindings (0.11.0, Gamen0ut's #109)
     std::vector<std::string> accents = ui::themeNames();
@@ -419,25 +462,51 @@ int buildMenu() {
     g_languageChoice = i18n::languageIndex(s.language);
     auto persist = [] { save(); };
 
+    // 0.13.0: in the order people reach for them: the theme, where the menu sits and how big, what it shows, then the
+    // fine adjustment and the reset.
     ui::get(appearanceM)
-        .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
-        .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
-        .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
-        .list("Accent Color", &s.accent, accents, "Neon accent for the selection bar, sliders and gradients. "
-              "Christmas (Limited) adds a holiday banner (falling snow, string lights, holly and icicles) and a "
-              "candy-cane title bar. Custom themes: drop a .ini file in Kerosene\\themes and it's "
-              "listed here (see themes\\README.txt). A theme file you're editing is re-read as soon as you save it.", persist)
+        .list("Theme", &s.accent, accents, "How the menu looks: Kerosene's own themes (Christmas adds a holiday banner), "
+              "then yours, the Workshop's and your addons'. Your own: Theme Studio, just below, or a .ini file in "
+              "Kerosene\\themes (see its README).", persist)
+        .saveAs("Accent Color")  // 0.13.5: renamed; Key Bindings and Favorites made before still find it
+        .link("Theme Studio", studio::buildMenu(), "Make your own theme, right here: copy the one you're wearing, then "
+              "change any color, font, picture, sound, corner or size, and see it at once. Saved as you go, with Undo.")
+        .markNew("0.13.5")
         .action("Reload Themes", "Re-scan Kerosene\\themes for theme files (also done every time the menu opens).", [] {
             int n = ui::reloadThemes();
             util::notify("%d custom theme%s found", n, i18n::plural(n));
         })
+        .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
+        .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
+        .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
+        .toggle("Picture Previews", &s.pictures, "Shows the selected vehicle's picture from the game in a card "
+                "beside the menu. Off: no card, and nothing is read from the game's files.", persist)
+        .markNew("0.13.0")
         .toggle("Show Logo Banner", &s.showLogo, "The Kerosene banner (Kerosene\\banner.png) in the header, or the drawn wordmark.", persist)
-        .toggle("Snow", &s.snow, "The banner's snow, twinkling lights and stars on the Christmas "
-                                 "theme (falling snow on custom themes with snow=1). Off: nothing moves (the lights "
-                                 "stay lit), so the menu is completely still while you aren't moving through it.", persist)
-        .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
+        .toggle("Snow", &s.snow, "The Christmas banner's snow, twinkling lights and stars. Off: nothing moves, so "
+                                 "the menu stays completely still.", persist)
+        .toggle("Theme Animations", &s.themeAnimations, "A theme's particles (snow, rain, sparks, bubbles, stars, confetti) "
+                "and its animated pictures (GIFs). Off: none of them move, so the menu stays still.", persist)
+        .markNew("0.13.5")
+        .toggle("Footer Key Hints", &s.showHints, "Show the controls under the menu.", persist)
+        .toggle("Warning & Error Notifications", &s.warnings, "Notifications that say why something didn't work or what to "
+                "watch out for. Off: only confirmations show, and ViceHook.log keeps every message.", persist)
+        .markNew("0.13.1")
+        .toggle("NEW Tags", &s.newTags, "A small NEW tag on what's new in this version until you've seen it, and a "
+                "dot on pages that lead to something new.", persist)
+        .action("Mark All as Seen", "Takes every NEW tag of this version away at once.", [] {
+            ui::markAllNewSeen();
+            save();
+            util::notify("Every NEW tag marked as seen");
+        })
+        .val([] { const int n = ui::unseenNewCount(); return n ? util::fmt("%d", n) : std::string(); })
         .real("Text Vertical Nudge", &s.textNudge, -0.30f, 0.30f, 0.02f, "%+.2f", "Raise or lower text inside its rows if it sits off-centre on your setup.", persist)
+        .toggle("Menu Sounds", &s.menuSounds, "The sounds of a theme that has them, as you move, select, go back, switch "
+                "and open or close the menu. Kerosene's own themes have none.", persist)
+        .markNew("0.13.5")
+        .integer("Menu Sounds Volume", &s.menuSoundVolume, 0, 100, 5, "%d%%", "How loud a theme's sounds play.", persist)
+        .markNew("0.13.5")
         .action("Reset UI", "Default position, size and colours.", [] {
             ui::Settings keep = ui::settings;
             ui::settings = ui::Settings{};
@@ -451,16 +520,8 @@ int buildMenu() {
             util::notify("Menu UI reset");
         });
     ui::get(advancedM)
-        .action("Factory Reset", "Puts every Kerosene setting back to its default at the next start (restart the game, or reload the "
-                "plugins): menu, hotkeys, Key Bindings, Favorites, remembered options. settings.ini is kept as settings.backup.ini. "
-                "Outfits, bookmarks and loadouts stay. For your character, use Restore Original Character.", [] {
-            std::ofstream mark(std::filesystem::path(util::dataDir() + L"settings.reset"));
-            util::notify(mark ? "Factory reset: restart the game to apply it" : "Factory reset: the Kerosene folder can't be written");
-        })
-        .markNew("0.12.0")
-        .toggle("Check for Updates", &updates::enabled(), "A few seconds after the game starts, Kerosene asks this fork's "
-                "GitHub page for the latest release: up to date, the version in the banner turns green; an update is out, it "
-                "turns red and a notification says which. Only the release's version number is read.", [] {
+        .toggle("Check for Updates", &updates::enabled(), "Checks for a new Kerosene version when the game starts. "
+                "Green version in the banner: up to date. Red: an update is out. Nothing is downloaded or sent.", [] {
             save();
             if (updates::enabled()) updates::checkNow();
         })
@@ -483,6 +544,9 @@ int buildMenu() {
         })
         .val([] { return updates::status(); })
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
+        .link("Workshop", workshop::settingsMenu(), "Themes and addons from kerosene.gg: on or off, automatic updates, "
+              "the picture cache.")
+        .markNew("0.13.5")
         .link("Diagnostics", diag, "What this game build supports, checked live.")
         .action("Reload Data Files", "Re-read vehicles.txt, peds.txt, bookmarks.txt and locations.txt from the Kerosene folder.", [] {
             models::load();
@@ -503,19 +567,33 @@ int buildMenu() {
             firstperson::off();
             player::reset();
             world::reset();
+            sandbox::reset();
             visuals::reset();
             mapesp::reset();
-            aimbot::reset();
             npc::reset();
             vautodrive::reset();
+            aimassist::off();
             bodyshape::off();
             addons::shutdown();
+            studio::flush();
             ui::close();
             g_unloaded = true;
             util::notify("Kerosene unloaded");
         });
+    // 0.13.0, by what's reached for most: how the menu looks and the keys first, then the language, what's kept between
+    // sessions and Experimental Options, then the ways out (Turn Everything Off, Reset Kerosene), and what's rarely
+    // needed (Advanced, About). NEW Tags moved to Appearance, with the rest of what the menu shows.
     ui::get(id)
-        .link("Appearance", appearanceM, "Position, size, colours and themes, the banner, snow, key hints, the heading font.")
+        .link("Appearance", appearanceM, "Theme and Theme Studio, menu position and width, picture previews, banner, "
+              "heading font, snow, key hints, NEW tags and menu sounds.")
+        .link("HUD Widgets", hud::menu(), "What addons draw on the screen (speedometers, minimaps, custom HUDs): show or "
+              "hide each one, move it, resize it, fade it, or hide them all.")
+        .markNew("0.13.5")
+        .link("Hotkeys", keysM, "Keys and pad combos for the menu, clean recording, Ghost Observer, Noclip, First "
+              "Person, teleports, Auto Drive and more. Press one, then the new key or buttons.")
+        .link("Key Bindings", bindM, "Run any menu row with the menu closed, from a key, a combo like Alt+E, or two "
+              "pad buttons. Add Binding, pick the row, press Enter, then the key.")
+        .markNew("0.11.0")
         .list("Language", &g_languageChoice, i18n::languages(), "Saved to settings.ini; reload the plugin for the new language to take effect.", [] {
             ui::settings.language = i18n::languageCode(g_languageChoice);
             save();
@@ -530,32 +608,20 @@ int buildMenu() {
               "press Enter, then the key.")
         .markNew("0.11.0")
         .toggle("Remember Options", &remember::enabled(),
-                "On by default: every switch, number and list you set comes back at the next game start, a few "
-                "seconds after you're in control (kept in settings.ini). Noclip, the freecam, the freezes, Riot "
-                "Mode, Keep Area Clear, the clock and game speed always start as usual, and your game's own progress "
-                "is never set back. Off: nothing comes back.",
+                "Every switch, number and list you set comes back next time you play. A few, like Noclip and the "
+                "freezes, always start off. Off: nothing comes back.",
                 [] {
                     remember::setEnabled(remember::enabled());
                     util::notify(remember::enabled() ? "Remember Options on: what you have set comes back next time"
                                                      : "Remember Options off: your options start as usual next time");
                 })
         .markNew("0.11.0")
-        .action("Forget Remembered Options", "Clears every remembered option from settings.ini. What's on now stays on "
-                "until you close the game; with Remember Options on, only what you change from here is remembered.", [] {
+        .action("Forget Remembered Options", "Clears every remembered option. What's on now stays on until you close "
+                "the game.", [] {
             remember::forget();
             util::notify("Remembered options forgotten");
         })
         .val([] { return util::fmt("%d", remember::count()); })
-        .toggle("NEW Tags", &s.newTags, "A small NEW tag after what's new in this version, until you've seen it (rest on it for a "
-                "moment, or use it); a dot on the pages that lead to something new. Each version's tags go by themselves at the "
-                "next update.", persist)
-        .markNew("0.11.0")
-        .action("Mark All as Seen", "Takes every NEW tag of this version away at once.", [] {
-            ui::markAllNewSeen();
-            save();
-            util::notify("Every NEW tag marked as seen");
-        })
-        .val([] { const int n = ui::unseenNewCount(); return n ? util::fmt("%d", n) : std::string(); })
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", allOff)
@@ -563,16 +629,40 @@ int buildMenu() {
         .link("About", about, "Version, credits and licences.");
 
     // Hotkeys: press a row, then the new key (Esc: no key; Backspace cancels). Two hotkeys can't share a key.
-    ui::get(keysM).newInside = "0.11.0";  // six new hotkeys: the dot on its link before it's first built
-    ui::get(keysM).rebuild = [](ui::Menu& m) {
-        for (int i = 0; i < int(ui::Hotkey::Count); ++i) {
-            const ui::Hotkey h = ui::Hotkey(i);
+    // 0.12.1 (Maksim1235678901's #172): built once, here, instead of each time it opens. Its NEW dot (on Settings > Hotkeys)
+    // then comes from its rows and what you've seen of them; it used to come from a version stamped on the page while it
+    // wasn't built yet ("0.11.0"), so the dot came back at every start once you had seen every row (0.11.x), and showed
+    // nothing for the 0.12.0 row (Spooner Mode). Nothing on it needs rebuilding: every value is read when it's drawn.
+    {
+        ui::Menu& m = ui::get(keysM);
+        // 0.13.0: in the order they're used: the menu and its own keys, the modes, the teleports and the rest, ViceHook's
+        // reload last. Each says what it does first.
+        using H = ui::Hotkey;
+        static const std::pair<H, const char*> kOrder[] = {
+            {H::Menu, "Opens and closes the menu."},
+            {H::Search, "Opens the menu on Search All, typing."},
+            {H::Favorites, "Opens the menu on Favorites (again: closes it)."},
+            {H::FavoriteRow, "With the menu open: adds the selected row to Favorites or removes it (Shift: the page "
+                             "you're on). = by default; a pad combo works too."},
+            {H::Noclip, "Noclip on and off."},
+            {H::FirstPerson, "First Person on and off."},
+            {H::Spooner, "Spooner Mode on and off."},
+            {H::Ghost, "Ghost Observer on and off."},
+            {H::CleanMode, "Clean Recording Mode on and off: nothing Kerosene draws shows while the menu is closed."},
+            {H::Waypoint, "Teleports you to the waypoint."},
+            {H::UndoTeleport, "Takes you back to where you were before the last teleport."},
+            {H::AutoDrive, "Auto Drive to the waypoint, on and off."},
+            {H::VehicleJump, "Your vehicle hops."},
+            {H::RestoreCharacter, "Back to Jason or Lucia as they were (Restore Original Character)."},
+            {H::Panic, "Switches every Kerosene effect off at once (Panic: All Off)."},
+            {H::ReloadPlugins, ""},
+        };
+        static_assert(std::size(kOrder) == size_t(H::Count), "every hotkey on the page");
+        for (const auto& [h, what] : kOrder) {
             if (h == ui::Hotkey::ReloadPlugins) {  // ViceHook's own key (0.11.0)
                 m.action(ui::hotkeyLabel(h),
-                         "ViceHook's key that unloads every plugin and loads them again (Insert until you change it; kept "
-                         "in ViceHook.ini beside ViceHook.dll). Press this, then the new key; Esc: no key at all (for "
-                         "OptiScaler, whose overlay is on Insert too). On a pad: hold one button and press another. Right: "
-                         "back to Insert, no pad combo. Needs Kerosene 0.11.0's ViceHook.dll.",
+                         "ViceHook's key that reloads every plugin (Insert by default). Press this, then the new "
+                         "key; Esc: no key (for OptiScaler, which uses Insert). Right: back to Insert.",
                          [h] { rebindHotkey(h); })
                     .val([h] { return hotkeyValue(h); })
                     .right([h] { clearHotkey(h); }, "Back to Insert")
@@ -580,11 +670,7 @@ int buildMenu() {
                 continue;
             }
             m.action(ui::hotkeyLabel(h),
-                     "Press this, then the key you want: F1-F12, a letter (not W, A, S or D) or a digit (it reaches "
-                     "the game too), Home, End, Page Up/Down, Delete, numpad 9 * / - + ., Scroll Lock, Pause or ; ' "
-                     ", . / [ ] =, or Insert once ViceHook's reload has another key. Esc: no key (the menu's goes back "
-                     "to automatic); Backspace cancels. On a pad: hold one button and press another (B alone cancels). "
-                     "Right: back to automatic, no pad combo.",
+                     i18n::tr(what) + " " + i18n::tr("Press this, then a key (Esc: none), or hold one pad button and press another."),
                      [h] { rebindHotkey(h); })
                 .val([h] { return hotkeyValue(h); })
                 .right([h] { clearHotkey(h); }, "Clear Hotkey");
@@ -592,11 +678,23 @@ int buildMenu() {
                 h == ui::Hotkey::VehicleJump || h == ui::Hotkey::RestoreCharacter)
                 m.markNew("0.11.0");
             if (h == ui::Hotkey::Panic) m.markNew("0.14.3");
+            if (h == ui::Hotkey::Spooner) m.markNew("0.12.0");  // Kyuhl's #106
+            if (h == ui::Hotkey::Search || h == ui::Hotkey::Favorites || h == ui::Hotkey::FavoriteRow) m.markNew("0.13.0");
         }
-        m.action("Reset Hotkeys", "Back to the automatic keys for the menu, clean recording, Ghost Observer, Noclip "
-                 "and First Person: VIctory F7 F8 F9 F11 F5, darner F6 F10 F9 F11 F5, larp F4 F3 F1 F11 F12, Nerr F5 "
-                 "F8 Home F11 F12, MiniXS F4 F2 Home F11 End, Vodka F4 F3 F2 F11 F12. The other hotkeys have none, and "
-                 "every pad combo but the menu's goes. Reload Plugins keeps its key (ViceHook's).", [] {
+        // 0.13.5: addons' own hotkeys (addon API 1.3, register_hotkey), on a page of their own: they come and go with
+        // their addons
+        m.link("Addon Hotkeys", input::menu(), "Hotkeys your addons add: change, clear or reset each one here (or on "
+               "the addon's own page, if it shows one). Two can't share a key or a pad combo, nor one with Kerosene's "
+               "hotkeys or Key Bindings.")
+            .markNew("0.13.5");
+        m.integer("Pad Combo Window", &ui::settings.padWindow, 0, 400, 10, "%d ms",
+                  "How close together a pad combo's two buttons must be pressed. Until then neither reaches the "
+                  "game, so RB + Left won't take cover. 0: the game gets every button at once.", [] { save(); })
+            .noSave()
+            .markNew("0.13.0");
+        m.action("Reset Hotkeys", "Back to the automatic keys for your emulator (menu, clean recording, Ghost "
+                 "Observer, Noclip, First Person, Spooner). Other hotkeys and pad combos are cleared, except the "
+                 "menu's.", [] {
                 for (int& k : ui::settings.keys) k = 0;
                 for (int& k : ui::settings.pads) k = 0;
                 save();
@@ -606,16 +704,14 @@ int buildMenu() {
                              ui::keyName(ui::hotkey(ui::Hotkey::Spooner)).c_str());
                 ui::refresh();
             })
-            .info("Pad", "Every hotkey can have a pad combo: on its row, hold one pad button and press another (Xbox, PlayStation "
-                  "and Switch pads, under every emulator). The menu's is RB + d-pad left until you pick another; Reset "
-                  "Hotkeys puts it back.",
+            .info("Pad", "Any hotkey can be a pad combo: on its row, hold one button and press another (Xbox, "
+                  "PlayStation and Switch pads). The menu's is RB + d-pad left.",
                   [] { return ui::padComboName(ui::padCombo(ui::Hotkey::Menu)); })
             .markNew("0.11.0")
-            .info("Emulator", "The automatic keys depend on it, and the keys an emulator uses itself can't be "
-                  "hotkeys: darner F1-F3, F7 and F8; larp F5-F10 (GIMZZY's build F2 too); Nerr F1-F4, F6, F7, F9 and "
-                  "F10; MiniXS F1, F3, F5-F8, F10 and F12; Vodka F5-F10.",
+            .info("Emulator", "Sets the automatic keys. Keys an emulator uses itself can't be hotkeys (darner F1-F3, "
+                  "F7, F8; larp and Vodka F5-F10; Nerr F1-F4, F6, F7, F9, F10; MiniXS F1, F3, F5-F8, F10, F12).",
                   [] { return std::string(ui::layerName()); });
-    };
+    }
 
     ui::get(diag).rebuild = [](ui::Menu& m) {
         m.info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
@@ -627,18 +723,27 @@ int buildMenu() {
                 uint32_t v = getHookVersion();
                 return util::fmt("%u.%u.%u", (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
             })
-            .info("One Copy Check", "Only one copy of Kerosene runs a game: any other copy in the mods folder waits (or, if it's older "
-                  "than 0.9.1, is stopped and named in a notification), so nothing happens twice.", [] { return instance::status(); })
-            .info("Vehicle Models", "Accepted by the game / checked / listed.", [] {
+            .info("One Copy Check", "Only one copy of Kerosene runs: any other copy in the mods folder waits, so "
+                  "nothing happens twice.", [] { return instance::status(); })
+            .info("Spawning", "Whether the game script Kerosene runs in can create vehicles, peds and objects: yes, lent (a "
+                  "script program it imports lends its own for each create, 0.13.1) or NO (spawning and model changes fail here).", [] {
+                static double at = -10;
+                static std::string text;
+                if (util::now() - at > 5) { at = util::now(); text = vspawn::status(); }
+                return text;
+            })
+            .info("Vehicle Models", "Accepted by the game / checked / listed. A model the game doesn't accept isn't in this "
+                  "game build: it can't be spawned or become (the same for everyone).", [] {
                 return util::fmt("%d / %d / %zu", models::accepted(models::VEHICLES), models::checked(models::VEHICLES), models::list(models::VEHICLES).size());
             })
-            .info("Ped Models", "Accepted by the game / checked / listed.", [] {
+            .info("Ped Models", "Accepted by the game / checked / listed. A model the game doesn't accept isn't in this game "
+                  "build: it can't be spawned or become (the same for everyone).", [] {
                 return util::fmt("%d / %d / %zu", models::accepted(models::PEDS), models::checked(models::PEDS), models::list(models::PEDS).size());
             })
             .info("Camera Rotation Units", "Learned in game from the gameplay camera.", [] { return i18n::tr(game::rotIsDegrees() ? "degrees" : "radians"); })
             .info("Background Job", "", [] { return jobs::busy() ? i18n::tr(jobs::current()) : i18n::tr("idle"); })
-            .info("Weapon Carry Classes", "Loadouts sort weapons into long guns, handguns and melee by the class the game itself reads "
-                  "(game build 1.0.2.1). Without it they go by weapon group.", [] {
+            .info("Weapon Carry Classes", "Loadouts sort weapons into long guns, handguns and melee by the class the "
+                  "game itself uses (build 1.0.2.1).", [] {
                 std::string why;
                 return carry::supported(&why) ? i18n::tr("read from the game") : util::fmt("by weapon group (%s)", i18n::tr(why).c_str());
             });
@@ -650,6 +755,8 @@ int buildMenu() {
         }
     };
 
+    // 0.13.1: what powers Kerosene (libraries, data, research), not who helped: contributors and issue reporters are in
+    // docs/CREDITS.md and the changelog.
     ui::get(about)
         .info("Kerosene", "A story-mode menu for GTA VI, built on the ViceHook SDK.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
         .info("This Edition", "Kerosene Optimized, by ArizakiDev: github.com/ArizakiDev/Kerosene-Optimized. Based on Kerosene by "
@@ -721,6 +828,11 @@ int buildMenu() {
               "#109.")
         .info("Reload Plugins Key", "ViceHook's plugin reload on a key of your choice, or none (OptiScaler's overlay is on Insert "
               "too): asked for by a user in the Fluxer community.")
+        .info("Ped Categories", "Peds sorted by DurtyFree's GTA VI data dumps (github.com/DurtyFree/gta-vi-data-dumps, the game's ped data) and the public name list.")
+        .info("Research", "Methods and natives studied, no code taken: VISE by letilav0 (MIT), the Protagonist Swap Mod by Sweet-Victory, "
+              "VIper's Ped Shared Assets, worldsmith by worldsmithh, the Modmee Character Editor by Modmee, SixNG by holdmysocks, "
+              "oakboat/gta6master (MIT), and the weather fixes of lowbit, ZiZc3, sov87 and larp.")
+        .info("Vehicle Pictures", "The picture reader is a port of bcpack-rs by Ahmet Dedeler (MIT), with Microsoft's silicon-rans tables (MIT).")
         .info("SDL 3", "In the larp zip, for larp builds without one: the official SDL3.dll (zlib licence), libsdl.org.")
         .info("Map ESP markers", "Open GTA 6 Map (fbritoferreira, https://fbritoferreira.github.io/gta6/) — data CC BY 4.0; underlying landmark data gtadb.org and contributors, CC BY 4.0.")
         .info("Offline Only", "Story mode only. Kerosene never touches online play.");

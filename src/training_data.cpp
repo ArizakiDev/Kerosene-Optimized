@@ -1,6 +1,16 @@
-// ScriptCharacterPhysique in the Xbox 1.0.2.1 story VM.
+// Kerosene - Training Levels, the game side (Daniel210191, pull request #134): Jason's and Lucia's
+// ScriptCharacterPhysique in the Xbox 1.0.2.1 story VM, the record the phone's Fitness app shows.
+//
+// Strength and cardio are {level, points, completed workouts}, focus {level, points}; levels count from 0 (the app
+// shows 1). The record is found through the story VM's character map (key -> scoped owner -> physique), never kept
+// across a change of arena, and every write compares the bytes it replaces first. Lucia's strength index 4 is her one
+// special body (type 16 at any weight). Checked in game: Lucia's strength and body after a save and reload.
+// Rewards and attribute readouts (0.12.0): max health 30 and max stamina 31 with the +10 per level, from codeApe-7's
+// PR #160; muscle 29, weight 14, the character keys and the setter 0xC9441974E6FA0BD7, from Syarx's PR #100 (after
+// worldsmith by worldsmithh, research only). research/training/NOTES.md, release/THIRD-PARTY.txt.
 #include "kerosene.h"
 #include "training_data.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 
@@ -46,6 +56,7 @@ Arena arena{};
 Binding bound[2]{}, found[2]{};
 bool ambiguous[2]{};
 uintptr_t scanOffset = 0;
+int missedPasses = 0;  // full searches in a row that didn't find a lead that's wanted: the pause between them grows
 double retryAt = 0;
 #ifdef _WIN32
 bool copyBytes(uintptr_t p, void *dest, size_t n) {
@@ -76,6 +87,7 @@ Arena currentArena() {
 }
 #else
 Arena testArena{};
+size_t testScanned = 0;  // bytes the search has read (the simulator checks it stays idle)
 Arena currentArena() { return testArena; }
 bool copyBytes(uintptr_t p, void *dest, size_t n) {
     if (!testArena.contains(p, n))
@@ -134,25 +146,63 @@ void syncStat(int who, Skill skill, int level) {
     if (STATS::STAT_ID_IS_VALID(key) && STATS::STAT_ID_GET_INT(key, reinterpret_cast<Any>(&old)) && int(old) != level)
         STATS::STAT_ID_SET_INT(key, level);
 }
+// Character attributes: a lead's id (0x0CDE8ACB5D22736D), then get / set an attribute's base rank on it. The two
+// unnamed natives sit beside GET_ATTRIBUTE_RANK / SET_ATTRIBUTE_BASE_RANK in the 1.0.2.1 executable and take the same
+// attribute numbers, for a character rather than a ped, so they work for the lead you aren't playing too.
+constexpr uint64_t kCharId = 0x0cde8acb5d22736dull, kAttrGet = 0x5bea2e0b99571f5aull, kAttrSet = 0xc9441974e6fa0bd7ull;
+constexpr int kAttrWeight = 14, kAttrMuscle = 29, kAttrMaxHealth = 30, kAttrMaxStamina = 31;
+constexpr int kAttrMax = 1000;  // a rank above this is not a rank: nothing is written from it
+int characterId(int who) {
+    if (who < 0 || who > 1 || !game::nativeOk(kCharId) || !game::nativeOk(kAttrGet) || !game::nativeOk(kAttrSet))
+        return -1;
+    const int id = vh::invoke<int>(kCharId, characters[who]);
+    return id < 0 ? -1 : id;
+}
+int attribute(int id, int which) { return vh::invoke<int>(kAttrGet, id, which); }
+bool sane(int rank) { return rank >= 0 && rank <= kAttrMax; }
+bool playing(int who) {
+    return uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(PLAYER::GET_PLAYER_INDEX())) == characters[who];
+}
+// Writes a character attribute and, for the lead you're playing, the same rank on the live ped (the ped reads its
+// character's ranks only when it is built).
+void setAttribute(int who, int id, int which, int rank) {
+    if (attribute(id, which) != rank)
+        vh::invoke<void>(kAttrSet, id, which, rank);
+    if (playing(who)) {
+        const auto ped = PLAYER::PLAYER_PED_ID();
+        if (ped.valid() && ATTRIBUTE::GET_ATTRIBUTE_RANK(ped, which) != rank)
+            ATTRIBUTE::SET_ATTRIBUTE_BASE_RANK(ped, which, rank);
+    }
+}
 void syncAppearance(int who, int level) {
-    constexpr int muscleLook[] = {40, 60, 80, 90, 100};
-    constexpr uint64_t charId = 0x0cde8acb5d22736dull, get = 0x5bea2e0b99571f5aull, set = 0xc9441974e6fa0bd7ull;
-    if (!nativeExists(charId) || !nativeExists(get) || !nativeExists(set))
+    constexpr int muscleLook[] = {40, 60, 80, 90, 100};  // Lucia's: 40 60 80 90, and 100 at her special index 4
+    const int id = characterId(who);
+    if (id < 0 || level < 0 || level > highest(who, Strength))
         return;
-    const int id = vh::invoke<int>(charId, characters[who]);
-    if (id < 0)
-        return;
-    const int old = vh::invoke<int>(get, id, 29);
-    const int target = who == 0 && level == 3 ? 100 : muscleLook[level];
+    const int old = attribute(id, kAttrMuscle);
+    const int target = who == 0 && level == kTopRegular ? 100 : muscleLook[level];  // Jason's: 40 60 80 100
     if (old < 0 || old > 100)
         return;
-    if (old != target)
-        vh::invoke<void>(set, id, 29, target);
-    if (uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(PLAYER::GET_PLAYER_INDEX())) == characters[who]) {
-        const auto ped = PLAYER::PLAYER_PED_ID();
-        if (ped.valid() && ATTRIBUTE::GET_ATTRIBUTE_RANK(ped, 29) != target)
-            ATTRIBUTE::SET_ATTRIBUTE_BASE_RANK(ped, 29, target);
-    }
+    setAttribute(who, id, kAttrMuscle, target);
+}
+// A level set here skips the game's settlement, and with it the reward item it would hand out (or take back): +10 to
+// max health per regular strength level, +10 to max stamina per cardio level. Applied as the difference, so a level
+// the game itself moved and a lock put back nets out the same as in play. Lucia's special strength index adds nothing.
+void syncRewards(int who, Skill skill, int from, int to) {
+    if (skill == Focus)
+        return;
+    const int steps = std::min(to, kTopRegular) - std::min(from, kTopRegular);
+    const int id = steps ? characterId(who) : -1;
+    if (id < 0)
+        return;
+    const int which = skill == Strength ? kAttrMaxHealth : kAttrMaxStamina;
+    const int old = attribute(id, which);
+    if (old < 1 || !sane(old))
+        return;
+    const int target = std::min(kAttrMax, std::max(1, old + steps * kRewardPerLevel));
+    setAttribute(who, id, which, target);
+    util::log("training: %s %s reward %d -> %d (%+d levels)", who ? "Lucia" : "Jason",
+              skill == Strength ? "max health" : "max stamina", old, target, steps);
 }
 bool replaceBytes(uintptr_t field, const void *before, const void *after, size_t size) {
 #if defined(_WIN32)
@@ -176,6 +226,7 @@ void forgetLocation() {
     ambiguous[0] = ambiguous[1] = false;
     scanOffset = 0;
     retryAt = 0;
+    missedPasses = 0;
 }
 unsigned ready(double now, unsigned wanted) {
     if (getGameVersion() != KEROSENE_GAME_BUILD || !game::me().valid() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() ||
@@ -210,6 +261,9 @@ unsigned ready(double now, unsigned wanted) {
             forgetLocation();
             return 0;
         }
+#ifndef _WIN32
+        testScanned += bytes;
+#endif
         for (size_t i = 0; i < bytes / sizeof(uintptr_t); ++i)
             if (chunk[i] == arena.mapType)
                 inspectMap(start + i * sizeof(uintptr_t));
@@ -226,7 +280,10 @@ unsigned ready(double now, unsigned wanted) {
         ambiguous[who] = false;
     }
     scanOffset = 0;
-    retryAt = now + 2;
+    // A lead that's wanted and not found (not in this arena yet, or a lock for one who isn't loaded): 2 s before the next
+    // full search, then 4, 8, 16, 30 s, so a lead who never turns up doesn't cost a 64 MiB search every 2 s all session.
+    missedPasses = (wanted & ~mask) ? std::min(missedPasses + 1, 5) : 0;
+    retryAt = now + std::min(30.0, 2.0 * double(1 << std::max(0, missedPasses - 1)));
     return mask;
 }
 Value skillValue(const Record &r, Skill skill) {
@@ -268,11 +325,25 @@ bool write(int who, Skill skill, Value desired) {
         syncStat(who, skill, desired.level);
         if (skill == Strength)
             syncAppearance(who, desired.level);
+        syncRewards(who, skill, old.level, desired.level);
     }
     Value verify;
     return read(who, skill, verify) && verify == desired;
 }
+bool fitness(int who, Fitness &out) {
+    out = {};
+    const int id = characterId(who);
+    if (id < 0)
+        return false;
+    auto get = [id](int which) {
+        const int v = attribute(id, which);
+        return sane(v) ? v : -1;
+    };
+    out = {get(kAttrMaxHealth), get(kAttrMaxStamina), get(kAttrMuscle), get(kAttrWeight)};
+    return out.maxHealth >= 0 || out.maxStamina >= 0 || out.muscle >= 0 || out.weight >= 0;
+}
 #ifndef _WIN32
+size_t testScannedBytes() { return testScanned; }
 void setTestArena(void *data, size_t length, uintptr_t mapType) {
     forgetLocation();
     testArena = {reinterpret_cast<uintptr_t>(data), length, mapType};

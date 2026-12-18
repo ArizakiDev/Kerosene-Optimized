@@ -20,19 +20,29 @@
 //   firstperson.cpp First Person: the game's own first-person view (build 1.0.2.1)
 //   weapons.cpp    Weapons: loadouts (presets, your own, a builder), give one, ammo, gun modes
 //   favorites.cpp  Favorites: F on an on/off row, then all of them on or off at once
-//   aimbot.cpp     Aim Assist: target selection, silent shots and lock indicators
 //   carry.cpp      Weapon carry classes and limits (build 1.0.2.1)
 //   bookmarks.cpp  Coordinate bookmarks, waypoint, undo last teleport
 //   locations.cpp  1,400+ named places to teleport to (locations.txt)
 //   bodyguards.cpp Bodyguards (on the engine: core.h + engine.h, no hook code)
 //   speedometer.cpp Speedometer (on the engine)
 //   visuals.cpp    Visuals: ESP, waypoint marker, crosshair, radar, info panel (on the engine)
+//   aimassist.cpp  Weapons > Aim Assist: silent aim inside a circle round the crosshair (on the engine; #29)
 //   engine_vicehook.cpp  engine.h on ViceHook; builds/ holds per-build numbers (see ENGINE.md)
+//   favorites.cpp  Favorites: your own rows and pages of the menu (0.13.0; on the menu engine only)
+//   search.cpp     Search All: the whole menu and things by name, as you type (0.13.0; on the menu engine only)
+//   weatherfix.cpp Fix Game Weather: the game's own weather on 1.0.2.1 unstuck (0.13.0)
+//   workshop.cpp   The Workshop (0.13.5): themes and addons from kerosene.gg (net.cpp, wcrypto.cpp, json.cpp; workshop.h)
+//   hud.cpp        HUD widgets (0.13.5): what addons draw on the screen (addon API 1.3), placed in Settings > HUD Widgets
+//   pixtex.cpp     pictures from pixels on any ViceHook (0.13.5): from memory, or through PNG files createTexture loads
+//   input.cpp      addons' hotkeys and input (0.13.5, addon API 1.3): Settings > Hotkeys > Addon Hotkeys, keys, pad, mouse
 //   settings.cpp   Menu settings, diagnostics, about
 //   main.cpp       DllMain, the two script fibers, the frame loop
 #pragma once
 
 #include "core.h"
+#include <cstring>
+#include <set>
+#include <unordered_map>
 #include "natives.h"  // ViceHook SDK: includes main.h, types.h, nativecaller.h
 #include "../include/kerosene_addon.h"
 
@@ -87,6 +97,14 @@ bool playingAsNpc();                          // you're playing as such an NPC (
 const char* npcSwitchBlocked();               // why you can't switch into an NPC now; nullptr when you can
 int lead();                                   // 1 you're Jason, 0 Lucia, -1 neither (a model, an NPC)
 bool switchLead(bool toJason, std::string* why = nullptr);  // the character swap: control into the other lead (worker fiber)
+int leadOfModel(uint64_t key);                // 1 Jason's own body, 0 Lucia's, -1 neither (0.13.1, #177: "Become Jason" is a swap)
+// The lead Kerosene swapped you away from by itself (0.12.0): Match Body puts a woman's look on Lucia and a man's on Jason,
+// so wearing one can swap you, and a save made then loads you as the other lead. Kept in state.ini across game runs, and
+// dropped as soon as you're that lead again by any way (the story's own switch, a swap, a reloaded save).
+int swappedFrom();                            // 1 Jason, 0 Lucia, -1 Kerosene didn't swap you (or you're back)
+void noteSwap(int from);                      // Kerosene just swapped you from lead `from` on its own (Match Body)
+int homeLead();                               // the lead you'd be without that swap: swappedFrom(), else lead()
+int swapBack(std::string* why = nullptr);     // worker fiber: undo that swap. 1 done, 0 nothing to undo, -1 couldn't (why)
 const char* npcRefused(const Ped& ped);       // why this ped can't be played as; nullptr when it can
 inline constexpr const char* kNpcInScene = "That ped is part of a story scene: Model Changer > Copy Nearest NPC copies them";  // npcRefused's answer for them
 // Despawn and spawn a story character again so the ped is built from the wardrobe.
@@ -104,7 +122,7 @@ bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehic
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
-bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); addons not told (no object kind)
+bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); 0.12.0, Spawn by Hash
 bool groundZ(Vector3 at, float* z);
 // What the last aimedEntity() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.
 struct AimInfo {
@@ -187,13 +205,14 @@ namespace player {
 struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
-    bool landingBlast = false;  // Explosive Landing: a super jump ends in a blast (#126)
     bool keepArmour = false;  // Armour Never Drops (0.11.1)
     bool autoHeal = false;  // Auto Heal: health back to full whenever it falls under autoHealBelow percent
     int autoHealBelow = 50;
+    bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
     bool regen = false;  // Fast Health Regeneration (0.11.0)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)
     float jumpHeight = 5.0f;                      // metres a super jump reaches
+    bool explosiveLanding = false;                // a super jump lands with a blast, bigger the higher it's set (0.12.1, #138)
     float runSpeed = 1.0f;
     int wanted = 0;
 };
@@ -204,21 +223,26 @@ bool walletRecord(uint64_t guid[2], uint32_t* qty);  // story wallet (read only)
 int buildMenu(int wardrobeM, int modelChangerM, int animsM);  // the Player page; the other three are built first and linked from it
 void tick(double now);
 void reset();
+// 0.13.1 (#177): into lead `want` (1 Jason, 0 Lucia) for real: from a model or an NPC back to your story character first,
+// then the character swap. Worker fiber. 1 swapped (or brought back into them), 0 you're them already, -1 couldn't (why).
+int swapTo(int want, std::string* why = nullptr);
+void swapNotify(int want, int result, const std::string& why);  // what that swap says: done, already, or why not
 }  // namespace player
 // Story-mode cash through the game's own inventory code (wallet.cpp). Build 1.0.2.1 only: every call is
 // signature-checked and guarded, and a fault switches it off for the session.
 namespace wallet {
-enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted, NoOwnWallet, Refused, Unconfirmed };
+enum class Result { Ok, Unsupported, NoPlayer, NotReady, NoCashItem, Invalid, AtLimit, Faulted, NoOwnWallet, Refused, Unconfirmed, AccountFull, WouldLower };
 enum class Bucket { Wallet, Bank, Stash };  // the game's three money containers; BuckMe is one of Bank / Stash (research\cash\NOTES.md)
-constexpr int64_t kBuckMeCap = 999999999;  // the most Kerosene puts in BuckMe (VISE's cap; the game's own account limits only apply to deposits)
+constexpr int64_t kBuckMeCap = 999999999;  // the most Kerosene puts in BuckMe (VISE's cap); the game's own account limit, which grows with the story, applies first
 constexpr int64_t kWalletCap = 20000;       // pocket cash is capped by the game at $20,000 per character; above it, shops reject purchases
 const char* text(Result r);
 bool supported(std::string* why = nullptr);
 Result readBucket(Bucket bucket, int64_t* quantity, int* stacks = nullptr);  // the first stack's quantity (BuckMe = the first Bank stack) and how many stacks there are
 Result balances(int64_t out[4]);  // the game's own getters: cash, bank, stash, total (for diagnosis)
 Result read(int64_t* cash);                                              // the game's own cash getter
-// Wallet: capped at kWalletCap (a larger amount is cut to it). Bank (BuckMe): the game's whole bank balance, up to kBuckMeCap; Set lowers other bank stacks (savings) if needed.
-// Stash: the item's own quantity.
+// Wallet: capped at kWalletCap (a larger amount is cut to it). Bank: the game's whole bank balance, up to kBuckMeCap; Set lowers other bank
+// stacks (savings) if needed. Stash: the item's own quantity. These write the number: for BuckMe that only changes what the game shows, and
+// the game refuses bank transactions until a reload, so the menu pays BuckMe in with creditBank / topUpBank instead (lab only here).
 Result add(int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr, Bucket bucket = Bucket::Wallet);  // amount > 0
 Result set(int64_t value, int64_t* before = nullptr, int64_t* after = nullptr, Bucket bucket = Bucket::Wallet);   // value >= 1 (an emptied item may be removed)
 // The cash of the character you control, in its own inventory (0.10.1): the game pays it in, as when the story pays you, so it
@@ -226,8 +250,29 @@ Result set(int64_t value, int64_t* before = nullptr, int64_t* after = nullptr, B
 bool creditSupported(std::string* why = nullptr);
 Result cashOf(const Ped& who, int64_t* cash);                                          // who: the ped you control
 Result credit(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);  // worker fiber (waits for the game)
-bool creditBankSupported(std::string* why = nullptr);
-Result creditBank(const Ped& who, int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);  // worker fiber: real Bank transaction
+// BuckMe, paid in by the game's own transaction, as a deposit (0.12.0, issue #53; realKarasu's #98 with Storm's #125), so it can be
+// spent, withdrawn and moved to family savings. Your story character's account (never a model's); the game's account limit, which
+// grows with the story, applies (AccountFull, or less than asked). before / after: the game's bank balance. Worker fiber.
+bool bankCreditSupported(std::string* why = nullptr);
+Result creditBank(int64_t amount, int64_t* before = nullptr, int64_t* after = nullptr);
+Result topUpBank(int64_t target, int64_t* before = nullptr, int64_t* after = nullptr);  // up to target, never down (WouldLower)
+// A batch of items through the game's own transaction builder, the way a shop books a purchase (Wardrobe > Add All to
+// Wardrobe; wallet.cpp addItems). 0 committed, 1 not ready, 2 no transaction, 3 nothing to commit, 4 fault.
+int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused);
+// 0.13.0 (weapon customization): one item into a slot of one owned item, through the same transaction: of the slots the
+// game's own slot search offers for it, the one whose owner is `parent` (a gun's GUID) and, when given, of type `slot`.
+// Each slot offered is logged ("wallet: slot"). 0 committed; 5 no such slot offered (*offered: how many were); the rest
+// as addItems (-3 the simulator, -1 the build check or a fault, -2 no inventory, 1 not ready, 2 no transaction, 3 not
+// committed, 4 a fault inside).
+int addItemTo(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t slot, int* offered = nullptr);
+// The game's add-item request with the parent and slot named (Maxello1's pull request #122, the Stash Bag example): the
+// engine builds and submits its own transaction, with its own item and destination checks, under the inventory lock.
+// 0 queued; 1 refused; -1 not this build / unavailable; -3 the simulator; 4 a fault inside.
+int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t slot, int quantity = 1);
+// 0.13.0: the owners the game's slot search offers for `item` in slots of type `slot` (0: any), as the inventory records
+// write their GUIDs, and how many more each takes. How many were written (up to max); -1 not usable here.
+struct SlotOwner { uint64_t guid[2]; uint32_t slot; int64_t fits; };
+int slotOwners(const Ped& who, uint32_t item, uint32_t slot, SlotOwner* out, int max);
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {
@@ -286,6 +331,11 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
 void beginBatch(const std::string& what);
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
+// Spawn by Hash (0.12.0): a part by its item hash.
+uint32_t slotOf(uint32_t item);  // the slot the game puts it in (0: not a mod part, or unknown off build 1.0.2.1)
+bool named(uint32_t item);       // vehicle_parts.txt names it
+int fitByHash(uint32_t item);    // onto the vehicle you're in: 1 fitted (checked 0.4 s later), 0 not a part, -1 not in a vehicle
+std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text, size_t most);  // by name: every word
 }  // namespace vshop
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
@@ -318,18 +368,21 @@ Setup decode(const std::string& text);
 // No trackers on spawned vehicles (trackers.cpp, 0.9.2): a tracker is a part from the car's factory preset. Every
 // vehicle Kerosene makes is watched: the tracker is taken off with the game's own remove-part native and checked; a
 // plain spawn that keeps it is put on one of its model's tracker-free presets. Non-blocking: UI fiber (vehicles::tick).
+// Remove All Ammo / Refill All Ammo through the game's ammo records (ammo.cpp, 0.12.1, from Gamen0ut's #120 for #115):
+// every gun the player carries to 0 / 0. Build 1.0.2.1 only; the first use searches for the weapon pool (worker fiber,
+// a few seconds), later ones walk the pool found. The natives can't fill an emptied record again, so Refill All Ammo,
+// Infinite Ammo and a give with full ammo fill the emptied ones through their records (refillAll / topUp: no search).
+namespace ammo {
+void removeAll();                          // UI fiber: a job that empties every gun you carry, and says how many
+int refillAll();                           // the guns Remove All Ammo emptied, to full; how many. Any fiber
+void topUp(const Ped& p, uint32_t weapon);  // that one, if Remove All Ammo emptied it and p is you. Any fiber
+}  // namespace ammo
 // Heat (heat.cpp, 0.11.0, from Gamen0ut's #62): the police search after a chase, in the police records in memory. The
 // first option looks for the records on the worker fiber (a few seconds); the ones found are kept while they hold a
 // heat, so the icon switches after it act at once. Game build 1.0.2.1 only. UI fiber.
-// Remove All Ammo / Refill All Ammo through the game's ammo records (ammo.cpp): every weapon the player carries to 0 / 0,
-// or to its max ammo and a full magazine. Build 1.0.2.1 only; the first use searches for the weapon pool (worker fiber),
-// later ones reuse it.
-namespace ammo {
-void removeAll();
-void refillAll();  // notifies "Ammo refilled" when done
-}  // namespace ammo
 namespace heat {
 void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
+int clearNow(int* top);      // worker fiber: the same, at once; records cleared (*top: highest heat level), -1 not 1.0.2.1
 void clearIdentification();  // the clothing, appearance and vehicle icons off
 std::string levelText();     // the highest heat level in the records found ("-" none, "..." while looking)
 bool* outfitIcon();          // the icon switches: off erases that part of the description (saved), on writes it back
@@ -403,6 +456,7 @@ std::string placementProbe(const std::string& model);  // lab vplace: model dime
 // vehicles.txt's 4th column) on, then `then` on the new vehicle, on the worker fiber (Saved Vehicles, 0.11.1).
 void spawnWith(uint64_t key, const std::string& label, const std::string& setup, std::function<void(const Vehicle&)> then);
 uint32_t presetOf(const Vehicle& v);  // the preset Kerosene put on a vehicle (0: none it knows of)
+void spawnKey(uint64_t key, const std::string& label);  // Spawn by Hash (0.12.0): as the Spawner spawns (its rules)
 float baseHeight(const Entity& v);  // its origin's height above its wheels' base (the model's own size; 1 m when unknown)
 }  // namespace vehicles
 namespace peds {
@@ -410,6 +464,8 @@ int buildMenu();      // Player > Model Changer (0.11.0; the Peds page before)
 int spawnerMenu();    // Spawner > Ped Spawner (after buildMenu)
 void tick(double now);  // UI fiber: the Restore Original Character hotkey, Phone Guard and the model notice (#41)
 void spawnNamed(const std::string& nameOrKey);  // the Ped Spawner path: model name or 0x key
+void spawnKey(uint64_t key, const std::string& label);   // Spawn by Hash (0.12.0): in front of you, as the Ped Spawner does
+void becomeKey(uint64_t key, const std::string& label);  // Spawn by Hash: Model Changer's way (Wear Their Look or Become Them)
 // The same ped in another outfit: the model whose name differs only in its trailing number
 // (a_m_m_beach_00 -> a_m_m_beach_01). dir +1 / -1. Only models the game accepts are returned.
 bool outfitVariant(uint64_t key, int dir, uint64_t* out, std::string* outName);
@@ -438,6 +494,7 @@ std::string compare();                                                   // the 
 bool* enabled();                                                         // Fight Like Your Character (Model Changer)
 bool* copyFlags();                                                       // Copy Flags (EXP)
 }  // namespace asplayer
+namespace metaped { struct Worn; struct PieceKey; }  // below (the restore failsafe's declarations name them first)
 // Wear Their Look (wearlook.cpp, 0.11.0): Jason or Lucia in another character's look, staying themselves to the game
 // (missions, phone, shops, money); kept on by a watcher that puts it back when the game dresses them again.
 namespace wearlook {
@@ -454,6 +511,7 @@ int start(uint64_t model, int index, std::string* why);   // worker fiber; 1 wor
                                                           // -1 refused and said why (the switch to the right lead failed)
 void nextLook(int dir);
 void revert();
+bool swapBackSaying();                                // worker: back into the lead Match Body swapped you from (0.12.0); false: the game refused now
 bool anyOn();                                         // a look is saved on for Jason or Lucia (it comes back after a load)
 bool anyWorn();                                       // Jason or Lucia has worn a look (the way-back guard watches them)
 void chose(const Ped& p);                                    // worker: an outfit went on p: its pieces are never the look's to take off
@@ -462,6 +520,20 @@ int takeOff(std::string* who = nullptr, bool forOutfit = false);  // worker fibe
 void again();
 void tick(double now);
 void testReset();
+// The restore failsafe's side (failsafe.cpp, 0.12.0).
+int lookLeft(const Ped& p);                           // 1: a look (or a piece of the last one) is on p, 0 none, -1 not Jason or Lucia
+void standDown();                                     // both leads' looks off and the guard's pause and counts cleared (a restore runs)
+int onMask();                                         // 0.13.1: the leads with a look saved on: bit 0 Lucia, bit 1 Jason
+void resume(int mask);                                // 0.13.1: those looks on again after a repair (the watcher puts them back)
+void adopt(int w, const std::vector<metaped::Worn>& pieces);  // lead w (1 Jason, 0 Lucia) is this now: their clean state (_before, _self)
+// 0.13.1: the Wardrobe changes a look (worker fiber): kept with it and put back on whenever it goes on again.
+void pieceOn(const Ped& p, const metaped::Worn& piece);       // a piece put on p over their look (item: the one picked; key: as it went on)
+void pieceOff(const Ped& p, uint32_t item);                   // a piece taken off p (one put on over the look, or the look's own)
+bool customized();                                            // the lead you are wears a look you changed
+bool lookOn(const Ped& p);                                    // lead p wears a look (0.13.1)
+bool bake(const Ped& p);                    // worker fiber: a change to the look's clothes was made: the look built again as a whole (false: it didn't hold, the look is back as it was)
+bool applying();                                              // the look is being put on now
+void resetLook();                                             // your changes dropped, the look on again as the game makes it (a job)
 }  // namespace wearlook
 // Playing as an animal (animals.cpp, 0.10.0): attack, jump, call and bird flight for an animal you became (Model Changer or the Ped Spawner).
 namespace animals {
@@ -478,7 +550,16 @@ void rows(ui::Menu& m);           // the Animal Controls rows
 namespace npc       { int buildMenu(); void tick(double now); void drawHud(); void reset(); void select(const Ped& p); Ped selected(); void reloadScenarios(); }  // select / selected: the inspector's ped; reloadScenarios: addons came or went
 // Weather (weather.cpp, 0.9.2): forced now and persistent; Keep also stops the game's weather update.
 namespace weather   { void addItems(int menu); void apply(int i); bool applyName(const std::string& name); void logState(const char* tag); void snowLab(float v); void snowLevelLab(float v); void dumpTypes();
-                      void backToNormal(); void reset(); void tick(double now); }
+                      void backToNormal(); void reset(); void tick(double now);
+                      bool owned();  // 0.13.0: Kerosene's own weather (a pick, Keep or Snow) is in force
+                      void fallenLab(); void fallenSetLab(const std::string& which, const std::string& field, float v);
+                      void groundLab(int g); void shutdown();
+                      void testFallen(void* items); void testSnowImage(void* image); int testGroundState(); float testSnowLevelNow(); }
+// Fix Game Weather (weatherfix.cpp, 0.13.0, EXP): the game's own weather on 1.0.2.1, unstuck (season from the story,
+// weather left behind let go, timed weather ending properly). World > Time & Weather > Fix Game Weather.
+namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool on(); void logState(); void letGoNow(); void shutdown();
+                       void testUseImage(void* base); void holdSeason(int rank);
+                       int missionNow(); }  // 0.13.1: 1 a mission or activity runs, 0 none, -1 can't tell (not 1.0.2.1)
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
 namespace freecam {
 int buildMenu();
@@ -491,17 +572,17 @@ bool ghostOn();
 bool position(Vector3* out);  // camera position while active
 void recoverAfterReload();
 }  // namespace freecam
-// Spooner (spooner.cpp, 0.10.3, by Kyuhl): Menyoo-style placing of objects, vehicles and peds from a free camera.
+// Spooner (spooner.cpp, 0.12.0, by Kyuhl, pull request #106; first released as the Spooner addon): Menyoo-style placing
+// of objects, vehicles and peds from a free camera.
 namespace spooner {
 int buildMenu();
 void tick(double now, float dt);  // after freecam::tick
 void drawHud();
 bool active();
 void off();                       // leave Spooner Mode now
-int saveScene(int slot);          // items written, -1: the file can't be written
-void loadScene(int slot);
 void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
+bool browserShown();              // 0.12.0: the object browser is open (Spooner Mode on, the menu closed)
 }  // namespace spooner
 // Activities (activities.cpp, 0.14.3): survival, manhunt, contracts, jobs, gang war, purge.
 namespace activities {
@@ -550,7 +631,6 @@ WORD padCombo();                    // its pad combo (XINPUT_GAMEPAD_* bits), 0:
 void readSettings(const util::Ini& ini);
 void writeSettings(util::Ini& ini);
 }  // namespace quick
-namespace favorites { void load(); int buildMenu(); void tick(); }  // F on on/off rows; all on or off at once (favorites.cpp)
 // First Person: the game's own first-person view (firstperson.cpp). Build 1.0.2.1 only, checked and guarded.
 namespace firstperson {
 bool supported(std::string* why = nullptr);
@@ -631,10 +711,22 @@ void save();
 void rebindHotkey(ui::Hotkey h);        // press the new key for h (Esc: no key; Backspace cancels), as in Settings > Hotkeys
 std::string hotkeyValue(ui::Hotkey h);  // "End", "F4 (auto) / RB+Left", "- / LB+Down", "-" (none)
 void clearHotkey(ui::Hotkey h);         // its key back to automatic, no pad combo (Right on a hotkey row)
+// 0.13.0: a feature's own hotkey row on its page ("Noclip Hotkey"): Enter picks the key or pad combo, Right clears it,
+// its value the key in effect; the same hotkey as on Settings > Hotkeys.
+void hotkeyRow(ui::Menu& m, ui::Hotkey h, const char* label);
 // A key or pad combo a hotkey has, or ViceHook's reload or console key: who names it. For Key Bindings.
 bool hotkeyUses(int vk, std::string* who);
 bool hotkeyUsesPad(int combo, std::string* who);
 }  // namespace settingsm
+// ============================================================================================
+//  Theme Studio (studio.cpp, 0.13.5): Settings > Appearance > Theme Studio. Your own copy of a theme, changed live from
+//  the menu and kept in its own folder (themes\<name>\theme.ini), every key the themes have, Undo and Redo.
+// ============================================================================================
+namespace studio {
+int buildMenu();          // its pages (Settings builds them); the Theme Studio page's id
+void tick(double now);    // UI fiber, every frame (ui::tick): saving a second after the last change, Ctrl+Z / Ctrl+Y
+void flush();             // writes a change still waiting (Unload Kerosene)
+}  // namespace studio
 // Key Bindings (keybinds.cpp, 0.11.0; Gamen0ut's #109): any key, a combination such as Alt+E, or two pad buttons run a
 // menu row with the menu closed. UI fiber.
 namespace keybinds {
@@ -645,6 +737,7 @@ void tick(double now);    // after ui::tick: this frame's keys and pad
 // For the hotkeys and ViceHook's reload key, which can't share a key with a binding.
 bool keyUsed(int vk, int mods, std::string* who);
 bool padUsed(int combo, std::string* who);
+int padCombos(int* out, int max);  // 0.13.0: the bindings' pad combos (for the combo guard, ui.cpp)
 }  // namespace keybinds
 // Remember Options (remember.cpp, 0.11.0, from Gamen0ut's #59): the menu's values kept in settings.ini and restored at the
 // next start. UI fiber.
@@ -674,6 +767,11 @@ void forget();            // Settings > Forget Remembered Options
 int count();              // remembered options in settings.ini
 void tick(double now);
 }  // namespace remember
+// Sandbox (sandbox.cpp, 0.12.0, by Gamen0ut, pull request #174; asked for in issue #126): Shockwave, Force Field, Gravity
+// Inverter, Vehicle Gun, Car / Ped Rain, Meteor Shower, Ejector Seat, Tornado, Black Hole, Telekinesis, Fire Trail, Freeze /
+// Gravity Gun, Chain Explosions, Zombie Mode, Super Punch, Dash, Ignition Touch, Ragdoll Gun, Money Gun, Earthquake,
+// Low-Gravity Cars, Ground Slam. UI fiber.
+namespace sandbox { int buildMenu(); void tick(double now); void reset(); void recoverAfterReload(); }
 namespace selftest  { void tick(double now); }
 namespace lab       { void tick(double now); }
 namespace anims     { int buildMenu(); }  // scenario animations (animations.cpp)
@@ -704,17 +802,87 @@ std::string inventory(const Ped& p);
 void testImpact(int mode);
 std::string giveWithFit(uint32_t weapon, int mode);  // lab wfit: one give with an explicit landing mode (0 keep, 1 swap, 2 store)
 std::string loadoutState();                         // lab loadout: what you carry, by kind and carry class
+std::string catalogLab();                           // lab wcat: every catalog weapon, accepted or not, group, carry class (0.13.0)
+std::string variantLab(uint32_t mod);               // lab wvar MOD: one unique variant, the gun then its part (0.13.0)
 std::string carryState(const std::string& arg);     // lab carry [on|off]
+// Spawn by Hash (0.12.0): any weapon by its hash.
+bool valid(uint32_t weapon);                        // IS_WEAPON_VALID (never Unarmed)
+std::string label(uint32_t weapon);                 // its name, "" when Kerosene's list doesn't have it
+void giveMe(uint32_t weapon);                       // into your hands, as the Weapons page gives (posts the job)
+std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& text, size_t most);  // by name: every word
+int variantsMenu();                                 // Give Weapons > Unique Variants (the Item Spawner links to it, 0.13.0)
+int variantsOf(uint32_t gun, int* count);           // one gun's unique variants page, set to that gun (*count: how many)
 }
-namespace aimbot {
+// Item Spawner (items.cpp, 0.13.0, issue #17): every item of the kinds a story character keeps, from the game's item
+// catalog, into your inventory; what you have, Missing Only, and the game's collection (EXP).
+namespace items {
 int buildMenu();
-void readSettings(const util::Ini& ini);
-void writeSettings(util::Ini& ini);
-void tick(double now);
-void draw();
-void reset();     // Turn Everything Off and Unload: remember that Aim Assist is off
-void shutdown();  // DLL detach: discard the lock and pending shot without writing settings
+bool known(uint32_t item);                          // in the Item Spawner's list
+std::string label(uint32_t item);                   // its name, "" when the list doesn't have it
+std::string detail(uint32_t item);                  // its category (and card subject or animal)
+void giveMe(uint32_t item);                         // into your inventory, as the Item Spawner gives (posts the job)
+std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text, size_t most);  // by name: every word
+std::string scanLab();                              // lab items: the collection's answer for every item, your records
+std::string giveLab(uint32_t item, bool mark);      // lab igive HASH [mark]: worker fiber
+extern std::function<bool(uint32_t item, int count, std::string* why)> simGive;  // the simulator's give (no game task there)
+const int& testAmount();                            // the simulator: the Amount row's value
 }
+// A story character's inventory, walked (inventory.cpp, 0.13.0): the weapons page and the Item Spawner.
+namespace inv {
+struct PartRec {
+    alignas(16) uint8_t b[128] = {};
+    uint32_t u32(int o) const { uint32_t v; memcpy(&v, b + o, 4); return v; }
+    uint32_t item() const { return u32(0x10); }
+    uint32_t slot() const { return u32(0x24); }
+    uint32_t kids() const { return std::min<uint32_t>(u32(0x38), 8192); }
+};
+struct Found { uint64_t guid[2] = {}; uint32_t slot = 0, parentItem = 0; bool worn = false; };
+bool recOf(int inv, const uint64_t guid[2], PartRec* r);                 // INVENTORY_GET_INVENTORY_ITEM
+bool childOf(int inv, const uint64_t guid[2], uint32_t i, PartRec* r);   // its i-th child
+bool rootOf(int inv, uint64_t root[2]);                                  // climbed to from the wardrobe (or the wallet)
+bool characterNode(const Ped& p, int inv, uint64_t out[2]);              // the ped you are's own node (Jason, Lucia)
+bool findUnder(int inv, const uint64_t from[2], uint32_t item, Found* out, uint32_t slot = 0, int* count = nullptr);
+bool findMine(const Ped& p, int inv, uint32_t item, Found* out);         // anywhere under your character node
+// How many of each item you have: under your character node, and the inventory's top level (memberships). False: not
+// a story character, or the inventory can't be read. *nodes: records read.
+bool counts(const Ped& p, std::unordered_map<uint32_t, int>* out, int* nodes = nullptr);
+}  // namespace inv
+// Vehicle pictures (vpreview.cpp, 0.13.0): the game's own picture of the selected vehicle, in a card beside the menu.
+namespace vpreview {
+void init();        // registers the card for vehicle rows
+bool* enabled();    // Vehicle Spawner > Vehicle Pictures
+void shutdown();    // DllMain detach: its thread stops (no natives)
+}
+// Weapon customization (weaponmods.cpp, 0.13.0): the parts on a gun Jason or Lucia owns, and parts fitted the game's way.
+namespace wmods {
+struct Part { uint32_t item = 0, slot = 0, owner = 0, rootSlot = 0; bool fitted = false; int depth = 0; uint64_t guid[2] = {}, parent[2] = {}; };
+struct Gun { int inv = -1; uint32_t weapon = 0, slot = 0; uint64_t guid[2] = {}; std::vector<Part> parts; int copies = 0, copy = 0; std::string copyText; };
+bool readGun(const Ped& p, uint32_t weapon, Gun* g, std::string* why = nullptr);  // why: "inventory" / "gun"
+const Part* partIn(const Gun& g, uint32_t slot);                                   // what a slot holds (fitted first)
+const Part* basePart(const Gun& g);                                                // its base part (parts hang under it)
+std::string fit(const Ped& p, uint32_t weapon, uint32_t part, uint32_t slot, std::string* how = nullptr);  // worker fiber
+void redraw(const Ped& p, uint32_t weapon);  // worker fiber: the gun, if in your hands, put away and drawn again (its new parts shown)
+std::string takeOff(const Ped& p, uint32_t weapon, const uint64_t guid[2]);       // worker fiber
+std::string treeLab();
+std::string fitLab(uint32_t part, uint32_t slot);
+int buildMenu();                     // Weapons > Customize Weapons
+void tick(double now);               // No Spread / No Recoil (Gamen0ut's #242)
+void shutdown();                     // DllMain detach: the game's spread and recoil values back (no natives)
+bool* noSpread();
+bool* noRecoil();
+int* tunePct(int which);             // Gunplay: 0 Spread, 1 Bloom, 2 Bloom per Shot, 3 Recovery (percent of the game's)
+void gunplayRows(ui::Menu& m);       // the Gunplay rows (Bullets & Gun Modes and Customize Weapons)
+bool customizable(uint32_t weapon);  // it has parts or finishes in the catalog
+// A weapon's setup 1:1 (0.13.0, Saved Loadouts and Saved Weapons): its base part (the standard one, or a unique variant's)
+// and every part and finish slot of the catalog with what it holds (0: empty).
+struct Kit { uint32_t weapon = 0, base = 0; std::vector<std::pair<uint32_t, uint32_t>> slots; };
+bool readKit(const Ped& p, uint32_t weapon, Kit* out);           // false: not owned / not a story character
+int applyKit(const Ped& p, const Kit& k, int* failed = nullptr);  // worker fiber: slots changed; *failed: not taken
+std::string kitText(const Kit& k);                               // "3 parts, 2 finishes" for a row
+std::string encodeKit(const Kit& k);                             // "WEAPON:BASE:slot=part,..." (hex)
+bool decodeKit(const std::string& s, Kit* out);
+extern std::function<bool(uint32_t part, const uint64_t parent[2], uint32_t slot)> simFit;  // the simulator's transaction
+}  // namespace wmods
 // Weapon carry limits and classes (carry.cpp): the game's 2 long guns / 2 handguns / 1 melee. Raising the limits is lab research only.
 namespace carry {
 constexpr int kMost = 50;  // the game's own ceiling for long guns and handguns
@@ -737,6 +905,12 @@ bool dressFromWardrobe(bool keepStory = true);
 std::vector<uint32_t> wornItems(bool* ok = nullptr);  // what the wardrobe of the lead you are says they wear (items); *ok: it could be read
 uint32_t heldOutfit();              // the outfit the game holds for the lead you are now (0 none)
 void clearHeldOutfit();             // the outfit the game holds for the lead you are cleared (kept for Restore Story Outfit)
+// 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia
+// 0xD058819F), which it dresses them from after a load (#159's Keep In Save). Worker fiber; false: not kept (said in why).
+bool keepInSave(const Ped& p, uint32_t character, std::string* why = nullptr);
+int dressOverLook(const Ped& p, const std::vector<metaped::Worn>& add, const std::vector<uint32_t>& off);  // worker: 0.13.1, changes to a look on again
+uint32_t heldOutfitOf(uint32_t character);                   // _GET_PERSCHAR_OUTFIT: the outfit the game holds for them (0 none)
+void setHeldOutfitOf(uint32_t character, uint32_t outfit);   // _SET_PERSCHAR_OUTFIT
 void stayUndressedOff(const char* why);  // Stay Undressed off (Restore dresses them as they were)
 void recordHeld(bool on);           // off while a look comes off: the outfit the game holds then isn't kept as a story outfit
 bool load(const Ped& p, Contents* out, std::string* why, int who = -1); // what a story character owns and wears (who: 1 Jason, 0 Lucia)
@@ -746,6 +920,13 @@ void tick(double now);
 void drawHud();              // Wardrobe preview: its status line
 void recoverAfterReload();   // Wardrobe preview: the camera, after an unload while it was on
 void testWear(uint32_t id);  // lab: the menu's wear path
+// Spawn by Hash (0.12.0): any piece by its item hash.
+int itemKind(uint32_t id);                    // 1 catalog piece, 2 Extra Pieces, 0 unknown to Kerosene (the game may still have it)
+std::string itemLabel(uint32_t id);           // its name, "" when Kerosene doesn't know it
+std::string itemGroup(uint32_t id);           // its category ("Eyewear"), "" when unknown
+void wearItem(const Ped& p, uint32_t id);     // Jason / Lucia you control: their wardrobe; anyone else: their live look (posts the job)
+void takeOffItem(const Ped& p, uint32_t id);  // the same, off
+std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text, size_t most);  // by name: every word
 bool isStoryCharacter(const Ped& p);      // p is Jason or Lucia (the Wardrobe's own test)
 void wearOn(const Ped& p, uint32_t id);   // one catalog piece onto any ped's live look (posts the job)
 void testRemove(uint32_t id);  // the menu's take-off path (simulator)
@@ -756,6 +937,7 @@ void pedClothingFor(const Ped& p, const std::string& who);  // who: shown name (
 void testPedWear(const Ped& p, uint32_t id);
 void testPedTakeOff(const Ped& p, uint32_t id);
 void testPedStrip(const Ped& p);
+void testWearTheirs(const Ped& p);
 void testPedRestore(const Ped& p);
 void testPedKeep(const Ped& p, bool on);
 bool testPedSaveOutfit(const Ped& p, int slot);
@@ -783,6 +965,9 @@ int testPedLastLook(const Ped& p);          // the look Kerosene last put on it 
 std::string testStoryOutfit();                         // what Save Current As Outfit saves for Jason / Lucia
 void testApplyStoryList(const std::string& list);      // Wear Outfit with that list (posts the job)
 void testRestoreStoryOutfit();                         // Restore Story Outfit (posts the job)
+// The restore failsafe's side (failsafe.cpp, 0.12.0).
+bool buildKey(const Ped& p, uint32_t item, metaped::PieceKey* k);  // a key for a piece whose record holds none (the Wardrobe's key builder)
+bool wearExactly(const Ped& p, const std::vector<metaped::Worn>& want, const std::string& who, std::vector<metaped::Worn>* left);  // worker: 1:1
 }
 // The live look of any ped through the game's MetaPed code (metaped.cpp, 0.9.2, issue #13): its component categories,
 // and clothes off the ped you control. Build 1.0.2.1 only: signature-checked, every call guarded, off after a fault.
@@ -809,6 +994,8 @@ int clothing(const std::vector<uint32_t>& categories);  // clothing and accessor
 bool canDress(std::string* why = nullptr);
 // The game dresses p in these items, in place, as one look (none: in its own record of its look); asynchronous.
 bool dress(const Ped& p, const std::vector<uint32_t>& items, std::string* why = nullptr);
+// 0.13.1: the look p wears now built again as a whole, so the game hides the body under the clothes it wears now; asynchronous.
+bool rebuild(const Ped& p, std::string* why = nullptr);
 bool remove(const Ped& p, const std::vector<uint32_t>& categories, std::string* why = nullptr);
 StripResult plan(const std::vector<uint32_t>& categories, bool bodyKnown = false);  // what would come off (requested, base, leftOn): no game calls
 StripResult strip(const Ped& p, bool bodyKnown = false);              // worker fiber (waits ~4 s): every clothing category off, then checked
@@ -820,6 +1007,10 @@ bool pieceKey(const Ped& p, uint32_t item, PieceKey* out, std::string* why = nul
 // Every piece on the ped: its item and category, and its key when the game's record of it holds a valid one (keyAt >= 0).
 struct Worn { uint32_t item = 0, cat = 0; uint64_t def = 0; PieceKey key; int keyAt = -1; };
 bool worn(const Ped& p, std::vector<Worn>* out, std::string* why = nullptr);
+// The raw bytes behind every piece (lab `mped raw`, 0.12.1): the component's entry (0x28 bytes), the record the entry points to
+// (0x60 bytes) and the piece's definition (0x60 bytes). For pieces whose record holds no key `worn` can read.
+struct RawPiece { uint32_t item = 0, cat = 0; uint64_t def = 0, rec = 0; uint8_t entry[0x28] = {}; uint8_t record[0x60] = {}; uint8_t definition[0x60] = {}; bool haveRecord = false, haveDef = false; };
+bool rawPieces(const Ped& p, std::vector<RawPiece>* out, std::string* why = nullptr);
 bool removeItem(const Ped& p, uint32_t item, std::string* why = nullptr);  // one piece off by its item (RemoveMetaPedItem), any ped
 int bodyGender(const Ped& p);              // the gender value the game builds this body's item keys with (-1 unknown)
 uint64_t pedObject(const Ped& p);          // the ped's object (CPed*) from its reference; 0 when unknown (Body Shape)
@@ -837,6 +1028,34 @@ bool hasBody(const std::vector<uint32_t>& categories);               // both bod
 std::string name(uint32_t category);          // "tshirts", or the hash
 std::string list(const std::vector<uint32_t>& categories);
 }  // namespace metaped
+// Restore Character (Failsafe) (failsafe.cpp, 0.12.0; #149, discussion #140, #101): a restore point per lead, taken when
+// a session starts and before its first change, only from a whole look (a head and a body), kept in restore_point.ini;
+// and a restore from it that works when the character is invisible and nothing else brings them back.
+// Reset Kerosene (reset.cpp, 0.12.0, issue #101 by tomycrosound): Settings > Reset Kerosene: every setting back to its
+// default (the settings files moved to Kerosene\backup, Kerosene reloaded) and Jason and Lucia back as they were.
+namespace resetkero {
+int buildMenu();
+void testArmReset();  // the simulator: forget a first press and a running reset
+}  // namespace resetkero
+namespace failsafe {
+void tick(double now);                    // UI fiber, every frame: a look every few seconds until each lead's point is taken, then nothing
+void beforeChange(const char* what);      // any fiber: a change to the lead you play is about to happen (the first one is kept before)
+int health(const Ped& p, int w);          // lead w (1 Jason, 0 Lucia) on p: 1 head and body there, 0 missing, -1 can't tell now
+bool broken();                            // the lead you play has no head or no body
+void repair(int w, const Ped& p);         // worker: the head and body back on (by key, else their own look 0), bounded
+bool restoreNow(int w, bool golden);      // worker: the whole restore here, in the current job (w -1: the lead you play)
+void restore(int w, bool golden);         // posts the restore (one at a time)
+void restoreBoth();
+bool havePoint(int w);                    // a restore point is kept for lead w (1 Jason, 0 Lucia)
+int restoreBothNow(bool golden);          // worker: both leads back (golden: their first good points first), ending on the one you play (or Match Body swapped you from); how many
+bool* repairAuto();                       // 0.13.1: Repair Automatically (a lead found without a head or body is restored, no button)
+bool savesHeld();                         // 0.13.1: the game's saves wait now (a lead isn't themselves)
+void testAuto(bool on);                   // the simulator: Repair Automatically on or off for a test
+void testHoldModel(bool on);              // the simulator: Hold Saves While a Model on or off (0.13.1)
+void saveCurrent();                       // Save Current As Restore Point
+int buildMenu();                          // the page (made once; Model Changer and the Wardrobe link to it)
+void testReset();                         // the simulator: a new session
+}  // namespace failsafe
 // Body Shape (bodyshape.cpp, 0.10.0, Wardrobe > Body Shape): Jason's and Lucia's body sliders, size, face shape, clothes
 // fit and bounce. From the Modmee Character Editor by Modmee (with its author's permission), built on the research of
 // KLVS and Z-ROX; the body controls' names from SixNG by holdmysocks. Build 1.0.2.1 only, every call guarded.
@@ -848,6 +1067,7 @@ void editNpc(const Ped& p);
 bool supported(std::string* why = nullptr);
 void tick(double now);                 // UI fiber, every frame: holds what is set (nothing when nothing is)
 void off();                            // Unload Kerosene: the character's own body back, settings saved
+void resetAll();                       // Reset Kerosene: both characters' own body, size, face, fit and bounce (saved)
 void shutdown(bool processExit);       // DllMain detach: our pose callbacks off (no game calls; waits unless the game is exiting)
 void simSet(bool on, int who);         // simulator only (who 0 Jason, 1 Lucia)
 void simNpc(uint64_t model);           // simulator only: select an NPC model for the Body Shape menu
@@ -868,6 +1088,14 @@ Result wearFrom(const Ped& p, uint64_t donor, int index, std::string* why = null
 int countOf(const Ped& p, uint64_t donor, std::string* why = nullptr);                // the donor's looks; -1 unreadable
 // The looks of p's model whose files are in now (worn by a ped near you, or put on lately): the ones worth trying first.
 bool loaded(const Ped& p, std::vector<int>* indices, std::string* why = nullptr);
+// Kit pins (0.12.0): ask for look 0 of ped model `model`, which registers that model's kit with the game (as a ped of it
+// does), so the clothing items the kit defines can be loaded by key (RE: 0x02795A70 / 0x027A35B0). 1 asked, 0 the model
+// has no look or isn't in the game's model list, -1 unavailable. Asked again every few seconds to keep the kit registered.
+int pinKit(uint64_t model, std::string* why = nullptr);
+#if !(defined(_WIN32) && defined(_MSC_VER))
+extern std::set<uint64_t> simPinned;               // simulator: models asked for (the test registers their items)
+extern std::function<void(uint64_t)> simPin;
+#endif
 }  // namespace looks
 // One Kerosene per game (instance.cpp): copies of Kerosene in the same game elect one that runs; the others wait.
 // Addons (addons.cpp, 0.10.0, pull request #30 by NaVAWU): other plugins that add pages to the menu through
@@ -879,6 +1107,8 @@ struct Module {
     KeroseneAddonShutdownFn shutdown;  // may be null
     uint64_t base;                     // module base address: one addon per module
     std::string file;
+    const KeroseneAddonManifestV1* manifest = nullptr;  // (API 1.3) its static manifest, if it exports one
+    const char (*reqs)[KEROSENE_MAX_REQUIRE] = nullptr;  // (API 1.3) its KEROSENE_ADDON_REQUIRES lines, if it exports them
 };
 int buildMenu();                         // the Addons page
 int settingsMenu();                      // Settings > Advanced > Addon Settings (after buildMenu)
@@ -886,6 +1116,8 @@ int known();                             // addons Kerosene knows of (loaded, or
 bool load(const Module& m);              // UI fiber: info, then init; false if the addon was rejected
 void tick(double now, float dt);         // UI fiber, every frame: the addons' tick functions
 void reap(const std::vector<uint64_t>& present);  // addons whose module is no longer loaded are switched off
+void scanBegin();                        // (API 1.3) the module scan starts: addons it finds start together at its end
+void scanEnd();                          // ... it ended: they start, what they require first (dependencies)
 #ifdef _WIN32
 void found(HMODULE m, const std::wstring& path);  // the module scan: loads m if it exports kerosene_addon_init
 #endif
@@ -898,6 +1130,16 @@ void event(uint32_t type);                                       // an event wit
 void teleported(Vector3 at, bool water);                         // any fiber
 void readSettings(const util::Ini& ini);   // settings.ini: addons_enabled, addon_job_cap, addon_disabled
 void writeSettings(util::Ini& ini);
+// The Workshop (0.13.5): the addons Kerosene knows (running, switched off or failed; not one whose file is gone).
+struct Loaded {
+    std::string id, name, version, file;
+    bool running = false;
+};
+std::vector<Loaded> loaded();
+void switchOff(const std::string& id, const std::string& why);  // a version taken off the Workshop: off, and saved as off
+void forgetSwitch(const std::string& id);                       // a fresh Workshop install starts switched on
+void stopForRemoval(const std::string& id);                     // its shutdown runs and it stops (not saved as off)
+void updateReady(const std::string& id, const std::string& version);  // KEROSENE_EVENT_ADDON_UPDATE_READY
 }  // namespace addons
 namespace instance {
 bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)
@@ -909,13 +1151,38 @@ void release();              // DllMain detach: give the game back
 std::string status();        // Diagnostics
 }  // namespace instance
 // Entity creation: Kerosene's own path (finds the game's TLS slot itself), then ViceHook's spawn* as fallback.
+// Spawn by Hash (hashspawn.cpp, 0.12.0, Spawner > Spawn by Hash): anything the game has by its hash or name: vehicles,
+// peds (spawn or become), objects, clothing (wear), vehicle parts (fit), weapons (give), vehicle presets (apply).
+namespace hashspawn {
+enum { kAuto = 0, kVehicle, kPed, kObject, kClothing, kPart, kWeapon, kPreset, kItem };  // kItem: 0.13.0
+int buildMenu();          // the page (created once; other pages link to it)
+void preset(int kind);    // a link's Type ("Wear by Hash": kClothing)
+// The simulator.
+std::string testParse(const std::string& s);  // "0x8AB4E6C3", "0x...16", "name:banshee", "bad", "empty"
+void testSet(const std::string& text, int kind);
+int testFoundKind();
+std::string testFoundLabel();
+std::string testFoundWhy();
+size_t testResults();
+size_t testRecent();
+size_t testObjects();
+}  // namespace hashspawn
 namespace vspawn {
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
-bool object(uint64_t key, Vector3 pos, Object* out, std::string* why);  // the Spooner (waits)
+bool object(uint64_t key, Vector3 pos, Object* out, std::string* why);  // 0.12.0: a prop (Spawn by Hash)
 bool giveItem(const Ped& p, uint32_t item, int count, std::string* why);
 bool giveItemRaw(const Ped& p, uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);              // waits: worker fiber only
+bool giveItemRawTo(const Ped& p, const uint64_t parent[2], uint32_t item, uint64_t c3, uint64_t c4, uint64_t c5, std::string* why);  // the same, the block's GUID set
+// 0.13.0: `quantity` of an item (mode 1: exactly that many); landing 0 add, 1 swap, 2 store; parent {0,0}: the ped.
+bool giveQuantity(const Ped& p, const uint64_t parent[2], uint32_t item, int quantity, uint64_t landing, std::string* why);
 int slot();
+std::string status();  // Diagnostics (0.13.1): vehicles yes / lent / NO, peds ..., objects ...
+// 0.13.1: the last vehicle / ped / object create was given up on while the game still had it (it may land later:
+// don't ask again), how many such are waiting, and the per-frame watch that removes what they make when they land.
+bool lastTimedOut();
+size_t pendingLate();
+void tickLate(double now);
 }
 // Map ESP: static world markers from mods\Kerosene\mapmarkers.txt. No natives and no game memory walks.
 namespace mapesp {
@@ -926,3 +1193,113 @@ void reset();               // Turn Everything Off and Unload
 void shutdown();            // DLL detach: forget the marker list and blips (no natives, no files)
 int buildMenu(int visualsMenu);  // the Map ESP page, linked from Visuals
 }
+// ============================================================================================
+//  HUD widgets (hud.cpp, 0.13.5): what addons draw on the screen (addon API 1.3), each in a box the player places in
+//  Settings > HUD Widgets. owner is the addon's record (addons.cpp); every call is on the UI fiber.
+// ============================================================================================
+namespace hud {
+using Handle = uint32_t;
+struct Desc {
+    std::string id, name, desc;
+    float w = 100, h = 100;   // units: 1 = a pixel of a 1080-pixel-tall window at 100%
+    int anchor = 0;           // KEROSENE_ANCHOR_*
+    float x = 0, y = 0;       // offset from the anchor, units
+    float scale = 1, hz = 0;  // first size; draws a second (0: every frame)
+    uint32_t flags = 0;       // KEROSENE_HUD_*
+};
+// Calls the addon's draw function for one frame; false if it faulted (its drawing is dropped).
+using DrawFn = std::function<bool(const KeroHudFrameV1&)>;
+Handle create(void* owner, const std::string& ownerId, const std::string& ownerName, const Desc& d, DrawFn draw);  // 0: the id is taken
+bool remove(void* owner, Handle h);
+void removeAll(void* owner);          // the addon stopped: its widgets, pictures and fonts go
+int count(void* owner);
+bool setVisible(void* owner, Handle h, bool visible);
+bool setSize(void* owner, Handle h, float w, float hgt);
+bool redraw(void* owner, Handle h);
+bool info(void* owner, Handle h, KeroHudInfoV1* out);
+// Drawing, in units: only while one of owner's widgets draws (recording(owner)); elsewhere they do nothing.
+bool recording(void* owner);
+void rect(float x, float y, float w, float h, uint32_t color);
+void boxStyled(float x, float y, float w, float h, const KeroBoxStyleV1* style);
+void line(float x0, float y0, float x1, float y1, float width, uint32_t color);
+void lines(const float* xy, uint32_t n, float width, uint32_t color, bool closed);
+void poly(const float* xy, uint32_t n, uint32_t color);
+void circle(float cx, float cy, float r, float width, uint32_t color);
+void arc(float cx, float cy, float r, float width, float startDeg, float endDeg, uint32_t color);
+void textSimple(float x, float y, const char* utf8, float size, uint32_t color, uint32_t flags);
+void textStyled(float x, float y, const char* utf8, const KeroTextStyleV1* style);
+float measure(const char* utf8, const KeroTextStyleV1* style, float* outHeight);  // anywhere
+void image(uint32_t tex, float x, float y, float w, float h, float opacity, uint32_t glow);  // glow 0: a plain picture
+void clipBegin(float x, float y, float w, float h, float radius);
+void clipEnd();
+bool worldToUnits(const float xyz[3], float out[2]);
+// Pictures and fonts (handles from 1; fonts from 256), owned by the addon that made them.
+uint32_t textureLoad(void* owner, const std::wstring& path);
+uint32_t textureCreate(void* owner, uint32_t w, uint32_t h, const uint32_t* rgba);
+int textureUpdate(void* owner, uint32_t tex, uint32_t w, uint32_t h, const uint32_t* rgba);
+int textureSize(void* owner, uint32_t tex, uint32_t out[2]);
+int textureRelease(void* owner, uint32_t tex);
+int textureCount(void* owner);
+uint32_t fontLoad(void* owner, const std::wstring& dir);
+void draw(double now);               // every frame, before the menu: each widget drawn (when due) and shown
+int buildMenu();                     // Settings > HUD Widgets
+int menu();
+void readSettings(const util::Ini& ini);  // hud_enabled, hud_scale, hud_widget.<addon>.<widget>
+void writeSettings(util::Ini& ini);
+std::vector<std::string> testDrawn();  // the simulator: "<addon>/<widget>" of each widget on screen
+int pointIn(void* owner, Handle h, float fx, float fy, float* ux, float* uy);  // 1 in it, 0 not, -1 not shown, -2 not owner's
+}  // namespace hud
+
+// pixtex.cpp (0.13.5): a picture from pixels in memory (premultiplied BGRA, 0xAARRGGBB) on any ViceHook: its
+// createTextureFromPixels where it has one, else a PNG file in Kerosene\cache\pictures loaded with createTexture.
+// update may hand back another id (the picture's other file): use the one it returns. -1 on failure.
+namespace pixtex {
+bool fromMemory();  // ViceHook takes the pixels itself
+int create(const uint32_t* bgra, int w, int h);
+int update(int id, const uint32_t* bgra, int w, int h);
+}  // namespace pixtex
+
+// input.cpp (0.13.5, addon API 1.3): addons' hotkeys (register_hotkey), listed and rebound in Settings > Hotkeys >
+// Addon Hotkeys and kept in settings.ini (addon_hotkey.<addon>.<id>), and the input addons read and keep from the game.
+namespace input {
+struct HotkeyDesc {
+    std::string id, name, desc;
+    int key = 0, mods = 0, pad = 0;
+    uint32_t flags = 0;
+};
+using HotkeyFn = std::function<void(uint32_t hotkey, uint32_t event)>;  // KEROSENE_HOTKEY_DOWN / UP / REPEATED
+uint32_t hotkeyAdd(void* owner, const std::string& ownerId, const std::string& ownerName, const HotkeyDesc& d, HotkeyFn fn);
+bool hotkeyRemove(void* owner, uint32_t h);
+void removeAll(void* owner);         // its hotkeys, and any input it was keeping from the game
+int hotkeyCount(void* owner);
+bool hotkeyMine(void* owner, uint32_t h);
+uint32_t hotkeyState(void* owner, uint32_t h);  // KEROSENE_INPUT_* this frame
+bool hotkeySetEnabled(void* owner, uint32_t h, bool on);
+struct HotkeyNow { int key = 0, mods = 0, pad = 0; bool enabled = true; std::string keyText, padText; };
+bool hotkeyInfo(void* owner, uint32_t h, HotkeyNow* out);
+std::string hotkeyName(uint32_t h);  // its label ("" when gone)
+std::string hotkeyHelp(uint32_t h);  // its row's help line
+void rebind(uint32_t h);             // press a key (or two pad buttons) for it: its rows in Settings and on the addon's page
+std::string valueText(uint32_t h);   // its row's value: "Ctrl+F6 / RB+Left", "-"
+void toDefault(uint32_t h);          // Right on its row: the addon's own key and combo
+// Kerosene's own hotkeys and Key Bindings ask these before taking a key or a pad combo (mods -1: with any modifiers).
+bool keyUsed(int vk, int mods, std::string* who);
+bool padUsed(int combo, std::string* who);
+int padCombos(int* out, int max);
+// Reading input (this frame) and keeping it from the game.
+uint32_t keyState(int vk);
+int modifiers();
+std::string typed();                 // starts collecting on the first call
+bool pad(KeroPadStateV1* out);
+bool mouse(KeroMouseStateV1* out);
+uint32_t capture(void* owner, uint32_t what);  // KEROSENE_CAPTURE_*: those that took
+bool blockKey(int vk);
+bool keyboardCaptured();             // an addon keeps the keyboard this frame (Key Bindings pause)
+std::string inputName(int key, int mods, int pad);
+void tick(double now);               // after the menu: this frame's input, then the hotkeys that were pressed
+int menu();                          // Settings > Hotkeys > Addon Hotkeys
+void readSettings(const util::Ini& ini);
+void writeSettings(util::Ini& ini);
+}  // namespace input
+
+#include "workshop.h"  // the Workshop (0.13.5): wcrypto, json, net and workshop
