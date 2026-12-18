@@ -11,7 +11,12 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 **Up to date with Kerosene 0.13.5-alpha.**
 
 Added
+- **Polish** translation brought up to date (An0th3r, #22).
 - **Everything in upstream 0.12.0 to 0.13.5:** the Workshop, Theme Studio, HUD widgets and addon API 1.3, Search All and Favorites, Spawn by Hash, Item Spawner, Spooner and Sandbox, Customize Weapons, Aim Assist, Training Levels, Body Layers, Wear by Hash and more (see the entries below).
+- **Unlimited Bag add-on** for Vodka, an optional example in `examples/unlimited-bag-addon` (An0th3r, #24). Off by default.
+
+Fixed
+- **Game Workouts on Vodka** found no character on some sessions; it now follows the story character map (An0th3r, #23).
 
 Changed
 - **ViceHook 0.17.0** in the zips, with our two additions (Game Workouts and the slow-motion call).
