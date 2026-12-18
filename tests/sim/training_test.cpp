@@ -60,6 +60,9 @@ void trainingTest(int phase, void (*frames)(int)) {
         bind(who, who);
         restart();
         assert(training::ready(1, 3) == (1u << who));
+        const auto workoutOwner = training::workoutOwner(who, 1);
+        assert(workoutOwner.arenaAvailable &&
+               workoutOwner.address == reinterpret_cast<uintptr_t>(f.owners[who]));
         assert(training::read(who, training::Cardio, v) && v.level == 2);
         assert(!training::write(1 - who, training::Focus, {3, 0, 0}));
         assert(training::write(who, training::Focus, {1, 22, 0}));
@@ -80,6 +83,7 @@ void trainingTest(int phase, void (*frames)(int)) {
         r[2] = 1;
         assert(training::write(who, training::Strength, {1, 17, 2}));
         f.entries[who][2] = 0;
+        assert(!training::workoutOwner(who, 2).address);
         assert(!training::write(who, training::Focus, {3, 0, 0}));
     }
     bind(0, 0);
@@ -89,6 +93,8 @@ void trainingTest(int phase, void (*frames)(int)) {
     std::memcpy(records + 64, records + 32, 56);
     restart();
     assert(training::ready(1, 3) == 1 && !training::read(1, training::Strength, v));
+    const auto ambiguousOwner = training::workoutOwner(1, 1);
+    assert(ambiguousOwner.arenaAvailable && !ambiguousOwner.address);
     f.entries[2][1] = 0;
     restart();
     auto row = [](int page, const char *label) {

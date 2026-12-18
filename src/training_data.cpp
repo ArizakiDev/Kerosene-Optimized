@@ -101,7 +101,7 @@ bool headerAt(uintptr_t p, MapHeader &h) {
     return loadAt(p, h) && h.type == arena.mapType && h.stride == sizeof(Entry) && h.count && h.count <= h.capacity &&
            h.capacity <= 256 && arena.contains(p, sizeof(h) + h.capacity * sizeof(Entry));
 }
-bool resolve(Binding b, int who, Record &r, uintptr_t &field) {
+bool resolve(Binding b, int who, Record &r, uintptr_t &field, uintptr_t *ownerAddress = nullptr) {
     MapHeader h;
     Entry e;
     Owner owner;
@@ -110,9 +110,13 @@ bool resolve(Binding b, int who, Record &r, uintptr_t &field) {
         owner.scope != scopes[who] || !arena.contains(owner.physique, sizeof(uintptr_t) + sizeof(Record)))
         return false;
     field = owner.physique + sizeof(uintptr_t);
-    return loadAt(field, r) && r.character == characters[who] && allowed(who, Strength, r.strength) &&
-           allowed(who, Cardio, r.cardio) && r.weight >= 0 && r.weight <= 3 && r.body >= 0 &&
-           r.body <= 4 * highest(who, Strength) + 3 && r.focusLevel >= 0 && r.focusLevel <= 3 && r.focusPoints >= 0;
+    const bool valid = loadAt(field, r) && r.character == characters[who] && allowed(who, Strength, r.strength) &&
+                       allowed(who, Cardio, r.cardio) && r.weight >= 0 && r.weight <= 3 && r.body >= 0 &&
+                       r.body <= 4 * highest(who, Strength) + 3 && r.focusLevel >= 0 && r.focusLevel <= 3 &&
+                       r.focusPoints >= 0;
+    if (valid && ownerAddress)
+        *ownerAddress = e.owner;
+    return valid;
 }
 void inspectMap(uintptr_t p) {
     MapHeader h;
@@ -285,6 +289,18 @@ unsigned ready(double now, unsigned wanted) {
     missedPasses = (wanted & ~mask) ? std::min(missedPasses + 1, 5) : 0;
     retryAt = now + std::min(30.0, 2.0 * double(1 << std::max(0, missedPasses - 1)));
     return mask;
+}
+WorkoutOwner workoutOwner(int who, double now) {
+    if (who < 0 || who > 1)
+        return {};
+    const unsigned wanted = 1u << who;
+    const unsigned available = ready(now, wanted);
+    WorkoutOwner result{0, arena.base != 0};
+    Record record;
+    uintptr_t field;
+    if (available & wanted)
+        resolve(bound[who], who, record, field, &result.address);
+    return result;
 }
 Value skillValue(const Record &r, Skill skill) {
     return skill == Strength ? r.strength : skill == Cardio ? r.cardio : Value{r.focusLevel, r.focusPoints, 0};

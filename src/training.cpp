@@ -3,6 +3,7 @@
 // Owner identification: Syarx, Kerosene #100, and worldsmith by worldsmithh.
 // See research/training/NOTES.md for the workout, item effect and body tables.
 #include "kerosene.h"
+#include "training_data.h"
 #include <algorithm>
 #include <cstring>
 
@@ -87,6 +88,15 @@ bool inspect(uintptr_t owner, const Character& lead, Record& out) {
 #if defined(_WIN32) && defined(_MSC_VER)
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 #endif
+}
+
+training::WorkoutOwner mappedOwner(const Character& lead, double now) {
+    return training::workoutOwner(int(&lead - leads), now);
+}
+
+bool inspectCurrent(const Character& lead, double now, Record& out) {
+    const auto mapped = mappedOwner(lead, now);
+    return (!mapped.arenaAvailable || mapped.address == lead.owner) && inspect(lead.owner, lead, out);
 }
 
 // On Vodka 1.0.2.1 the character heap is a small private allocation in
@@ -242,7 +252,7 @@ struct Pending {
 void requestLevel(Character& lead, Track track, int target) {
     if (pending.lead) return;
     Record live;
-    if (displayed != &lead || current() != &lead || !inspect(lead.owner, lead, live) || live.held ||
+    if (displayed != &lead || current() != &lead || !inspectCurrent(lead, util::now(), live) || live.held ||
         live.state != shown.state || live.level[track] != shown.level[track]) {
         util::notify("Training data unavailable or changed. No level was confirmed.");
         ui::refresh();
@@ -295,7 +305,7 @@ void verify(double now) {
     Character& lead = *job.lead;
     const Track track = job.track;
     Record actual;
-    const bool same = current() == &lead && inspect(lead.owner, lead, actual) && actual.state == job.state;
+    const bool same = current() == &lead && inspectCurrent(lead, now, actual) && actual.state == job.state;
     const uint32_t key = same ? keyOf(lead) : 0;
     const int limit = key ? stat(key, kLimit[track]) : -1;
     const int muscle = key ? stat(key, kMuscle) : -1;
@@ -398,7 +408,10 @@ void rebuild(ui::Menu& m) {
         m.info("Not Available", "Play as Jason or Lucia on game build 1.0.2.1 to edit training levels.");
         return;
     }
+    const auto mapped = mappedOwner(*lead, util::now());
+    if (mapped.arenaAvailable) lead->owner = mapped.address;
     if (inspect(lead->owner, *lead, shown)) {
+        search = {};
         show(m, *lead);
         return;
     }
@@ -422,12 +435,20 @@ void tick(double now) {
             return;
         }
         const bool expired = now - search.started >= kTimeout;
-        if (!expired && !searchStep()) return;
         Character* lead = search.lead;
+        const auto mapped = mappedOwner(*lead, now);
+        if (!expired) {
+            if (mapped.arenaAvailable) {
+                if (!mapped.address) return;
+            } else if (!searchStep()) {
+                return;
+            }
+        }
+        const auto candidate = mapped.arenaAvailable ? mapped.address : search.candidate;
         // Never accept a partial search, even when it already saw one valid record.
-        const bool found = !expired && !search.ambiguous && !search.interrupted &&
-                           current() == lead && inspect(search.candidate, *lead, shown);
-        lead->owner = found ? search.candidate : 0;
+        const bool found = !expired && (mapped.arenaAvailable || (!search.ambiguous && !search.interrupted)) &&
+                           current() == lead && inspect(candidate, *lead, shown);
+        lead->owner = found ? candidate : 0;
         util::log("training: %s lookup %.3fs %zu KiB found=%d ambiguous=%d timeout=%d interrupted=%d", lead->name,
                   util::now() - search.started, search.bytes >> 10, int(found), int(search.ambiguous),
                   int(expired), int(search.interrupted));
