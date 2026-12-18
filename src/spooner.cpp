@@ -81,16 +81,24 @@ struct Fwd {
 Fwd* g_fwd = nullptr;
 const wchar_t kProp[] = L"Kerosene.Spooner.WndProcForwarder.1";
 
-// larp holds the mouse (for mouse look) by clipping the cursor to a 1x1 box at the window's centre. It lets go when the
-// window loses focus (Alt+Tab) and takes it again on the next left click in the window. Only larp and its forks (Vodka
-// too: its F6 cursor lock is larp's) are known to work that way: anywhere else an unclipped cursor proves nothing, and letting clicks through would let the game have them.
-bool larpHasMouse() {
-    // Vodka (Layer::Vodka since 0.10.1) is a fork of larp and holds the mouse the same way
-    // SHADDER (0.13.1) too: its engine is larp's, cursor lock (F6) included
+// Vodka 0.7.7 clips one pixel inside the client area. An unclipped fullscreen
+// desktop must still pass the first click after Alt+Tab back to the game.
+bool vodkaClip(const RECT& clip, POINT tl, POINT br) {
+    return br.x - tl.x > 4 && br.y - tl.y > 4 &&
+           clip.left == tl.x + 1 && clip.top == tl.y + 1 &&
+           clip.right == br.x - 1 && clip.bottom == br.y - 1;
+}
+
+bool larpHasMouse(HWND h) {
     if (ui::layer() != ui::Layer::Larp && ui::layer() != ui::Layer::Vodka && ui::layer() != ui::Layer::Shadder) return true;
     RECT r;
     if (!GetClipCursor(&r)) return true;
-    return r.right - r.left <= 4 && r.bottom - r.top <= 4;
+    if (r.right - r.left <= 4 && r.bottom - r.top <= 4) return true;
+    if (ui::layer() != ui::Layer::Vodka) return false;
+    RECT client;
+    if (!GetClientRect(h, &client)) return false;
+    POINT tl{client.left, client.top}, br{client.right, client.bottom};
+    return ClientToScreen(h, &tl) && ClientToScreen(h, &br) && vodkaClip(r, tl, br);
 }
 
 LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
@@ -101,7 +109,7 @@ LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp) {
         if (eat) return 0;
         break;
     case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK:
-        if (eat && !larpHasMouse()) {  // let larp take the mouse back (after Alt+Tab); not a Spooner click
+        if (eat && !larpHasMouse(h)) {  // let larp take the mouse back (after Alt+Tab); not a Spooner click
             g_regrabClick = true;
             break;
         }
