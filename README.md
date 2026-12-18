@@ -161,7 +161,8 @@ reasons: [docs/KNOWN-LIMITS.md](docs/KNOWN-LIMITS.md).
 ## Building from source
 
 Install Visual Studio 2022+ (or the Build Tools) with **Desktop development with C++** and double-click `build.bat`: it
-writes `build\Kerosene.asi` (the ViceHook SDK ships in `sdk\vicehook`). `release.bat` makes the two zips and their
+writes `build\Kerosene.asi` (the ViceHook SDK ships in `sdk\vicehook`). The first build fetches pinned SafetyHook sources for
+Surface Grip. See [offline builds](docs/DEVELOPING.md#surface-grip). `release.bat` makes the two zips and their
 SHA-256 list in `dist\`. On Linux or macOS, `make` builds the same `Kerosene.asi` with clang-cl and
 [xwin](https://github.com/Jake-Shadle/xwin) (saucecode's #118). Details, the code layout and the research notes:
 [docs/DEVELOPING.md](docs/DEVELOPING.md).

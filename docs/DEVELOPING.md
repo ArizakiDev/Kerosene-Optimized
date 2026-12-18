@@ -44,6 +44,20 @@ python tools\extract_models.py "D:\path\to\your GTA VI folder" --out "%LOCALAPPD
 
 Then *Settings > Advanced > Reload Data Files* (or restart).
 
+## Surface Grip
+
+The Windows build links [SafetyHook 0.7.0](https://github.com/cursey/safetyhook/releases/tag/v0.7.0)
+and bundled Zydis statically. The first build verifies the download against the SHA-256 in
+`tools/get_safetyhook.cmd`. For an offline build, put `safetyhook-amalgamated-zydis.zip` from
+that release in `build/` first. Players need no extra DLL.
+
+Use recent Visual Studio 2022 C++ tools with `<expected>`. The cross-build uses the same pin.
+With older xwin headers, or `make SURFACE_GRIP=0`, the trainer builds with Surface Grip marked N/A.
+
+On game build 1.0.2.1 the listener runs after the material lookup and before the tyre calculation.
+It checks the owner of the wheel and selects a profile from the current table for this contact.
+The material table stays untouched. Only vehicles running this tyre calculation can be affected.
+
 ## How it's organised
 
 `src/version.h` (version), `core.h` (the hook-free core: `util` / `jobs` / `models` / `ui`), `engine.h` (what
