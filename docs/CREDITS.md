@@ -87,7 +87,8 @@ each one is in.
   (GPL-3.0-or-later, used with permission; KLVS and Z-ROX's research) for Body Shape; SixNG by holdmysocks (body-control
   names); the [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory;
   VISE by
-  letilav0 and [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) (MIT); [VIper](https://github.com/viper-community/viper);
+  letilav0 and [KillianG/gta6-mod-sdk](https://github.com/KillianG/gta6-mod-sdk) (MIT); [OpenVault](https://github.com/S3RAPH-1M/OpenVault)
+  by S3RAPH-1M (CC BY-NC-ND 4.0: the vault doors and how the game opens them, behind Open Nearest Vault); [VIper](https://github.com/viper-community/viper);
   [DurtyFree's GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) (also the check that all 327 vehicles are listed,
   the ped categories, and the field names that opened up the game's weapon data for Game Builds and About This Weapon);
   worldsmith by worldsmithh (also the idea of switching
