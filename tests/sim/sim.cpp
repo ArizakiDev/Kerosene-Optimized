@@ -4995,6 +4995,14 @@ int main() {
                     countCalls("SET_RANDOM_BOATS", t) == 1 && bo && bo->cells[0] == 0 && rg && fcell(rg->cells[0]) == 0.f && countCalls("CLEAR_AREA", t) == 0,
                 "#52: Traffic Density None removes the traffic within 100 m with its driver, and switches the game's random trains "
                 "and boats off once (%d, %d)", countCalls("SET_RANDOM_TRAINS", t), countCalls("SET_RANDOM_BOATS", t)); }
+        // A ScooterBros delivery is not necessarily the player's current or last vehicle.
+        // Put a parked car of the very same model next to it while both densities are None.
+        uint64_t delivery = newEnt(1, mkey("elegy"), me0.x + 12.f, me0.y, me0.z, 0.f);
+        uint64_t parked = newEnt(1, mkey("elegy"), me0.x + 16.f, me0.y, me0.z, 0.f);
+        W[delivery].pop = 8;
+        W[parked].pop = 2;
+        frames(150);
+        CHECK(alive(delivery) && !alive(parked), "Density None keeps the ScooterBros delivery but removes its parked twin");
         t = now0();
         CHECK(toNormal("Traffic Density") && toNormal("Pedestrian Density"), "both back to Normal");
         frames(10);
