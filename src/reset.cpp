@@ -23,7 +23,6 @@
 // Each action asks for a second press within 5 s. With a ViceHook that can't reload plugins, the reset finishes at the next
 // game start (the old files stay moved aside, writes to them stay dropped meanwhile, and you're told).
 #include "kerosene.h"
-#include "surface_grip.h"
 
 #include <ctime>
 
@@ -72,7 +71,6 @@ void effectsOff() {
     vautodrive::reset();
     vdoors::reset();
     aimassist::off();
-    surfaceGrip::off();
     addons::event(KEROSENE_EVENT_EFFECTS_OFF);
 }
 
