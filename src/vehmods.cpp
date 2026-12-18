@@ -10,6 +10,7 @@
 #include "kerosene.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 namespace vmods {
@@ -29,6 +30,17 @@ constexpr uint64_t kAddPartRva = 0x03D1E560;
 const uint8_t kAddPartSig[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54, 0x56, 0x57, 0x55, 0x53,
                                0x48, 0x81, 0xEC, 0x58, 0x04, 0x00, 0x00, 0x48, 0x89, 0xCE};
 using AddPartFn = void(__fastcall*)(uint64_t comp, uint64_t def, uint32_t flag, uint8_t b);
+// CVehiclePowertrainComponent (CVehicleECS_C12) ECS accessor (1.0.2.1): called by the nitrous natives at
+// 0x04AA94D0 / 0x04AA0F10 / 0x04AA5B50 / 0x04AA8320. KERS lives right beside nitrous on the same component
+// (+0xB0 m_kersLevel, +0xB4 m_kersCapacity, +0xB8 m_bKersActive; verified against Process @ 0x00049DA5 &
+// drain @ 0x03D31770). Signature checks both the ECS tag check and `add ecx, 0x12` at +0x22.
+constexpr uint64_t kPowertrainCompRva = 0x050572A0;
+const uint8_t kPowertrainCompSig[] = {0x89, 0xC8, 0x25, 0x00, 0x00, 0x3E, 0x00, 0x3D, 0x00, 0x00,
+                                      0x04, 0x00, 0x75, 0x3A, 0x81, 0xE1, 0xFF, 0xFF, 0x01, 0x00};
+constexpr uint64_t kKersLevelOff = 0xB0;
+constexpr uint64_t kKersCapacityOff = 0xB4;
+constexpr uint64_t kKersActiveOff = 0xB8;
+int g_kersState = 0;  // 0 unchecked, 1 usable, -1 unavailable or faulted
 // The paint catalog (0.10.2, PR #23 by Marek-Codex; offsets from letilav0/VISE, MIT, static research of this build):
 // g_ModItemCatalog (+0x14 count, +0x18 u32 offsets into the item database) and g_ItemDatabaseBase. An entry is a mod
 // item when its +0x19 byte is 1; +0x20 its hash; a paint when its meta (+0x10, slot hash at +0x0C) names a paint slot,
@@ -452,6 +464,90 @@ const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b) {
     return best;
 }
 
+namespace {
+bool kersCheck() {
+    if (g_kersState) return g_kersState > 0;
+    g_kersState = -1;
+    if (!check() || !executable(kPowertrainCompRva)) return false;
+    uint8_t got[0x25] = {};
+    if (!peek(g_base + kPowertrainCompRva, got, sizeof got)) return false;
+    if (memcmp(got, kPowertrainCompSig, sizeof kPowertrainCompSig) != 0) return false;
+    if (got[0x22] != 0x83 || got[0x23] != 0xC1 || got[0x24] != 0x12) return false;  // add ecx, 0x12 (C12)
+    g_kersState = 1;
+    return true;
+}
+
+// Direct SEH-guarded read/write (no VirtualQuery per tick, as in guardedParts above).
+// Returns 1 on success, 0 when the entity has no powertrain component/capacity, -1 on an access fault.
+int guardedReadKers(uint64_t a, uint64_t b, float* level, float* capacity, bool* active) {
+    alignas(16) uint64_t guid[2] = {a, b};
+    __try {
+        const uint64_t veh = reinterpret_cast<ResolveFn>(g_base + kVehicleResolveRva)(guid);
+        if (!pointerLike(veh)) return 0;
+        const uint32_t ecs = *reinterpret_cast<const uint32_t*>(veh + 0x9C);
+        if (!ecs) return 0;
+        const uint64_t comp = reinterpret_cast<CompFn>(g_base + kPowertrainCompRva)(ecs);
+        if (!pointerLike(comp)) return 0;
+        const float lvl = *reinterpret_cast<const float*>(comp + kKersLevelOff);
+        const float cap = *reinterpret_cast<const float*>(comp + kKersCapacityOff);
+        const uint8_t act = *reinterpret_cast<const uint8_t*>(comp + kKersActiveOff);
+        if (!std::isfinite(lvl) || !std::isfinite(cap) || cap < 0.0f || cap > 100000.0f) return 0;
+        *level = lvl;
+        *capacity = cap;
+        *active = act != 0;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+
+int guardedSetKersLevel(uint64_t a, uint64_t b, float normalized) {
+    alignas(16) uint64_t guid[2] = {a, b};
+    __try {
+        const uint64_t veh = reinterpret_cast<ResolveFn>(g_base + kVehicleResolveRva)(guid);
+        if (!pointerLike(veh)) return 0;
+        const uint32_t ecs = *reinterpret_cast<const uint32_t*>(veh + 0x9C);
+        if (!ecs) return 0;
+        const uint64_t comp = reinterpret_cast<CompFn>(g_base + kPowertrainCompRva)(ecs);
+        if (!pointerLike(comp)) return 0;
+        const float cap = *reinterpret_cast<const float*>(comp + kKersCapacityOff);
+        if (!std::isfinite(cap) || cap <= 0.0f || cap > 100000.0f) return 0;
+        const float clamped = normalized < 0.0f ? 0.0f : (normalized > 1.0f ? 1.0f : normalized);
+        *reinterpret_cast<float*>(comp + kKersLevelOff) = clamped * cap;
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return -1;
+    }
+}
+}  // namespace
+
+bool kersAvailable() { return kersCheck(); }
+
+bool readKers(const Entity& veh, KersState* out) {
+    *out = KersState{};
+    if (!veh.valid() || !kersCheck()) return false;
+    const int r = guardedReadKers(veh.a, veh.b, &out->level, &out->capacity, &out->active);
+    if (r < 0) {
+        g_kersState = -1;
+        util::log("vmods: powertrain KERS read faulted: switched off for this session");
+        return false;
+    }
+    return r > 0;
+}
+
+bool setKersLevel(const Entity& veh, float normalized) {
+    if (!veh.valid() || !kersCheck()) return false;
+    const int r = guardedSetKersLevel(veh.a, veh.b, normalized);
+    if (r < 0) {
+        g_kersState = -1;
+        util::log("vmods: powertrain KERS write faulted: switched off for this session");
+        return false;
+    }
+    return r > 0;
+}
+
+void simKers(bool, float, float, bool) {}
+
 #else  // the simulator, and builds that aren't MSVC: nothing, unless a simulator test turns its stand-in on (sim())
 struct SimMods {
     bool on = false;
@@ -460,6 +556,8 @@ struct SimMods {
     void (*add)(uint64_t car, uint32_t item) = nullptr;
     std::vector<uint32_t> (*fitted)(uint64_t car) = nullptr;
     std::vector<CatalogItem> catalog;
+    bool kersOn = false;
+    KersState kers;
 };
 SimMods& sim() {
     static SimMods s;
@@ -532,6 +630,23 @@ const std::vector<PaintItem>& paints() {
 }
 const PaintItem* nearestPaint(uint32_t, int, int, int) { return nullptr; }
 bool itemColour(uint32_t, uint8_t*, uint8_t*, uint8_t*) { return false; }
+bool kersAvailable() { return sim().kersOn; }
+bool readKers(const Entity& e, KersState* out) {
+    *out = KersState{};
+    if (!sim().kersOn || !e.valid()) return false;
+    *out = sim().kers;
+    return true;
+}
+bool setKersLevel(const Entity& e, float normalized) {
+    if (!sim().kersOn || !e.valid() || sim().kers.capacity <= 0.f) return false;
+    const float clamped = normalized < 0.f ? 0.f : (normalized > 1.f ? 1.f : normalized);
+    sim().kers.level = clamped * sim().kers.capacity;
+    return true;
+}
+void simKers(bool on, float capacity, float level, bool active) {
+    sim().kersOn = on;
+    sim().kers = {level, capacity, active};
+}
 #endif
 
 }  // namespace vmods

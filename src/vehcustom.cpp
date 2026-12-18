@@ -11,18 +11,22 @@
 //             Primary in PAINT1 (0xFDB508CB), secondary in PAINT2 (0x96853611, else 0x32A87BF6). Live: every change of
 //             a slider or a preset goes on at once. The car's own paint is remembered the first time, so Restore puts
 //             it back.
-//   Nitrous   NITROUS_BOOST_BASIC (0x587B20F4) in the BOOST slot (0xCF237743), as the shop fits it: fired while you
-//             accelerate (L3, or the horn key on a keyboard). Unlimited keeps the bottle full: the powertrain's nitrous
-//             natives (VISE): _HAS_NITROUS 0xCAC43A3DF62352DD (capacity > 0), _SET_NITROUS_LEVEL 0xF8608BD96BB7A1E7
-//             (vehicle, 0..1), _OVERRIDE_NITROUS_CAPACITY 0x20040CD6E8318D64 (vehicle, capacity). A car without nitrous
-//             gets the part while it's on (and loses it again when you turn it off or get out); if the part doesn't
-//             take, a capacity of its own instead (put back to 0 the same way).
+//   Nitrous   NITROUS_BOOST_BASIC (0x587B20F4) or KERS Boost (0x1B6F6504 on electric vehicles) in the BOOST slot
+//             (0xCF237743), as the shop fits it: fired while you accelerate (L3, or the horn key on a keyboard).
+//             Unlimited keeps the bottle or electric KERS charge full: the powertrain's nitrous natives (VISE):
+//             _HAS_NITROUS 0xCAC43A3DF62352DD (capacity > 0), _SET_NITROUS_LEVEL 0xF8608BD96BB7A1E7 (vehicle, 0..1),
+//             _OVERRIDE_NITROUS_CAPACITY 0x20040CD6E8318D64 (vehicle, capacity), plus CVehiclePowertrainComponent
+//             (CVehicleECS_C12) KERS fields at +0xB0/+0xB4/+0xB8 (vmods::readKers / setKersLevel, 1.0.2.1). A car
+//             without nitrous or KERS gets the boost part its kit accepts while it's on (and loses it again when you
+//             turn it off or get out); if the part doesn't take, a nitrous capacity of its own instead (put back to 0
+//             the same way).
 //   Parts     moved to the Mod Shop (vehshop.cpp, 0.11.1): every slot, from Gamen0ut's pull request #133.
 // A fit that doesn't show in the slot 0.4 s later is said once (the car may have no mod component: then the game
 // ignores the calls). Everything on the UI fiber: menu actions and vcustom::tick.
 #include "kerosene.h"
 #include <cmath>
 
+#include <algorithm>
 #include <iterator>
 
 namespace vcustom {
@@ -37,6 +41,7 @@ constexpr uint64_t kNitrousCapacity = 0x20040CD6E8318D64ull;
 
 constexpr uint32_t kSlotBoost = 0xCF237743u;
 constexpr uint32_t kNitrousBasic = 0x587B20F4u;
+constexpr uint32_t kKersBoost = 0x1B6F6504u;
 constexpr uint32_t kSlotPrimary = 0xFDB508CBu;
 constexpr uint32_t kSlotSecondary = 0x96853611u;
 constexpr uint32_t kSlotSecondaryAlt = 0x32A87BF6u;
@@ -68,12 +73,28 @@ bool g_saidNoTake = false;
 
 // Unlimited Nitrous: what Kerosene gave the car it holds full, to take back when it stops.
 Vehicle g_nitroCar;
-bool g_nitroFitted = false;     // Kerosene fitted the part (the car had none)
-bool g_nitroOverridden = false; // Kerosene gave it a capacity of its own
+bool g_nitroFitted = false;       // Kerosene fitted the boost part (the car had none)
+uint32_t g_nitroFittedItem = 0;   // which boost part Kerosene fitted (kNitrousBasic or kKersBoost)
+bool g_nitroOverridden = false;   // Kerosene gave it a nitrous capacity of its own
+bool g_loggedKers = false;        // logged KERS hold once for the current vehicle
 double g_nitroFitAt = 0, g_nextNitro = 0;
 
 bool natives() { return game::nativeOk(kGetSlot) && game::nativeOk(kFit) && game::nativeOk(kRemove); }
 bool nitrousNatives() { return game::nativeOk(kHasNitrous) && game::nativeOk(kSetNitrousLevel); }
+bool boostSupported() { return nitrousNatives() || vmods::kersAvailable(); }
+
+// Picks the boost part this vehicle accepts in BOOST (0xCF237743): Nitrous Boost by default, or KERS Boost on
+// electric vehicles whose kit lists KERS instead of nitrous. Called only when fitting (never every tick).
+uint32_t preferredBoostItem(const Vehicle& v) {
+    vmods::Info in;
+    std::vector<uint32_t> parts;
+    if (vmods::inspect(Entity(v), &in) && in.ecs && vmods::slotParts(in, kSlotBoost, &parts) && !parts.empty()) {
+        if (std::find(parts.begin(), parts.end(), kNitrousBasic) != parts.end()) return kNitrousBasic;
+        if (std::find(parts.begin(), parts.end(), kKersBoost) != parts.end()) return kKersBoost;
+        return parts.front();
+    }
+    return kNitrousBasic;
+}
 
 // The item in a slot: the game's own reader first (vmods), else the native. Its result cell keeps the argument when it
 // can't answer (research session 3): that's "unknown", not an item. -1: unknown.
@@ -172,19 +193,29 @@ void tickRainbow(double now) {
 std::string nitrousState() {
     const Vehicle v = game::vehicle();
     if (!game::exists(v)) return std::string();
-    if (!nitrousNatives()) return std::string("?");
-    if (game::nativeOk(kNitrousActive) && vh::invoke<bool>(kNitrousActive, v)) return i18n::tr("Firing");
-    return i18n::tr(vh::invoke<bool>(kHasNitrous, v) ? "Fitted" : "None");
+    if (!boostSupported()) return std::string("?");
+    vmods::KersState ks;
+    const bool hasKers = vmods::readKers(Entity(v), &ks) && ks.capacity > 0.f;
+    const bool hasNos = nitrousNatives() && vh::invoke<bool>(kHasNitrous, v);
+    const bool firing = (game::nativeOk(kNitrousActive) && vh::invoke<bool>(kNitrousActive, v)) || (hasKers && ks.active);
+    if (firing) return i18n::tr("Firing");
+    if (hasNos && hasKers) return i18n::tr("Nitrous + KERS");
+    if (hasNos) return i18n::tr("Fitted");
+    if (hasKers) return i18n::tr("KERS");
+    return i18n::tr("None");
 }
 
 // Takes back what Unlimited Nitrous gave a car.
 void releaseNitro() {
     if (g_nitroCar.valid() && game::exists(g_nitroCar)) {
         if (g_nitroOverridden && game::nativeOk(kNitrousCapacity)) vh::invoke<void>(kNitrousCapacity, g_nitroCar, 0.0f);
-        if (g_nitroFitted && natives() && readSlot(g_nitroCar, kSlotBoost) == int64_t(kNitrousBasic)) remove(g_nitroCar, kNitrousBasic);
+        if (g_nitroFitted && g_nitroFittedItem && natives() &&
+            readSlot(g_nitroCar, kSlotBoost) == int64_t(g_nitroFittedItem))
+            remove(g_nitroCar, g_nitroFittedItem);
     }
     g_nitroCar = Vehicle{};
-    g_nitroFitted = g_nitroOverridden = false;
+    g_nitroFitted = g_nitroOverridden = g_loggedKers = false;
+    g_nitroFittedItem = 0;
 }
 
 void tickNitro(double now) {
@@ -192,7 +223,7 @@ void tickNitro(double now) {
         if (g_nitroCar.valid()) releaseNitro();
         return;
     }
-    if (now < g_nextNitro || !nitrousNatives()) return;
+    if (now < g_nextNitro || !boostSupported()) return;
     g_nextNitro = now + 0.25;
     const Vehicle v = game::vehicle();
     if (v != g_nitroCar) {
@@ -201,21 +232,37 @@ void tickNitro(double now) {
         g_nitroCar = v;
         g_nitroFitAt = 0;
     }
-    if (!vh::invoke<bool>(kHasNitrous, v)) {
+    const bool hasNos = nitrousNatives() && vh::invoke<bool>(kHasNitrous, v);
+    vmods::KersState ks;
+    const bool hasKers = vmods::readKers(Entity(v), &ks) && ks.capacity > 0.f;
+    if (!hasNos && !hasKers) {
         if (!g_nitroFitted && !g_nitroOverridden && natives() && readSlot(v, kSlotBoost) <= 0) {
-            fit(v, kNitrousBasic);  // the shop's part: the game's own nitrous, with its sound and its bar
+            const uint32_t item = preferredBoostItem(v);
+            fit(v, item);  // the shop's part: the game's own nitrous or KERS, with its sound and its bar
             g_nitroFitted = true;
+            g_nitroFittedItem = item;
             g_nitroFitAt = now;
-            util::log("vehicle mods: Unlimited Nitrous: fitted nitrous to a car that had none");
+            util::log("vehicle mods: Unlimited Nitrous: fitted %s (%08X) to a vehicle that had none",
+                      item == kKersBoost ? "KERS boost" : "nitrous", item);
             return;
         }
-        if (!g_nitroOverridden && game::nativeOk(kNitrousCapacity) && (!g_nitroFitted || now - g_nitroFitAt > 1.0)) {
-            vh::invoke<void>(kNitrousCapacity, v, 100.0f);  // the part didn't take: a capacity of its own
+        if (!g_nitroOverridden && nitrousNatives() && game::nativeOk(kNitrousCapacity) &&
+            (!g_nitroFitted || now - g_nitroFitAt > 1.0)) {
+            vh::invoke<void>(kNitrousCapacity, v, 100.0f);  // the part didn't take: a nitrous capacity of its own
             g_nitroOverridden = true;
-            util::log("vehicle mods: Unlimited Nitrous: no nitrous part took: gave the car a capacity of its own");
+            util::log("vehicle mods: Unlimited Nitrous: no boost part took: gave the car a capacity of its own");
         }
     }
-    vh::invoke<void>(kSetNitrousLevel, v, 1.0f);
+    if (hasNos || g_nitroOverridden) vh::invoke<void>(kSetNitrousLevel, v, 1.0f);
+    if (hasKers) {
+        if (!g_loggedKers) {
+            g_loggedKers = true;
+            util::log("vehicle mods: Unlimited Nitrous: keeping electric KERS boost full (capacity %.2f)", ks.capacity);
+        }
+        vmods::setKersLevel(Entity(v), 1.0f);
+    }
+    const bool firing = (game::nativeOk(kNitrousActive) && vh::invoke<bool>(kNitrousActive, v)) || (hasKers && ks.active);
+    if (firing) g_nextNitro = now + 0.05;  // top up at 20 Hz while firing so short KERS / nitrous bars stay full
 }
 }  // namespace
 
@@ -283,38 +330,44 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
                      "presets and Restore Original Paint.");
     if (afterPaint) afterPaint(ui::get(id));
     ui::get(id)
-        .action("Nitrous", "Fits or removes basic nitrous on your vehicle. Fire it while accelerating: L3 on a pad, "
-                "the horn key on keyboard.", [] {
+        .action("Nitrous", "Fits or removes nitrous (or KERS boost on electric vehicles) on your vehicle. Fire it while "
+                "accelerating: L3 on a pad, the horn key on keyboard.", [] {
             const Vehicle v = inVehicle();
             if (!v.valid()) return;
             const int64_t cur = readSlot(v, kSlotBoost);
             if (cur > 0) {
                 remove(v, uint32_t(cur));
-                if (g_nitroCar == v) g_nitroFitted = false;  // yours now: Unlimited doesn't take it again
-                util::notify("Nitrous off");
+                if (g_nitroCar == v) { g_nitroFitted = false; g_nitroFittedItem = 0; }  // yours now: Unlimited doesn't take it again
+                util::notify(cur == int64_t(kKersBoost) ? "KERS off" : "Nitrous off");
             } else {
-                put(v, kSlotBoost, kNitrousBasic, "nitrous");
-                if (g_nitroCar == v) g_nitroFitted = false;
-                util::notify("Nitrous fitted");
+                const uint32_t item = preferredBoostItem(v);
+                const bool kers = item == kKersBoost;
+                put(v, kSlotBoost, item, kers ? "KERS" : "nitrous");
+                if (g_nitroCar == v) { g_nitroFitted = false; g_nitroFittedItem = 0; }
+                util::notify(kers ? "KERS fitted" : "Nitrous fitted");
             }
         })
         .val(nitrousState)
-        .toggle("Unlimited Nitrous", &g_unlimited, "Keeps your vehicle's nitrous full in any vehicle you get into. "
-                "Cars without nitrous get it while this is on.",
+        .toggle("Unlimited Nitrous", &g_unlimited, "Keeps your vehicle's nitrous or electric KERS boost full in any "
+                "vehicle you get into. Vehicles without boost get it while this is on.",
                 [] {
-            if (g_unlimited && !nitrousNatives()) {
+            if (g_unlimited && !boostSupported()) {
                 g_unlimited = false;
                 util::notify("Unlimited Nitrous needs natives this game build doesn't have");
             }
         })
         .exp()
-        .action("Refill Nitrous", "Fills the nitrous of the vehicle you're in once.", [] {
+        .action("Refill Nitrous", "Fills the nitrous or KERS boost of the vehicle you're in once.", [] {
             const Vehicle v = game::vehicle();
             if (!game::exists(v)) return util::notify("Get in a vehicle first");
-            if (!nitrousNatives()) return util::notify("Refill needs natives this game build doesn't have");
-            if (!vh::invoke<bool>(kHasNitrous, v)) return util::notify("This vehicle has no nitrous: fit it first");
-            vh::invoke<void>(kSetNitrousLevel, v, 1.0f);
-            util::notify("Nitrous refilled");
+            if (!boostSupported()) return util::notify("Refill needs natives this game build doesn't have");
+            const bool hasNos = nitrousNatives() && vh::invoke<bool>(kHasNitrous, v);
+            vmods::KersState ks;
+            const bool hasKers = vmods::readKers(Entity(v), &ks) && ks.capacity > 0.f;
+            if (!hasNos && !hasKers) return util::notify("This vehicle has no nitrous or KERS: fit it first");
+            if (hasNos) vh::invoke<void>(kSetNitrousLevel, v, 1.0f);
+            if (hasKers) vmods::setKersLevel(Entity(v), 1.0f);
+            util::notify(hasNos && hasKers ? "Nitrous & KERS refilled" : (hasKers ? "KERS refilled" : "Nitrous refilled"));
         })
         .exp();
     return id;

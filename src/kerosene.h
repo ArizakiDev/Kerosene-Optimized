@@ -307,6 +307,13 @@ const std::vector<PaintItem>& paints();
 const PaintItem* nearestPaint(uint32_t slotHash, int r, int g, int b);  // the closest colour for that slot, or null
 // The colour the game gives an item (its paint RGB native, 0xCC9674C536710C5C): false when it has none (not a colour).
 bool itemColour(uint32_t item, uint8_t* r, uint8_t* g, uint8_t* b);
+// KERS boost state on CVehiclePowertrainComponent (CVehicleECS_C12, 1.0.2.1 only): +0xB0 level, +0xB4 capacity,
+// +0xB8 active (mirrors nitrous at +0xA4/+0xA8/+0xAC; no script native exposes KERS on 1.0.2.1).
+struct KersState { float level = 0.f, capacity = 0.f; bool active = false; };
+bool kersAvailable();                                        // true on 1.0.2.1 when the C12 accessor matches (or simulator KERS is on)
+bool readKers(const Entity& veh, KersState* out);            // false off 1.0.2.1 or without a powertrain component
+bool setKersLevel(const Entity& veh, float normalized);      // sets level = clamped(0..1) * capacity when capacity > 0
+void simKers(bool on, float capacity, float level, bool active);
 }  // namespace vmods
 // Vehicle Mods (vehcustom.cpp, 0.10.2): live custom paint and nitrous through the game's own mod items.
 namespace vcustom {
