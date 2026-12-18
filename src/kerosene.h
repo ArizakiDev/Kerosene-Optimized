@@ -458,6 +458,13 @@ void toggle();
 bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
+// Door positions and temporary targets for the current vehicle (vehdoors.cpp).
+namespace vdoors {
+int buildMenu();
+void recoverAfterReload();
+void tick(double now);
+void reset();
+}  // namespace vdoors
 namespace vehicles {
 int buildSpawner();
 int buildOptions();

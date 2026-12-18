@@ -572,6 +572,7 @@ int buildMenu() {
             mapesp::reset();
             npc::reset();
             vautodrive::reset();
+            vdoors::reset();
             aimassist::off();
             bodyshape::off();
             addons::shutdown();
@@ -625,6 +626,27 @@ int buildMenu() {
         .toggle("Experimental Options", &s.experimental,
                 "EXP options are built on natives whose GTA VI arguments aren't confirmed in game yet. Off: they're locked.", persist)
         .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip.", allOff)
+        .action("Turn Everything Off", "Switch off every Kerosene effect: player, world, visuals, NPC, freecam, noclip, Spooner Mode, the Sandbox's toys.", [] {
+            freecam::ghost(false);
+            freecam::setActive(false);
+            noclip::off();
+            spooner::off();
+            firstperson::off();
+            player::reset();
+            world::reset();
+            sandbox::reset();
+            visuals::reset();
+            npc::reset();
+            vautodrive::reset();
+            vdoors::reset();
+            aimassist::off();
+            util::notify("All Kerosene effects off");
+            addons::event(KEROSENE_EVENT_EFFECTS_OFF);
+        })
+        .link("Reset Kerosene", resetkero::buildMenu(), "Every Kerosene setting back to its default, and Jason and Lucia back as "
+              "they were before Kerosene, together or on their own. Your old settings are backed up first; saved outfits, NPCs, "
+              "vehicles and places stay.")
+        .markNew("0.12.0")
         .link("Advanced", advancedM, "Addon settings, diagnostics, reloading the data files, unloading Kerosene.")
         .link("About", about, "Version, credits and licences.");
 

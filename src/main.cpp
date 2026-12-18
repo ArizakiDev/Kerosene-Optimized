@@ -260,6 +260,7 @@ void uiMain() {
             if (!recovered && game::me().valid()) {
                 freecam::recoverAfterReload();
                 noclip::recoverAfterReload();
+                vdoors::recoverAfterReload();
                 spooner::recoverAfterReload();
                 spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
