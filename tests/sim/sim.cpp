@@ -480,7 +480,7 @@ static BYTE g_simPadRT = 0, g_simPadLT = 0;
 static bool g_simShop = false, g_simCarMove = false;
 static std::map<uint64_t, std::map<uint32_t, uint32_t>> g_simFitted;
 static std::map<uint32_t, uint32_t> g_simItemSlot;
-static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1000.f;
+static float g_simCarVx = 0.f, g_simCarVy = 0.f, g_simCarHealth = 1.f;
 // Grip (KEROSENE_SIM_GRIP): the car's own state, and a game timer that stands while paused.
 static bool g_simCarAir = false, g_simCarWater = false, g_simPaused = false;
 static float g_simUpright = 1.f;
@@ -2003,17 +2003,17 @@ static int shopRun() {
     double t = g_simTime;
     frames(120);
     CHECK(countCalls("SET_VEHICLE_FIXED", t) == 0, "an undamaged car isn't repaired over and over (turrets stay turned)");
-    g_simCarHealth = 600.f; t = g_simTime; frames(60);
+    g_simCarHealth = 0.6f; t = g_simTime; frames(60);
     CHECK(countCalls("SET_VEHICLE_FIXED", t) > 0, "a damaged one is");
     // 0.12.1 (#186): a car standing against a step loses a sliver of body health where it touches.
-    g_simCarHealth = 990.f; t = g_simTime; frames(120);
+    g_simCarHealth = 0.99f; t = g_simTime; frames(120);
     CHECK(countCalls("SET_VEHICLE_FIXED", t) == 0, "a scrape on a car standing still waits (no repair twice a second, #186)");
     { const bool seat = g_simSeat; const float sp = g_simCarSpeed; g_simSeat = true; g_simCarSpeed = 12.f; t = g_simTime; frames(60);
       CHECK(countCalls("SET_VEHICLE_FIXED", t) > 0, "the same scrape is fixed once the car moves");
       g_simSeat = seat; g_simCarSpeed = sp; }
-    g_simCarHealth = 960.f; t = g_simTime; frames(60);
+    g_simCarHealth = 0.96f; t = g_simTime; frames(60);
     CHECK(countCalls("SET_VEHICLE_FIXED", t) > 0, "real damage on a car standing still is fixed at once");
-    g_simCarHealth = 1000.f;
+    g_simCarHealth = 1.f;
     back(); back();
 
     printf("== 0.11.1 Every vehicle and every version\n");
