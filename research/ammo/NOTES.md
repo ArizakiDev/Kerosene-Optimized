@@ -135,3 +135,17 @@ Game build 1.0.2.1, Vodka, 2026-12-12, Girardi ES9 (ammo type 743D4F54).
   fire, remove (0 / 0 both), refill (15 / 85 and 30 / 270 both).
 - Open: Infinite Ammo still uses SET_PED_AMMO_BY_TYPE only (may not refill an emptied weapon); throwables (grenade 5)
   aren't in these records; a save/load.
+
+## Merged in 0.12.1 (src/ammo.cpp, from #120)
+Gamen0ut's method as above, with these changes (checked in the simulator's ammo run, `KEROSENE_SIM_AMMO=1`, with the
+pool and records laid out as found here; not yet run in game after the changes):
+- The search takes an object of either class seen in the pool (0x65FB960, 0x6650250) and goes on past a find whose pool
+  holds none of your weapons (a stray object of the class, or someone else's weapons). #120 stopped at the first object
+  of the pistol's class.
+- The pool is walked again from the found object on every use, so a weapon picked up since is in it. When the found
+  object is gone, or the pool holds none of your weapons, it's searched for again (at most once a minute when you carry none).
+- Refill All Ammo, Infinite Ammo and a give with full ammo write the records only of the weapons Remove All Ammo emptied
+  (`ammo::refillAll`, `ammo::topUp`), with no search. The natives still refill a weapon you shot empty. This closes the
+  open point above: Infinite Ammo now refills an emptied weapon.
+- A weapon is written only if IS_WEAPON_VALID says so and it isn't GROUP_THROWN, besides the owner and record checks.
+- A record that doesn't look like ammo is logged once per record, not on every use.

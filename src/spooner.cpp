@@ -1,7 +1,7 @@
 // Kerosene - Spooner: place objects, vehicles and peds from a free camera, in the spirit of Menyoo's Object Spooner
 // for GTA V (0.10.3, by Kyuhl; first released as the Spooner addon, github.com/Kyuhl/spooner-kerosene).
 //
-// Spooner Mode (its hotkey: Menu Settings > Hotkeys): a script camera you fly (WASD, mouse look), a crosshair, and a
+// Spooner Mode (its hotkey: Settings > Hotkeys): a script camera you fly (WASD, mouse look), a crosshair, and a
 // box around what's under it. Left click selects an object, vehicle or ped, holding the left button drags it with the
 // camera, the wheel pushes it nearer or farther, and Shift / Alt / Ctrl with the wheel turn it. Every key used in
 // Spooner Mode can be changed (Spooner > Controls). Pages: spawn objects (objects.txt), vehicles and peds (Kerosene's
@@ -20,12 +20,16 @@
 // property). While Spooner Mode has the mouse, the forwarder keeps the wheel and the clicks from the game (no weapon
 // switching); the game's firing is switched off as well, since larp also polls the buttons.
 // Tried and dropped: low-level mouse and keyboard hooks, a WH_GETMESSAGE hook (no events; the keyboard hook crashed).
+//
+// 0.12.0, on merge: the pad (every pad Kerosene reads, util::padState): left stick flies, right stick looks, the
+// triggers fly down and up, A selects and drags, B deselects, LB / RB turn the selection (held with the right stick:
+// rotate it freely), and the rest as on Spooner > Controls; the game gets none of the pad meanwhile
+// (pads::keepCameraPad), so your frozen character no longer walks on the spot. The flight eases in and out. The object
+// browser (Tab / Y): everything you can spawn without leaving Spooner Mode, drawn where the menu sits in its theme.
 #include "kerosene.h"
-#include <filesystem>
-#include <sstream>
-#include <fstream>
 
 #include <atomic>
+#include <cctype>
 #include <cstring>
 #include <unordered_map>
 #if defined(_WIN32) && defined(_MSC_VER)
@@ -78,10 +82,12 @@ Fwd* g_fwd = nullptr;
 const wchar_t kProp[] = L"Kerosene.Spooner.WndProcForwarder.1";
 
 // larp holds the mouse (for mouse look) by clipping the cursor to a 1x1 box at the window's centre. It lets go when the
-// window loses focus (Alt+Tab) and takes it again on the next left click in the window. Only larp is known to work that
-// way: anywhere else an unclipped cursor proves nothing, and letting clicks through would let the game have them.
+// window loses focus (Alt+Tab) and takes it again on the next left click in the window. Only larp and its forks (Vodka
+// too: its F6 cursor lock is larp's) are known to work that way: anywhere else an unclipped cursor proves nothing, and letting clicks through would let the game have them.
 bool larpHasMouse() {
-    if (ui::layer() != ui::Layer::Larp) return true;
+    // Vodka (Layer::Vodka since 0.10.1) is a fork of larp and holds the mouse the same way
+    // SHADDER (0.13.1) too: its engine is larp's, cursor lock (F6) included
+    if (ui::layer() != ui::Layer::Larp && ui::layer() != ui::Layer::Vodka && ui::layer() != ui::Layer::Shadder) return true;
     RECT r;
     if (!GetClipCursor(&r)) return true;
     return r.right - r.left <= 4 && r.bottom - r.top <= 4;
@@ -254,6 +260,7 @@ struct Item { std::string name; uint64_t key = 0; };
 struct Cat { std::string name; std::vector<Item> items; };
 std::vector<Cat> g_groups[3];  // objects (objects.txt), vehicles, peds (Kerosene's lists), by category
 std::unordered_map<uint64_t, std::string> g_objNames;
+unsigned g_listsGen = 0;  // bumped by loadLists (the object browser's rows point into g_groups)
 
 bool isHexKey(const std::string& s) { return s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X'); }
 uint64_t keyFrom(const std::string& s) { return isHexKey(s) ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s); }
@@ -261,6 +268,7 @@ uint64_t keyFrom(const std::string& s) { return isHexKey(s) ? strtoull(s.c_str()
 
 // objects.txt: "category|name" or "category|name|0xKEY", grouped by category in the order they first appear.
 void loadLists() {
+    ++g_listsGen;
     for (auto& g : g_groups) g.clear();
     g_objNames.clear();
     auto catOf = [](std::vector<Cat>& v, const std::string& name) -> Cat& {
@@ -375,7 +383,7 @@ void select(const Entity& e) {
 // ============================================================================================
 //  controls (Spooner > Controls; kept in settings.ini)
 // ============================================================================================
-// Every key Spooner Mode uses can be changed; Spooner Mode itself is a hotkey (Menu Settings > Hotkeys). Mouse buttons
+// Every key Spooner Mode uses can be changed; Spooner Mode itself is a hotkey (Settings > Hotkeys). Mouse buttons
 // and the wheel are fixed: left selects / drags, right deselects, the wheel does what Nearer / Farther do.
 struct KeyOpt { int vk; std::string name; };
 std::vector<KeyOpt> g_keyOpts;
@@ -406,17 +414,19 @@ int keyOptIndex(int vk) {
 
 enum Act {
     aFwd, aBack, aLeft, aRight, aUp, aUp2, aDown, aFast, aSlow, aLookL, aLookR, aLookU, aLookD,
-    aGrab, aNear, aFar, aYaw, aPitch, aRoll, aGround, aFreeze, aLevel, aCopy, aAgain, aAttach, aDelete, aCount
+    aGrab, aNear, aFar, aYaw, aPitch, aRoll, aGround, aFreeze, aLevel, aCopy, aAgain, aAttach, aDelete, aBrowse, aCount
 };
+// 0.12.1: the camera rows say "Fly ..." (they were Forward, Back, Left, Right, Up, Down, whose translations elsewhere in
+// the menu mean other things: "Down" is knocked down). Their keys are saved by `ini`, so nothing saved changes.
 struct Bind { const char* group; const char* label; const char* ini; const char* desc; int def; };
 const Bind kBinds[aCount] = {
-    {"Camera", "Forward", "forward", "", 'W'},
-    {"Camera", "Back", "back", "", 'S'},
-    {"Camera", "Left", "left", "", 'A'},
-    {"Camera", "Right", "right", "", 'D'},
-    {"Camera", "Up", "up", "", VK_SPACE},
-    {"Camera", "Up (Second Key)", "up2", "", 'E'},
-    {"Camera", "Down", "down", "", 'Q'},
+    {"Camera", "Fly Forward", "forward", "", 'W'},
+    {"Camera", "Fly Back", "back", "", 'S'},
+    {"Camera", "Fly Left", "left", "", 'A'},
+    {"Camera", "Fly Right", "right", "", 'D'},
+    {"Camera", "Fly Up", "up", "", VK_SPACE},
+    {"Camera", "Fly Up (Second Key)", "up2", "", 'E'},
+    {"Camera", "Fly Down", "down", "", 'Q'},
     {"Camera", "Fast (Hold)", "fast", "Four times the speed while held.", VK_SHIFT},
     {"Camera", "Slow (Hold)", "slow", "A quarter of the speed while held.", VK_MENU},
     {"Camera", "Look Left", "look_left", "Turn the camera without the mouse.", VK_LEFT},
@@ -424,7 +434,8 @@ const Bind kBinds[aCount] = {
     {"Camera", "Look Up", "look_up", "", VK_UP},
     {"Camera", "Look Down", "look_down", "", VK_DOWN},
     {"Editing", "Select / Drag", "grab", "Does what the left mouse button does: a tap selects, held drags.", 'X'},
-    {"Editing", "Nearer / Faster", "nearer", "What the wheel does forwards: pulls a held thing nearer, else flies faster. With a turn key held: turns it.", VK_PRIOR},
+    {"Editing", "Nearer / Faster", "nearer", "Wheel forward: pulls a held thing nearer, otherwise flies faster. With "
+                                             "a turn key held: turns it.", VK_PRIOR},
     {"Editing", "Farther / Slower", "farther", "What the wheel does backwards.", VK_NEXT},
     {"Editing", "Turn: Yaw (Hold)", "yaw", "Hold with the wheel (or Nearer / Farther) to turn the selection left and right.", VK_SHIFT},
     {"Editing", "Turn: Pitch (Hold)", "pitch", "Hold with the wheel to tip it forwards and back.", VK_MENU},
@@ -436,6 +447,8 @@ const Bind kBinds[aCount] = {
     {"Editing", "Spawn Last Again", "again", "", 'V'},
     {"Editing", "Attach / Detach", "attach", "Attach the selection to the vehicle under the crosshair, or detach it.", 'T'},
     {"Editing", "Delete", "delete", "", VK_DELETE},
+    {"Editing", "Object Browser", "browser", "Opens the Spooner's object browser: everything you can spawn by "
+     "category, with search, recent spawns and placed items. Pad: Y.", VK_TAB},
 };
 int g_bindIdx[aCount];  // index into g_keyOpts (the Controls rows edit these)
 int vkOf(Act a) { return g_keyOpts[size_t(std::clamp(g_bindIdx[a], 0, int(g_keyOpts.size()) - 1))].vk; }
@@ -464,6 +477,97 @@ bool pressedAct(Act a) {  // the moment its key goes down
 }
 
 // ============================================================================================
+//  the pad (0.12.0): every pad Kerosene reads (util::padState), the game gets none of it in Spooner Mode
+// ============================================================================================
+// Left stick flies, right stick looks, LT / RT down / up, A selects (held: drags), B deselects, LB / RB turn the
+// selection (else the flight speed), d-pad up / down nearer / farther (dragging) or faster / slower, d-pad left copies,
+// d-pad right attaches, X places on the ground, Start freezes, R3 levels, View deletes (twice), L3 fast, Y the object
+// browser.
+constexpr WORD kPadA = 0x1000, kPadB = 0x2000, kPadX = 0x4000, kPadY = 0x8000, kPadLB = 0x0100, kPadRB = 0x0200,
+               kPadBack = 0x0020, kPadStart = 0x0010, kPadL3 = 0x0040, kPadR3 = 0x0080, kPadUp = 0x0001,
+               kPadDown = 0x0002, kPadLeft = 0x0004, kPadRight = 0x0008;
+struct PadIn {
+    bool have = false;
+    float lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
+    WORD btn = 0, prev = 0;
+} g_pad;
+WORD g_padSwallow = 0;     // buttons held when Spooner Mode started (or the browser opened): nothing until let go
+bool g_padUsed = false;    // the pad was used last, not the keyboard or mouse: the bar shows its buttons
+bool g_padFast = false;    // L3: four times the speed until pressed again
+bool g_ownRight = false;   // the right stick is Spooner Mode's (the game doesn't get it: pads::keepCameraPad)
+
+// A stick axis past its dead zone, rescaled to 0..1 and curved: fine control near the middle, full speed at the edge.
+float curveAxis(float f, float dead, float lin) {
+    const float a = std::fabs(f);
+    if (a <= dead) return 0.f;
+    const float k = std::min(1.f, (a - dead) / (1.f - dead));
+    return std::copysign(k * (lin + (1.f - lin) * k * k), f);
+}
+void readPad() {
+    g_pad.prev = g_pad.btn;
+    util::Pad p{};
+    g_pad.have = util::padState(&p);
+    if (!g_pad.have) {
+        g_pad = PadIn{};
+        g_padSwallow = 0;
+        return;
+    }
+    g_pad.btn = p.buttons;
+    g_padSwallow &= g_pad.btn;  // let go: usable again
+    // The left stick by its length (a round dead zone: no snapping to the axes), the right one per axis.
+    const float lx = float(p.lx) / 32767.f, ly = float(p.ly) / 32767.f, ll = std::sqrt(lx * lx + ly * ly);
+    const float lk = ll > 0.f ? curveAxis(std::min(ll, 1.f), 0.16f, 0.45f) / ll : 0.f;
+    g_pad.lx = lx * lk;
+    g_pad.ly = ly * lk;
+    g_pad.rx = curveAxis(std::clamp(float(p.rx) / 32767.f, -1.f, 1.f), 0.14f, 0.35f);
+    g_pad.ry = curveAxis(std::clamp(float(p.ry) / 32767.f, -1.f, 1.f), 0.14f, 0.35f);
+    g_pad.lt = curveAxis(float(p.leftTrigger) / 255.f, 0.08f, 0.6f);
+    g_pad.rt = curveAxis(float(p.rightTrigger) / 255.f, 0.08f, 0.6f);
+    if (g_pad.btn != g_pad.prev || std::fabs(g_pad.lx) + std::fabs(g_pad.ly) + std::fabs(g_pad.rx) + std::fabs(g_pad.ry) > 0.2f ||
+        g_pad.lt + g_pad.rt > 0.2f)
+        g_padUsed = true;
+}
+bool padHeld(WORD bit) { return (g_pad.btn & bit) && !(g_padSwallow & bit); }
+bool padPressed(WORD bit) { return padHeld(bit) && !(g_pad.prev & bit); }
+// A pad combo of Kerosene's being pressed (the menu's RB + d-pad left, Spooner Mode's own): the buttons in it do nothing else.
+bool padComboBusy() {
+    const int menu = ui::padCombo(ui::Hotkey::Menu), mode = ui::padCombo(ui::Hotkey::Spooner);
+    return (menu && (g_pad.btn & menu) == menu) || (mode && (g_pad.btn & mode) == mode);
+}
+// A press, then repeats while held (0.35 s, then every `every` s). 1 when it fires this frame.
+struct Repeat { bool was = false; double next = 0; };
+int repeatStep(Repeat& r, bool down, double t, double every = 0.08) {
+    int n = 0;
+    if (down && !r.was) { n = 1; r.next = t + 0.35; }
+    else if (down && t >= r.next) { n = 1; r.next = t + every; }
+    r.was = down;
+    return n;
+}
+// A shoulder button: a step when tapped (let go with no other button pressed meanwhile), repeating while held past
+// 0.3 s; held with another button it's a combo (the menu's RB + d-pad left), not a step.
+struct Bumper { bool down = false, clean = false, repeated = false; double next = 0; };
+Bumper g_lbWorld, g_rbWorld, g_lbBrowser, g_rbBrowser;
+int bumperSteps(Bumper& b, WORD bit, double t) {
+    const bool d = padHeld(bit);
+    int n = 0;
+    if (d && !b.down) {
+        b.down = b.clean = true;
+        b.repeated = false;
+        b.next = t + 0.3;
+    } else if (d) {
+        if (WORD(g_pad.btn & ~g_pad.prev & ~(kPadLB | kPadRB))) b.clean = false;
+        if (std::fabs(g_pad.rx) + std::fabs(g_pad.ry) > 0.05f) b.clean = false;  // held with the right stick: rotating, not a step
+        if (b.clean && t >= b.next) { n = 1; b.repeated = true; b.next = t + 0.1; }
+    } else if (b.down) {
+        if (b.clean && !b.repeated) n = 1;
+        b.down = false;
+    }
+    return n;
+}
+std::string padName(WORD bit) { return ui::padButtonName(bit); }
+double g_rotShowUntil = 0;  // the selection's label shows its rotation until then (it was just turned)
+
+// ============================================================================================
 //  settings (rows on the Spooner page, kept in settings.ini)
 // ============================================================================================
 const float kMoveSteps[] = {0.01f, 0.05f, 0.1f, 0.25f, 0.5f, 1.f, 5.f};
@@ -484,6 +588,40 @@ float moveStep() { return kMoveSteps[std::clamp(g_moveIdx, 0, 6)]; }
 float turnStep() { return kTurnSteps[std::clamp(g_turnIdx, 0, 4)]; }
 
 const wchar_t* kSettingsFile = L"settings.ini";
+// What you spawned last (0.12.0, the object browser's Recent): newest first, kept in settings.ini as
+// spooner_recent=0x<key>|<name>;... (written when it changes).
+struct RecentItem { uint64_t key; std::string name; };
+std::vector<RecentItem> g_recent;
+constexpr size_t kRecentMax = 24;
+unsigned g_recentGen = 0;  // bumped when it changes (the browser's rows)
+void loadRecent(const util::Ini& ini) {
+    g_recent.clear();
+    for (const std::string& part : util::split(ini.get("spooner_recent", ""), ';')) {
+        const size_t bar = part.find('|');
+        if (bar == std::string::npos || g_recent.size() >= kRecentMax) continue;
+        const uint64_t key = strtoull(part.c_str(), nullptr, 16);
+        const std::string name = util::trim(part.substr(bar + 1));
+        if (key && !name.empty()) g_recent.push_back({key, name});
+    }
+    ++g_recentGen;
+}
+void pushRecent(uint64_t key, const std::string& name) {
+    if (!key) return;
+    if (!g_recent.empty() && g_recent.front().key == key) return;  // the same again: nothing changes
+    g_recent.erase(std::remove_if(g_recent.begin(), g_recent.end(), [key](const RecentItem& r) { return r.key == key; }), g_recent.end());
+    g_recent.insert(g_recent.begin(), RecentItem{key, name});
+    if (g_recent.size() > kRecentMax) g_recent.resize(kRecentMax);
+    ++g_recentGen;
+    std::string v;
+    for (const RecentItem& r : g_recent) {
+        if (!v.empty()) v += ';';
+        v += util::fmt("0x%016llX|", (unsigned long long)r.key) + r.name;
+    }
+    util::Ini ini;
+    ini.load(util::dataDir() + kSettingsFile);
+    ini.set("spooner_recent", v);
+    ini.saveSoon(util::dataDir() + kSettingsFile, nullptr);
+}
 void loadPrefs() {
     util::Ini ini;
     ini.load(util::dataDir() + kSettingsFile);
@@ -496,6 +634,7 @@ void loadPrefs() {
     g_spawnGround = ini.geti("spooner_spawn_on_ground", 1) != 0;
     g_solidDefault = ini.geti("spooner_attach_solid", 1) != 0;
     g_solidStyle = std::clamp(ini.geti("spooner_solid_style", 1), 0, 1);
+    loadRecent(ini);
     resetBinds();
     for (int i = 0; i < aCount; ++i) {
         const std::string v = ini.get(std::string("spooner_key_") + kBinds[i].ini, "");
@@ -517,7 +656,7 @@ void savePrefs() {
     ini.seti("spooner_attach_solid", g_solidDefault ? 1 : 0);
     ini.seti("spooner_solid_style", g_solidStyle);
     for (int i = 0; i < aCount; ++i) ini.set(std::string("spooner_key_") + kBinds[i].ini, g_keyOpts[size_t(g_bindIdx[i])].name);
-    ini.save(util::dataDir() + kSettingsFile, nullptr);
+    ini.saveSoon(util::dataDir() + kSettingsFile, nullptr);  // 0.12.0: off the game's frame, as the menu's own settings
 }
 
 // ============================================================================================
@@ -534,6 +673,8 @@ struct Cam {
 } g_cam;
 bool g_on = false, g_want = false;
 HWND g_hwnd = nullptr;
+Vector3 g_vel;  // the camera's speed (m/s), eased toward what the keys and sticks ask for: no jolt starting or stopping
+void browserOpen(bool on);  // the object browser (below)
 const wchar_t* kStateFile = L"state.ini";
 
 // The camera's units, settled when Spooner Mode starts: Kerosene's if it has learnt them, else from the gameplay camera's
@@ -585,7 +726,7 @@ void saveState(bool on) {
     util::Ini ini;
     ini.load(util::dataDir() + kStateFile);
     ini.seti("spooner_active", on ? 1 : 0);
-    ini.save(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
+    ini.saveSoon(util::dataDir() + kStateFile, "# Kerosene runtime state (used to recover after a hot reload)\n");
 }
 
 void applyCam() {
@@ -634,6 +775,7 @@ void leave() {
     const Ped p = game::me();
     if (exists(p) && !player::state().freeze) ENTITY::FREEZE_ENTITY_POSITION(p, FALSE);
     mouse::take(false);
+    browserOpen(false);
     g_on = g_want = false;
     g_press = false;
     saveState(false);
@@ -662,6 +804,9 @@ bool enter() {
     if (!mouse::attach(g_hwnd)) util::log("spooner: no wheel (couldn't reach the game window's procedure); the Nearer / Farther keys still work");
     mouse::takeWheel();
     for (bool& w : g_actWas) w = true;  // a key held while entering doesn't fire
+    readPad();
+    g_padSwallow = g_pad.btn;  // nor a pad button (A on the menu's Spooner Mode row)
+    g_vel = vec(0.f, 0.f, 0.f);
     g_on = true;
     saveState(true);
     return true;
@@ -733,7 +878,6 @@ struct SpawnReq {
 };
 
 void spawnJob(const SpawnReq& q) {
-    preview::clear();
     if (!game::modelValid(q.key)) {
         util::notify("%s isn't a model in this game build", q.name.c_str());
         return;
@@ -789,6 +933,7 @@ Vector3 spawnPoint() {
     return at;
 }
 void spawnModel(uint64_t key, const std::string& name) {
+    pushRecent(key, name);
     SpawnReq q;
     q.key = key;
     q.name = name;
@@ -1000,6 +1145,7 @@ void freezeSel() {
 void turnSel(int axis, float deg) {
     Rec* r = g_grabbing ? find(g_grabE) : sel();
     if (!r) return;
+    g_rotShowUntil = util::now() + 1.5;
     if (r->att.valid()) {
         float* v = axis == 0 ? &r->attRot.x : axis == 1 ? &r->attRot.y : &r->attRot.z;
         *v = wrapDeg(*v + deg);
@@ -1038,6 +1184,300 @@ void attachKey() {
 }
 
 // ============================================================================================
+//  the object browser (0.12.0): spawn without leaving Spooner Mode
+// ============================================================================================
+// A panel where the menu sits, in the menu's theme: Recent, Objects, Vehicles, Peds and Placed (what the Spooner spawned
+// or took over). Type to search the tab (keyboard), Enter / A spawns at the crosshair and the browser stays open, so you
+// can place one thing after another; on Placed, Enter / A selects it and turns the camera to it, Delete / X deletes it.
+// Its rows are indices into the lists (no copies), worked out again only when the tab, the category, the search or the
+// lists change; only the rows in view are drawn.
+enum BrowserTab { tRecent, tObjects, tVehicles, tPeds, tPlaced, tCount };
+enum RowKind : uint8_t { rCat, rItem, rRecent, rPlaced };
+struct BRow { RowKind kind; int g, c, i; };  // rCat: g, c; rItem: g, c, i; rRecent: i; rPlaced: i = the Rec's id
+struct SearchEntry { int c, i; std::string low; };
+struct Browser {
+    bool open = false;
+    int tab = tObjects;
+    int cat = -1;          // the category open on Objects / Vehicles / Peds; -1: the categories
+    int sel = 0, top = 0;
+    int catSel[3] = {0, 0, 0};  // where you were in the categories, for going back
+    std::string query;
+    std::vector<BRow> rows;
+    bool dirty = true;
+    unsigned listsGen = ~0u, recentGen = ~0u;
+    double placedAt = 0;   // Placed is looked at again 4 times a second (things come and go)
+    std::vector<SearchEntry> search[3];  // lower-case names per group, made at the first search
+    unsigned searchGen = ~0u;
+    Repeat up, down, pgUp, pgDown, back;
+    int wheel = 0;         // the mouse wheel, while it's open
+    double deleteAt = 0;   // View on the pad: the first press of two
+} g_br;
+constexpr int kBrowserRows = 12;
+std::string lower(const std::string& s) {
+    std::string o = s;
+    for (char& ch : o) ch = char(std::tolower(static_cast<unsigned char>(ch)));
+    return o;
+}
+const char* kindLabel(uint64_t key) {
+    if (models::find(models::VEHICLES, key)) return "Vehicle";
+    if (models::find(models::PEDS, key)) return "Ped";
+    return "Object";
+}
+Rec* recById(int id) {
+    for (Rec& r : g_db)
+        if (r.id == id) return &r;
+    return nullptr;
+}
+// The search's words (lower case): a name matches when it has every one, in any order ("cone road" finds
+// prop_roadcone01a; an underscore is a space).
+std::vector<std::string> g_words;
+bool matches(const std::string& low) {
+    for (const std::string& w : g_words)
+        if (low.find(w) == std::string::npos) return false;
+    return true;
+}
+void browserRebuild() {
+    Browser& b = g_br;
+    b.rows.clear();
+    b.listsGen = g_listsGen;
+    b.recentGen = g_recentGen;
+    std::string q = lower(util::trim(b.query));
+    for (char& ch : q)
+        if (ch == '_') ch = ' ';
+    g_words.clear();
+    for (const std::string& w : util::split(q, ' '))
+        if (!w.empty()) g_words.push_back(w);
+    if (b.tab == tRecent) {
+        for (size_t i = 0; i < g_recent.size(); ++i)
+            if (q.empty() || matches(lower(g_recent[i].name))) b.rows.push_back({rRecent, 0, 0, int(i)});
+    } else if (b.tab == tPlaced) {
+        b.placedAt = util::now();
+        for (const Rec& r : g_db)
+            if (q.empty() || matches(lower(r.name))) b.rows.push_back({rPlaced, 0, 0, r.id});
+    } else {
+        const int g = b.tab - tObjects;
+        const std::vector<Cat>& cats = g_groups[g];
+        if (!q.empty()) {
+            if (b.searchGen != g_listsGen) {  // the lower-case names, once per load of the lists
+                for (auto& v : b.search) v.clear();
+                b.searchGen = g_listsGen;
+            }
+            std::vector<SearchEntry>& se = b.search[g];
+            if (se.empty())
+                for (size_t c = 0; c < cats.size(); ++c)
+                    for (size_t i = 0; i < cats[c].items.size(); ++i) se.push_back({int(c), int(i), lower(cats[c].items[i].name)});
+            for (const SearchEntry& e : se)
+                if (matches(e.low)) b.rows.push_back({rItem, g, e.c, e.i});
+        } else if (b.cat < 0 || size_t(b.cat) >= cats.size()) {
+            b.cat = -1;
+            for (size_t c = 0; c < cats.size(); ++c) b.rows.push_back({rCat, g, int(c), 0});
+        } else {
+            for (size_t i = 0; i < cats[size_t(b.cat)].items.size(); ++i) b.rows.push_back({rItem, g, b.cat, int(i)});
+        }
+    }
+    const int n = int(b.rows.size());
+    b.sel = n ? std::clamp(b.sel, 0, n - 1) : 0;
+    b.dirty = false;
+}
+// The row's name (no copy kept), or null if what it points at is gone.
+const std::string* rowName(const BRow& r) {
+    switch (r.kind) {
+    case rCat: return &g_groups[r.g][size_t(r.c)].name;
+    case rItem: return &g_groups[r.g][size_t(r.c)].items[size_t(r.i)].name;
+    case rRecent: return size_t(r.i) < g_recent.size() ? &g_recent[size_t(r.i)].name : nullptr;
+    case rPlaced: { Rec* x = recById(r.i); return x ? &x->name : nullptr; }
+    }
+    return nullptr;
+}
+void browserOpen(bool on) {
+    if (on == g_br.open) return;
+    g_br.open = on;
+    if (on) {
+        if (g_groups[kObject].empty() && g_groups[kVehicle].empty()) loadLists();
+        g_br.dirty = true;
+        g_br.wheel = 0;
+        g_lbBrowser = g_rbBrowser = Bumper{};
+        g_padSwallow |= g_pad.btn;  // the button that opened it does nothing more
+        for (bool& w : g_actWas) w = true;  // nor a key held now
+    } else {
+        g_br.query.clear();
+        g_br.dirty = true;
+        g_padSwallow |= g_pad.btn;  // the button that closed it (Y, B) doesn't open it again or deselect
+    }
+}
+void browserSetTab(int t) {
+    t = (t + tCount) % tCount;
+    if (t == g_br.tab) return;
+    g_br.tab = t;
+    g_br.cat = -1;
+    g_br.sel = g_br.top = 0;
+    if (t >= tObjects && t <= tPeds) g_br.sel = g_br.catSel[t - tObjects];
+    g_br.dirty = true;
+}
+// Turn the camera to a thing, flying in to 12 m first when it's far.
+void lookAt(const Entity& e) {
+    const Vector3 p = game::coords(e);
+    Vector3 d = sub(p, g_cam.pos);
+    float l = len(d);
+    if (l > 40.f) {
+        g_cam.pos = add(g_cam.pos, mul(d, (l - 12.f) / l));
+        d = sub(p, g_cam.pos);
+        l = len(d);
+    }
+    if (l < 0.01f) return;
+    g_cam.yaw = std::atan2(-d.x, d.y);
+    g_cam.pitch = std::clamp(std::asin(std::clamp(d.z / l, -1.f, 1.f)), -1.55f, 1.55f);
+}
+void browserActivate() {
+    Browser& b = g_br;
+    if (b.sel < 0 || size_t(b.sel) >= b.rows.size()) return;
+    const BRow r = b.rows[size_t(b.sel)];
+    switch (r.kind) {
+    case rCat:
+        b.catSel[r.g] = b.sel;
+        b.cat = r.c;
+        b.sel = b.top = 0;
+        b.dirty = true;
+        break;
+    case rItem: {
+        const Item& it = g_groups[r.g][size_t(r.c)].items[size_t(r.i)];
+        spawnModel(it.key, it.name);  // Recent changes: the row it's on stays (Recent's rows are rebuilt, not these)
+        break;
+    }
+    case rRecent:
+        if (size_t(r.i) < g_recent.size()) {
+            const RecentItem it = g_recent[size_t(r.i)];
+            spawnModel(it.key, it.name);
+            b.sel = 0;  // it's first now
+        }
+        break;
+    case rPlaced:
+        if (Rec* x = recById(r.i)) {
+            select(x->e);
+            lookAt(x->e);
+        }
+        break;
+    }
+}
+void browserDelete() {
+    Browser& b = g_br;
+    if (b.tab != tPlaced || b.sel < 0 || size_t(b.sel) >= b.rows.size()) return;
+    if (Rec* x = recById(b.rows[size_t(b.sel)].i)) {
+        select(x->e);
+        deleteSel();
+        b.dirty = true;
+    }
+}
+void browserBack() {
+    Browser& b = g_br;
+    if (!b.query.empty()) { b.query.pop_back(); b.dirty = true; return; }
+    if (b.cat >= 0 && b.tab >= tObjects && b.tab <= tPeds) {
+        b.sel = b.catSel[b.tab - tObjects];
+        b.cat = -1;
+        b.dirty = true;
+        return;
+    }
+    browserOpen(false);
+}
+// Typed text for the search: letters, digits, space, - _ and . (Shift for _).
+char typedChar() {
+    for (int vk = 'A'; vk <= 'Z'; ++vk)
+        if (ui::keyPressed(vk)) return char(vk - 'A' + 'a');
+    for (int vk = '0'; vk <= '9'; ++vk)
+        if (ui::keyPressed(vk)) return char(vk);
+    for (int vk = VK_NUMPAD0; vk <= VK_NUMPAD9; ++vk)
+        if (ui::keyPressed(vk)) return char('0' + vk - VK_NUMPAD0);
+    if (ui::keyPressed(VK_SPACE)) return ' ';
+    if (ui::keyPressed(VK_OEM_MINUS)) return keyHeld(VK_SHIFT) ? '_' : '-';
+    if (ui::keyPressed(VK_OEM_PERIOD)) return '.';
+    return 0;
+}
+bool typeable(int vk) {
+    return (vk >= 'A' && vk <= 'Z') || (vk >= '0' && vk <= '9') || vk == VK_SPACE || vk == VK_OEM_MINUS || vk == VK_OEM_PERIOD;
+}
+// One frame of the browser's own input (Spooner Mode on, the menu closed).
+void browserInput(double t) {
+    Browser& b = g_br;
+    if (!b.open) return;
+    if (b.listsGen != g_listsGen || (b.tab == tRecent && b.recentGen != g_recentGen) ||
+        (b.tab == tPlaced && t - b.placedAt > 0.25))
+        b.dirty = true;
+    if (b.dirty) browserRebuild();
+    int move = 0;
+    bool act = false, back = false, del = false;
+    if (!g_keysOff) {
+        if (char ch = typedChar()) {
+            if (b.query.size() < 40) { b.query += ch; b.dirty = true; b.sel = b.top = 0; }
+        }
+        move -= repeatStep(b.up, ui::keyDown(VK_UP), t);
+        move += repeatStep(b.down, ui::keyDown(VK_DOWN), t);
+        move -= kBrowserRows * repeatStep(b.pgUp, ui::keyDown(VK_PRIOR), t, 0.15);
+        move += kBrowserRows * repeatStep(b.pgDown, ui::keyDown(VK_NEXT), t, 0.15);
+        if (ui::keyPressed(VK_HOME)) move = -100000;
+        if (ui::keyPressed(VK_END)) move = 100000;
+        if (ui::keyPressed(VK_LEFT)) browserSetTab(b.tab - 1);
+        if (ui::keyPressed(VK_RIGHT)) browserSetTab(b.tab + 1);
+        act = ui::keyPressed(VK_RETURN);
+        back = repeatStep(b.back, ui::keyDown(VK_BACK), t, 0.05) != 0;
+        del = ui::keyPressed(VK_DELETE);
+        if (ui::keyPressed(VK_ESCAPE)) { browserOpen(false); return; }
+    }
+    if (g_pad.have && padComboBusy()) g_lbBrowser.clean = g_rbBrowser.clean = false;  // a combo, not a tab change
+    if (g_pad.have && !padComboBusy()) {
+        static Repeat pu, pd;
+        move -= repeatStep(pu, padHeld(kPadUp), t);
+        move += repeatStep(pd, padHeld(kPadDown), t);
+        const int l = bumperSteps(g_lbBrowser, kPadLB, t), r = bumperSteps(g_rbBrowser, kPadRB, t);
+        if (l) browserSetTab(b.tab - 1);
+        if (r) browserSetTab(b.tab + 1);
+        if (padPressed(kPadLeft)) move -= kBrowserRows;
+        if (padPressed(kPadRight)) move += kBrowserRows;
+        act = act || padPressed(kPadA);
+        if (padPressed(kPadB)) {
+            if (!b.query.empty()) { b.query.clear(); b.dirty = true; }
+            else back = true;
+        }
+        if (padPressed(kPadX)) del = true;
+        if (padPressed(kPadY)) { browserOpen(false); return; }
+    }
+    move -= b.wheel;  // the wheel forwards goes up the list
+    b.wheel = 0;
+    if (b.dirty) browserRebuild();
+    const int n = int(b.rows.size());
+    if (move && n) {
+        if (move <= -100000) b.sel = 0;
+        else if (move >= 100000) b.sel = n - 1;
+        else if (std::abs(move) == 1 && (b.sel + move < 0 || b.sel + move >= n)) b.sel = (b.sel + move + n) % n;  // wraps, as the menu
+        else b.sel = std::clamp(b.sel + move, 0, n - 1);
+    }
+    if (act) browserActivate();
+    if (del) browserDelete();
+    if (back) browserBack();
+    if (b.dirty) browserRebuild();
+    const int nn = int(b.rows.size());
+    if (b.sel < b.top) b.top = b.sel;
+    if (b.sel >= b.top + kBrowserRows) b.top = b.sel - kBrowserRows + 1;
+    b.top = std::clamp(b.top, 0, std::max(0, nn - kBrowserRows));
+}
+
+// The pad (0.12.0): a shoulder button held with something selected makes the right stick turn it instead of the camera.
+// LB: left / right turns it round (yaw), up / down tips it forwards and back (pitch). RB: left / right rolls it, up /
+// down pushes a dragged thing farther or nearer. Up to 120 degrees a second, finer near the stick's middle.
+bool padRotateMode() {
+    return g_on && g_pad.have && !g_br.open && !ui::isOpen() && (padHeld(kPadLB) || padHeld(kPadRB)) && (g_grabbing || sel());
+}
+void padRotate(float dt) {
+    if (!padRotateMode() || std::fabs(g_pad.rx) + std::fabs(g_pad.ry) < 0.001f) return;
+    const float rate = 120.f * dt;
+    if (padHeld(kPadLB)) {
+        if (g_pad.rx != 0.f) turnSel(2, -g_pad.rx * rate);
+        if (g_pad.ry != 0.f) turnSel(0, g_pad.ry * rate);
+    } else {
+        if (g_pad.rx != 0.f) turnSel(1, g_pad.rx * rate);
+        if (g_pad.ry != 0.f && g_grabbing) g_grabDist = std::clamp(g_grabDist * std::pow(2.5f, g_pad.ry * dt), 0.5f, 400.f);
+    }
+}
+// ============================================================================================
 //  one frame in Spooner Mode
 // ============================================================================================
 void look(bool menuOpen, float dt) {
@@ -1053,10 +1493,18 @@ void look(bool menuOpen, float dt) {
     g_cam.haveGp = true;
     if (!menuOpen) {
         const float turn = 1.6f * dt;
-        if (held(aLookL)) g_cam.yaw += turn;
-        if (held(aLookR)) g_cam.yaw -= turn;
-        if (held(aLookU)) g_cam.pitch += turn;
-        if (held(aLookD)) g_cam.pitch -= turn;
+        if (!g_br.open) {  // the arrows move in the browser while it's open
+            if (held(aLookL)) g_cam.yaw += turn;
+            if (held(aLookR)) g_cam.yaw -= turn;
+            if (held(aLookU)) g_cam.pitch += turn;
+            if (held(aLookD)) g_cam.pitch -= turn;
+        }
+        // 0.12.0: the right stick, Spooner Mode's own (curved; faster the wider the view)
+        if (g_ownRight && g_pad.have && !padRotateMode()) {  // a shoulder held with a selection: the stick turns it
+            const float k = g_fov / 60.f;
+            g_cam.yaw -= g_pad.rx * 2.7f * k * dt;
+            g_cam.pitch += g_pad.ry * 1.9f * k * dt;
+        }
     }
     while (g_cam.yaw > 3.14159265f) g_cam.yaw -= 6.2831853f;
     while (g_cam.yaw < -3.14159265f) g_cam.yaw += 6.2831853f;
@@ -1064,16 +1512,32 @@ void look(bool menuOpen, float dt) {
 }
 
 void fly(bool menuOpen, float dt) {
-    if (menuOpen) return;
-    const float fwd = (held(aFwd) ? 1.f : 0.f) - (held(aBack) ? 1.f : 0.f);
-    const float side = (held(aRight) ? 1.f : 0.f) - (held(aLeft) ? 1.f : 0.f);
-    const float up = ((held(aUp) || held(aUp2)) ? 1.f : 0.f) - (held(aDown) ? 1.f : 0.f);
-    const float mult = (held(aFast) ? 4.f : 1.f) * (held(aSlow) ? 0.25f : 1.f);
-    const float v = 10.f * g_speed * mult * dt;
+    float fwd = 0.f, side = 0.f, up = 0.f, mult = 1.f;
+    if (!menuOpen) {
+        if (!g_br.open) {  // letters type in the browser's search while it's open
+            fwd = (held(aFwd) ? 1.f : 0.f) - (held(aBack) ? 1.f : 0.f);
+            side = (held(aRight) ? 1.f : 0.f) - (held(aLeft) ? 1.f : 0.f);
+            up = ((held(aUp) || held(aUp2)) ? 1.f : 0.f) - (held(aDown) ? 1.f : 0.f);
+            if (fwd != 0.f || side != 0.f || up != 0.f) g_padUsed = false;
+            mult = (held(aFast) ? 4.f : 1.f) * (held(aSlow) ? 0.25f : 1.f);
+        }
+        if (g_pad.have) {  // the sticks fly while browsing too
+            fwd += g_pad.ly;
+            side += g_pad.lx;
+            up += g_pad.rt - g_pad.lt;
+            if (g_padFast) mult *= 4.f;
+        }
+    }
+    fwd = std::clamp(fwd, -1.f, 1.f);
+    side = std::clamp(side, -1.f, 1.f);
+    up = std::clamp(up, -1.f, 1.f);
+    const float v = 10.f * g_speed * mult;
     const Vector3 f = camDir(), r = vec(std::cos(g_cam.yaw), std::sin(g_cam.yaw), 0.f);
-    g_cam.pos.x += (f.x * fwd + r.x * side) * v;
-    g_cam.pos.y += (f.y * fwd + r.y * side) * v;
-    g_cam.pos.z += (f.z * fwd + up) * v;
+    const Vector3 want = vec((f.x * fwd + r.x * side) * v, (f.y * fwd + r.y * side) * v, (f.z * fwd + up) * v);
+    const float k = 1.f - std::exp(-14.f * dt);
+    g_vel = add(g_vel, mul(sub(want, g_vel), k));
+    if (len(g_vel) < 0.01f && len(want) == 0.f) g_vel = vec(0.f, 0.f, 0.f);
+    g_cam.pos = add(g_cam.pos, mul(g_vel, dt));
 }
 
 void ray() {
@@ -1106,18 +1570,37 @@ void ray() {
 void mouseFrame(double t) {
     // Left button or Select / Drag: select (a tap) or drag (held). Right button: deselect.
     static bool lWas = false, rWas = false;
-    const bool nowL = mouse::button(VK_LBUTTON) || held(aGrab), nowR = mouse::button(VK_RBUTTON);
+    const bool mouseL = mouse::button(VK_LBUTTON), mouseR = mouse::button(VK_RBUTTON);
+    const bool padOk = g_pad.have && !g_br.open && !padComboBusy();  // the browser has the pad's buttons while it's open
+    const bool nowL = mouseL || (!g_br.open && held(aGrab)) || (padOk && padHeld(kPadA));
+    const bool nowR = mouseR || (padOk && padHeld(kPadB));
+    if (mouseL || mouseR) g_padUsed = false;
     const bool lp = nowL && !lWas, lr = !nowL && lWas, rp = nowR && !rWas;
     lWas = nowL;
     rWas = nowR;
     // Nearer / Farther do the wheel's jobs: a step a press, repeating while held.
     static double pgNext = 0;
     static int pgWas = 0;
-    const int pg = (held(aNear) ? 1 : 0) - (held(aFar) ? 1 : 0);
+    const int pg = g_br.open ? 0 : (held(aNear) ? 1 : 0) - (held(aFar) ? 1 : 0);  // Page Up / Down page the browser
     int wheel = mouse::takeWheel();
+    if (wheel) g_padUsed = false;
+    if (g_br.open) {  // the wheel scrolls the browser
+        g_br.wheel += wheel;
+        wheel = 0;
+    }
     if (pg && pg != pgWas) { wheel += pg; pgNext = t + 0.35; }
     else if (pg && t >= pgNext) { wheel += pg; pgNext = t + 0.08; }
     pgWas = pg;
+    // The pad: d-pad up / down do the wheel's job; LB / RB turn the selection (else change the speed).
+    int padTurn = 0;
+    if (g_pad.have && padComboBusy()) g_lbWorld.clean = g_rbWorld.clean = false;  // a combo (the menu's RB + Left), not a turn
+    if (padOk) {
+        static Repeat du, dd;
+        wheel += repeatStep(du, padHeld(kPadUp), t, 0.1) - repeatStep(dd, padHeld(kPadDown), t, 0.1);
+        padTurn = bumperSteps(g_rbWorld, kPadRB, t) - bumperSteps(g_lbWorld, kPadLB, t);
+    } else {
+        g_lbWorld = g_rbWorld = Bumper{};
+    }
     if (lp) {
         g_press = true;
         g_pressAt = t;
@@ -1146,6 +1629,10 @@ void mouseFrame(double t) {
         g_press = false;
     }
     if (rp && !g_grabbing) select(Entity{});
+    if (padTurn) {
+        if (g_grabbing || sel()) turnSel(2, -turnStep() * float(padTurn));  // RB: clockwise, as the right stick looks right
+        else g_speed = std::clamp(g_speed * std::pow(1.25f, float(padTurn)), 0.05f, 20.f);
+    }
     if (wheel) {
         const bool sh = held(aYaw), al = held(aPitch), ct = held(aRoll);
         if (sh || al || ct) turnSel(sh ? 2 : al ? 0 : 1, turnStep() * float(wheel));
@@ -1154,10 +1641,38 @@ void mouseFrame(double t) {
     }
 }
 
-void keys(bool menuOpen) {
-    const bool g = pressedAct(aGround), f = pressedAct(aFreeze), c = pressedAct(aCopy), v = pressedAct(aAgain),
-               t = pressedAct(aAttach), del = pressedAct(aDelete), r = pressedAct(aLevel);
+void keys(bool menuOpen, double now) {
+    bool g = pressedAct(aGround), f = pressedAct(aFreeze), c = pressedAct(aCopy), v = pressedAct(aAgain),
+         t = pressedAct(aAttach), del = pressedAct(aDelete), r = pressedAct(aLevel);
+    const bool br = pressedAct(aBrowse);
     if (menuOpen) return;
+    if (g_br.open) {
+        // The browser has the keys (letters type in its search) and the pad's buttons; its own key closes it unless
+        // it's one that types.
+        if (br && !typeable(vkOf(aBrowse))) browserOpen(false);
+        return;
+    }
+    if (br) {
+        browserOpen(true);
+        return;
+    }
+    if (g_pad.have && !padComboBusy()) {
+        if (padPressed(kPadY)) { browserOpen(true); return; }
+        g = g || padPressed(kPadX);
+        f = f || padPressed(kPadStart);
+        r = r || padPressed(kPadR3);
+        c = c || padPressed(kPadLeft);
+        t = t || padPressed(kPadRight);
+        if (padPressed(kPadL3)) {
+            g_padFast = !g_padFast;
+            util::notify(g_padFast ? "Spooner: fast (x4)" : "Spooner: normal speed");
+        }
+        if (padPressed(kPadBack)) {  // twice, so a stray press of the small button never deletes
+            if (!sel()) util::notify("Select something first");
+            else if (now - g_br.deleteAt < 1.5) { del = true; g_br.deleteAt = 0; }
+            else { g_br.deleteAt = now; util::notify("Press %s again to delete it", padName(kPadBack).c_str()); }
+        }
+    }
     if (g) groundSel();
     if (f) freezeSel();
     if (r) levelSel();
@@ -1224,6 +1739,169 @@ void label(const std::string& s, float x, float y, uint32_t c) {
     ui::text(s, x, y - ui::PY(19), size, c, 1);
 }
 
+// The object browser, where the menu sits and in its theme. Only the rows in view are drawn.
+void drawBrowser() {
+    Browser& b = g_br;
+    if (b.dirty) browserRebuild();
+    const ui::PanelLook& L = ui::panelLook();
+    const uint32_t acc = ui::accent(), acc2 = ui::accent2();
+    auto withA = [](uint32_t c, uint32_t a) { return (c & 0xFFFFFF00u) | (a & 0xFF); };
+    const float x = ui::menuX(), w = std::max(ui::menuWidth(), 0.235f);
+    float y = ui::menuY();
+    const int n = int(b.rows.size());
+
+    // Where the next one goes: a marker at the crosshair's spot.
+    float mx, my;
+    if (g_hitOk && project(spawnPoint(), &mx, &my)) {
+        const float s = ui::PX(7), t = ui::PY(7);
+        ui::rect(mx - s, my - ui::PY(1), s * 2.f, ui::PY(2), acc);
+        ui::rect(mx - ui::PX(1), my - t, ui::PX(2), t * 2.f, acc);
+        ui::rect(mx - ui::PX(3), my - ui::PY(3), ui::PX(6), ui::PY(6), withA(acc2, 0xC0));
+        label(i18n::tr("Spawns here") + util::fmt("  %.0f m", len(sub(spawnPoint(), g_cam.pos))), mx, my - ui::PY(8), acc);
+    }
+
+    // Title
+    ui::rect(x, y, w, L.titleH, L.titleBar);
+    ui::panelHGrad(x, y, w, ui::PY(2), acc, acc2);
+    ui::rect(x, y + ui::PY(8), ui::PX(3), L.titleH - ui::PY(16), acc2);
+    const float tcy = y + L.titleH * 0.5f;
+    static const std::string s_title = "OBJECT BROWSER";
+    ui::text(i18n::tr(s_title), x + L.padX + ui::PX(1), tcy + ui::PY(1), L.textTitle, L.shadow, 0);
+    ui::text(i18n::tr(s_title), x + L.padX, tcy, L.textTitle, L.textSel, 0);
+    ui::text(util::fmt("%d / %d", n ? b.sel + 1 : 0, n), x + w - L.padX, tcy, L.textSmall, L.textDim, 2);
+    y += L.titleH;
+
+    // Tabs
+    static const char* const kTabs[tCount] = {"Recent", "Objects", "Vehicles", "Peds", "Placed"};
+    const float tabH = L.crumbH * 1.25f, tabW = w / float(tCount);
+    ui::rect(x, y, w, tabH, L.crumbBar);
+    for (int i = 0; i < tCount; ++i) {
+        const float tx = x + tabW * float(i);
+        const bool on = i == b.tab;
+        if (on) {
+            ui::panelHGrad(tx, y, tabW, tabH, withA(L.sel, 0x40), withA(L.sel, 0x14));
+            ui::rect(tx + ui::PX(4), y + tabH - ui::PY(2), tabW - ui::PX(8), ui::PY(2), acc);
+        }
+        ui::text(ui::fitText(i18n::tr(kTabs[i]), tabW - ui::PX(6), L.textSmall), tx + tabW * 0.5f, y + tabH * 0.5f, L.textSmall,
+                 on ? L.textSel : L.textDim, 1);
+    }
+    y += tabH;
+
+    // Search, or where you are
+    ui::rect(x, y, w, L.crumbH, withA(L.crumbBar, 0xFF));
+    const float ccy = y + L.crumbH * 0.5f;
+    if (!b.query.empty()) {
+        ui::text(ui::fitText(i18n::tr("Search:") + " " + b.query + "_", w - L.padX * 2.f - ui::PX(60), L.textSmall), x + L.padX, ccy,
+                 L.textSmall, acc2, 0);
+        ui::text(util::fmt(i18n::tr("%d found").c_str(), n), x + w - L.padX, ccy, L.textSmall, L.textDim, 2);
+    } else if (b.cat >= 0 && b.tab >= tObjects && b.tab <= tPeds && size_t(b.cat) < g_groups[b.tab - tObjects].size()) {
+        ui::text(ui::fitText(i18n::tr(kTabs[b.tab]) + "  >  " + g_groups[b.tab - tObjects][size_t(b.cat)].name, w - L.padX * 2.f,
+                             L.textSmall), x + L.padX, ccy, L.textSmall, L.textDim, 0);
+    } else {
+        ui::text(i18n::tr(g_padUsed ? "Search with the keyboard: just type" : "Type to search"), x + L.padX, ccy, L.textSmall,
+                 L.textMuted, 0);
+    }
+    y += L.crumbH;
+
+    // Rows
+    const int vis = std::min(std::max(n, 1), kBrowserRows);
+    const float listH = float(kBrowserRows) * L.rowH;
+    ui::rect(x, y, w, listH, L.panel);
+    const bool scroll = n > kBrowserRows;
+    const float right = x + w - L.padX - (scroll ? ui::PX(8) : 0.f);
+    if (n == 0) {
+        const char* empty = !b.query.empty()          ? "(no matches)"
+                            : b.tab == tRecent        ? "Nothing spawned yet: what you spawn shows here"
+                            : b.tab == tPlaced        ? "Nothing placed yet"
+                            : b.tab == tObjects       ? "objects.txt is missing or empty"
+                                                      : "(empty)";
+        ui::text(ui::fitText(i18n::tr(empty), w - L.padX * 2.f, L.textRow), x + w * 0.5f, y + L.rowH * 0.5f, L.textRow, L.textMuted, 1);
+    } else {
+        for (int k = 0; k < vis && b.top + k < n; ++k) {
+            const int idx = b.top + k;
+            const BRow& r = b.rows[size_t(idx)];
+            const float ry = y + float(k) * L.rowH, cy = ry + L.rowH * 0.5f;
+            const bool on = idx == b.sel;
+            if (on) {
+                ui::panelHGrad(x, ry, w, L.rowH, withA(L.sel, 0x58), withA(L.sel, 0x1C));
+                ui::rect(x, ry, ui::PX(4), L.rowH, L.sel);
+                ui::rect(x + ui::PX(4), ry, ui::PX(2), L.rowH, withA(acc2, 0x90));
+            } else if (idx & 1) {
+                ui::rect(x, ry, w, L.rowH, L.stripe);
+            }
+            // The right side: a count and an arrow for a category, the kind, the category (search), or how far.
+            std::string val;
+            switch (r.kind) {
+            case rCat: val = util::fmt("%zu  >", g_groups[r.g][size_t(r.c)].items.size()); break;
+            case rItem: if (!b.query.empty()) val = g_groups[r.g][size_t(r.c)].name; break;
+            case rRecent: if (size_t(r.i) < g_recent.size()) val = i18n::tr(kindLabel(g_recent[size_t(r.i)].key)); break;
+            case rPlaced:
+                if (Rec* x2 = recById(r.i))
+                    val = util::fmt("%s%.0f m", x2->spawned ? "" : (i18n::tr("taken") + "  ").c_str(),
+                                    exists(x2->e) ? len(sub(game::coords(x2->e), g_cam.pos)) : 0.f);
+                break;
+            }
+            float end = right;
+            if (!val.empty()) {
+                const std::string v = ui::fitText(val, w * 0.38f, L.textSmall);
+                ui::text(v, right, cy, L.textSmall, on ? L.textSel : L.textDim, 2);
+                end = right - ui::textWidth(v, L.textSmall) - ui::PX(10);
+            }
+            const std::string* nm = rowName(r);
+            const float lx = x + L.padX + (on ? ui::PX(4) : 0.f);
+            if (nm) ui::text(ui::fitText(*nm, end - lx, L.textRow), lx, cy, L.textRow, on ? L.textSel : L.text, 0);
+        }
+        if (scroll) {
+            const float tx = x + w - ui::PX(7), ty = y + ui::PY(4), tH = listH - ui::PY(8);
+            const float thumbH = std::max(ui::PY(16), tH * float(kBrowserRows) / float(n));
+            const float thumbY = ty + (tH - thumbH) * float(b.top) / float(std::max(1, n - kBrowserRows));
+            ui::rect(tx, ty, ui::PX(3), tH, L.track);
+            ui::rect(tx, thumbY, ui::PX(3), thumbH, acc);
+        }
+    }
+    y += listH;
+
+    // What the row does
+    std::string desc;
+    if (n && size_t(b.sel) < b.rows.size()) {
+        const BRow& r = b.rows[size_t(b.sel)];
+        switch (r.kind) {
+        case rCat: desc = i18n::tr("Open the category."); break;
+        case rItem: {
+            const Item& it = g_groups[r.g][size_t(r.c)].items[size_t(r.i)];
+            desc = i18n::tr("Spawns at the crosshair; the browser stays open for the next one.") +
+                   util::fmt("  0x%016llX", (unsigned long long)it.key);
+            break;
+        }
+        case rRecent: desc = i18n::tr("Spawns it again at the crosshair."); break;
+        case rPlaced: desc = i18n::tr("Select it and turn the camera to it. Delete removes it."); break;
+        }
+    } else if (b.tab == tObjects && b.query.empty()) {
+        desc = i18n::tr("Not every object in the game: Spooner > Spawn > Spawn by Model Name takes any other.");
+    }
+    const float descH = L.rowH * 0.95f;
+    ui::rect(x, y, w, descH, L.descBg);
+    ui::panelHGrad(x, y, w, ui::PY(1), withA(acc, 0xA0), withA(acc2, 0x40));
+    ui::rect(x, y + ui::PY(6), ui::PX(2), descH - ui::PY(12), acc2);
+    ui::text(ui::fitText(desc, w - L.padX * 2.f - ui::PX(6), L.textDesc), x + L.padX + ui::PX(4), y + descH * 0.5f, L.textDesc,
+             L.textDim, 0);
+    y += descH;
+
+    // Keys
+    std::string hint;
+    if (g_padUsed)
+        hint = util::fmt(i18n::tr("%s spawn   %s back   %s / %s tabs   %s delete   %s close").c_str(), padName(kPadA).c_str(),
+                         padName(kPadB).c_str(), padName(kPadLB).c_str(), padName(kPadRB).c_str(), padName(kPadX).c_str(),
+                         padName(kPadY).c_str());
+    else
+        hint = util::fmt(i18n::tr("Enter spawn   Backspace back   Left / Right tabs   Wheel scroll   %s close").c_str(),
+                         typeable(vkOf(aBrowse)) ? "Esc" : keyOf(aBrowse).c_str());
+    const float fh = L.footerRowH + ui::PY(4);
+    ui::rect(x, y, w, fh, L.footerBg);
+    ui::panelHGrad(x, y + fh - ui::PY(2), w, ui::PY(2), acc, acc2);
+    ui::text(ui::fitText(hint, w - L.padX * 2.f, L.textFooter), x + w * 0.5f, y + fh * 0.5f - ui::PY(1), L.textFooter, L.textDim, 1);
+}
+
 void draw(bool menuOpen) {
     const uint32_t cc = g_hover.valid() ? (g_hoverVeh ? 0x6FB7FFFF : 0xFFFFFFFF) : 0xFFFFFFA0;
     ui::rect(0.5f - ui::PX(10), 0.5f - ui::PY(1), ui::PX(20), ui::PY(2), cc);  // crosshair
@@ -1233,23 +1911,62 @@ void draw(bool menuOpen) {
     Rec* s = sel();
     if (s && exists(s->e)) {
         const uint32_t c = g_grabbing ? 0x5DFF8AFF : 0xFFD27AFF;
-        if (box(s->e, c, &lx, &ly)) label(s->name + (s->att.valid() ? "  [attached]" : s->frozen ? "  [frozen]" : ""), lx, ly, c);
+        if (box(s->e, c, &lx, &ly)) {
+            std::string t = s->name + (s->att.valid() ? "  [attached]" : s->frozen ? "  [frozen]" : "");
+            if (util::now() < g_rotShowUntil) {  // just turned: how it stands (pitch / roll / yaw, as the Selected page)
+                const Vector3 d = s->att.valid() ? s->attRot : rotDeg(s->e);
+                t += util::fmt("   %.0f\xC2\xB0 / %.0f\xC2\xB0 / %.0f\xC2\xB0", wrapDeg(d.x), wrapDeg(d.y), wrapDeg(d.z));
+            }
+            label(t, lx, ly, c);
+        }
     }
     if (g_hover.valid() && !(s && g_hover == s->e)) {
         const uint32_t c = g_hoverVeh ? 0x6FB7FFFF : 0xFFFFFFFF;
         if (box(g_hover, c, &lx, &ly)) label(nameOf(game::modelOf(g_hover)) + util::fmt("  %.0f m", len(sub(game::coords(g_hover), g_cam.pos))), lx, ly, c);
     }
     if (menuOpen) return;
-    const std::string bar = util::fmt(
-        "SPOONER  %.2fx   LMB/%s select, hold drag   Wheel %s   %s/%s/%s+Wheel turn %.0f\xC2\xB0   %s ground  %s freeze  "
-        "%s level  %s copy  %s again  %s attach  %s delete   %s exit",
-        g_speed, keyOf(aGrab).c_str(), g_grabbing ? "distance" : "speed", keyOf(aYaw).c_str(), keyOf(aPitch).c_str(),
-        keyOf(aRoll).c_str(), turnStep(), keyOf(aGround).c_str(), keyOf(aFreeze).c_str(), keyOf(aLevel).c_str(),
-        keyOf(aCopy).c_str(), keyOf(aAgain).c_str(), keyOf(aAttach).c_str(), keyOf(aDelete).c_str(), modeKey().c_str());
-    const float w = std::min(0.98f, float(util::utf8Len(bar)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24));
+    if (g_br.open) {
+        drawBrowser();
+        return;
+    }
+    // The bar: the keys, or the pad's buttons when the pad was used last (in the labels of the pad in use). Made again
+    // only when something on it changes.
+    static std::string s_bar;
+    static float s_barW = 0.f;
+    static uint64_t s_barKey = ~0ull;
+    const uint64_t barKey = (uint64_t(g_padUsed) << 0) | (uint64_t(g_grabbing) << 1) | (uint64_t(g_padFast) << 2) |
+                            (uint64_t(util::padFamily() & 3) << 3) | (uint64_t(g_turnIdx & 7) << 5) |
+                            (uint64_t(std::lround(g_speed * 100.f)) << 8) | (uint64_t(ui::hotkey(ui::Hotkey::Spooner) & 0xFFFF) << 32);
+    if (barKey != s_barKey) {
+        s_barKey = barKey;
+        if (g_padUsed) {
+            s_bar = util::fmt(
+                "SPOONER  %.2fx%s   Left stick fly  Right stick look  %s / %s down / up   %s select, hold drag   %s deselect   "
+                "%s / %s turn %.0f\xC2\xB0 (hold + right stick: rotate)   %s / %s %s   %s ground  %s freeze  %s level  %s copy  "
+                "%s attach  %s x2 delete   %s objects   %s fast",
+                g_speed, g_padFast ? " FAST" : "", padName(WORD(ui::kPadLT)).c_str(), padName(WORD(ui::kPadRT)).c_str(),
+                padName(kPadA).c_str(), padName(kPadB).c_str(), padName(kPadLB).c_str(), padName(kPadRB).c_str(), turnStep(),
+                padName(kPadUp).c_str(), padName(kPadDown).c_str(), g_grabbing ? "nearer / farther" : "faster / slower",
+                padName(kPadX).c_str(), padName(kPadStart).c_str(), padName(kPadR3).c_str(), padName(kPadLeft).c_str(),
+                padName(kPadRight).c_str(), padName(kPadBack).c_str(), padName(kPadY).c_str(), padName(kPadL3).c_str());
+        } else {
+            s_bar = util::fmt(
+                "SPOONER  %.2fx   LMB/%s select, hold drag   Wheel %s   %s/%s/%s+Wheel turn %.0f\xC2\xB0   %s ground  %s freeze  "
+                "%s level  %s copy  %s again  %s attach  %s delete   %s objects   %s exit",
+                g_speed, keyOf(aGrab).c_str(), g_grabbing ? "distance" : "speed", keyOf(aYaw).c_str(), keyOf(aPitch).c_str(),
+                keyOf(aRoll).c_str(), turnStep(), keyOf(aGround).c_str(), keyOf(aFreeze).c_str(), keyOf(aLevel).c_str(),
+                keyOf(aCopy).c_str(), keyOf(aAgain).c_str(), keyOf(aAttach).c_str(), keyOf(aDelete).c_str(),
+                keyOf(aBrowse).c_str(), modeKey().c_str());
+        }
+        s_barW = 0.f;
+    }
+    float size = 0.0125f;
+    if (s_barW <= 0.f) s_barW = ui::textWidth(s_bar, size) + ui::PX(24);
+    const float w = std::min(0.98f, s_barW);
+    if (s_barW > 0.98f) size *= 0.98f / s_barW;  // a long bar (the pad's) gets a little smaller rather than cut
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(2), ui::accent());
-    ui::text(bar, 0.5f, 0.955f + ui::PY(13), 0.0125f, 0xE9E4F5FF, 1);
+    ui::text(s_bar, 0.5f, 0.955f + ui::PY(13), size, 0xE9E4F5FF, 1);
 }
 
 // ============================================================================================
@@ -1385,8 +2102,8 @@ void buildAttach(ui::Menu& m) {
         }
     });
     m.toggle("Solid", &g_ed.solid,
-             "On: other vehicles hit it (the Spooner moves it with the vehicle; the vehicle it's on doesn't feel the hits). "
-             "Off: the game's own attach, perfectly smooth, but other vehicles pass through it.",
+             "On: other vehicles hit it. Off: the game's own attach, perfectly smooth, but other vehicles pass "
+             "through it.",
              [] {
                  Rec* s = sel();
                  if (!s || g_ed.solid == s->solid) return;
@@ -1406,7 +2123,8 @@ void buildDb(ui::Menu& m) {
     prune();
     g_dbDirty = false;
     m.action("Delete All Spawned", "Remove everything the Spooner spawned. What it took over from the map or traffic stays.", deleteAllSpawned);
-    m.action("Forget Taken Over", "Stop tracking the props, vehicles and peds you moved but didn't spawn (they stay where you put them until the area reloads).", [] {
+    m.action("Forget Taken Over", "Stop tracking things you moved but didn't spawn. They stay where you put them "
+                                  "until the area reloads.", [] {
         for (Rec& r : g_db)
             if (!r.spawned) ENTITY::SET_ENTITY_AS_MISSION_ENTITY(r.e, FALSE, TRUE);
         g_db.erase(std::remove_if(g_db.begin(), g_db.end(), [](const Rec& r) { return !r.spawned; }), g_db.end());
@@ -1433,21 +2151,30 @@ void buildDb(ui::Menu& m) {
 }
 
 void buildControls(ui::Menu& m) {
-    m.info("Spooner Mode On / Off", "A hotkey: change it in Menu Settings > Hotkeys.", [] { return modeKey(); });
+    m.info("Spooner Mode On / Off", "A hotkey: change it in Settings > Hotkeys.", [] { return modeKey(); });
     m.info("Mouse", "Fixed: left click selects (hold to drag), right click deselects, the wheel does Nearer / Farther.",
            [] { return std::string("left, right, wheel"); });
+    // 0.12.0: the pad's buttons are fixed (every pad Kerosene reads; the game gets none of it in Spooner Mode)
+    m.info("Pad: Fly and Look", "Left stick flies, right stick looks, triggers go down and up, left stick click "
+           "toggles fast mode.",
+           [] { return i18n::tr("sticks, triggers"); });
+    m.info("Pad: Select and Rotate", "A selects (hold to drag), B deselects. LB / RB turn it; hold LB or RB with the "
+           "right stick to turn, tip or roll it. D-pad up / down: nearer or farther.", [] { return ui::padButtonName(kPadA) + ", " + ui::padButtonName(kPadLB) + " / " + ui::padButtonName(kPadRB); });
+    m.info("Pad: Actions", "X drops to the ground, Start freezes, right stick click levels, d-pad left copies, d-pad "
+           "right attaches, View deletes (twice), Y opens the browser.",
+           [] { return ui::padButtonName(kPadY) + " " + i18n::tr("objects"); });
     const char* group = "";
     for (int i = 0; i < aCount; ++i) {
         if (strcmp(group, kBinds[i].group) != 0) {
             group = kBinds[i].group;
-            m.info(std::string("---- ") + group + " ----", "");
+            m.info(std::string("---- ") + i18n::tr(group) + " ----", "");  // 0.12.1: the group's name translated
         }
         m.list(kBinds[i].label, &g_bindIdx[i], g_keyOptNames, kBinds[i].desc, [i] {
             g_actWas[i] = true;  // a key held while rebinding doesn't fire it
             savePrefs();
-        });
+        }).keyNames();  // 0.12.1: "Down", "Delete" and the rest as on the key, not translated as words
     }
-    m.action("Reset to Defaults", "WASD, Space / E / Q, G F R C V T Delete and the rest, as they came.", [] {
+    m.action("Reset to Defaults", "WASD, Space / E / Q, G F R C V T Delete, Tab and the rest, as they came.", [] {
         resetBinds();
         savePrefs();
         util::notify("Spooner controls back to their defaults");
@@ -1463,11 +2190,24 @@ void buildSpawn(ui::Menu& m) {
             if (!t.empty()) spawnModel(keyFrom(t), t);
         });
     });
-    m.action("Spawn Last Again", "The last model you spawned. In Spooner Mode: " + keyOf(aAgain) + ".", spawnAgain);
+    m.action("Spawn Last Again", util::fmt(i18n::tr("The last model you spawned. In Spooner Mode: %s.").c_str(), keyOf(aAgain).c_str()),
+             spawnAgain);
     for (int g = 0; g < 3; ++g)
-        m.link(util::fmt("%s (%zu)", kGroupNames[g], groupSize(g)), g_groupM,
-               g == 0 ? "Props from objects.txt, by category. Not every object in the game: Spawn by Model Name takes any other." :g == 1 ? "Every vehicle in Kerosene's list." : "Every ped in Kerosene's list.",
-               [g] { g_group = g; });
+        m.link(util::fmt("%s (%zu)", i18n::tr(kGroupNames[g]).c_str(), groupSize(g)), g_groupM,
+               g == 0 ? "Props from objects.txt, by category. Spawn by Model Name takes any object not listed here." :g == 1 ? "Every vehicle in Kerosene's list." : "Every ped in Kerosene's list.",
+               [g] { g_group = g; })
+            .saveAs(kGroupNames[g]);  // known by its English name (Remember Options, Key Bindings), shown translated
+}
+
+// A category's name in the menu's language (0.12.1): the game's category names (name.category.*, as the Vehicle and Ped
+// Spawners show them), else Kerosene's own text; an animal's path (Animals/Mammals/Land) part by part. It was shown in
+// English in every language.
+std::string catName(const std::string& c) {
+    auto one = [](const std::string& s) { return i18n::name("category", s, i18n::tr(s)); };
+    if (c.find('/') == std::string::npos) return one(c);
+    std::string out;
+    for (const std::string& part : util::split(c, '/')) out += (out.empty() ? "" : "/") + one(part);
+    return out;
 }
 
 void buildGroup(ui::Menu& m) {
@@ -1476,23 +2216,22 @@ void buildGroup(ui::Menu& m) {
     if (cats.empty()) m.info(g_group == 0 ? "objects.txt is missing or empty" : "Nothing in the list", "");
     else if (g_group == 0)
         m.info("Not every object in the game",
-               "GTA VI's lists of model names are obfuscated, so objects.txt only has the names (about 4,800) read from the "
-               "running game across the map. Spawn by Model Name takes any other model name or key; you can add lines to objects.txt "
-               "(category|name).");
+               "GTA VI's model name lists are scrambled, so objects.txt holds the ~4,800 names read in game. Spawn "
+               "by Model Name takes any other; you can add lines to objects.txt.");
     for (size_t c = 0; c < cats.size(); ++c)
-        m.link(util::fmt("%s (%zu)", cats[c].name.c_str(), cats[c].items.size()), g_catM, "Pick one to spawn it.", [c] { g_cat = int(c); });
+        m.link(util::fmt("%s (%zu)", catName(cats[c].name).c_str(), cats[c].items.size()), g_catM, "Pick one to spawn it.", [c] { g_cat = int(c); })
+            .saveAs(cats[c].name);
 }
 
 void buildCat(ui::Menu& m) {
     const std::vector<Cat>& cats = g_groups[g_group];
     if (g_cat < 0 || size_t(g_cat) >= cats.size()) return;
-    m.title = cats[size_t(g_cat)].name;
+    m.title = catName(cats[size_t(g_cat)].name);
     for (const Item& it : cats[size_t(g_cat)].items) {
         const uint64_t key = it.key;
         const std::string name = it.name;
         m.action(name, util::fmt("0x%016llX. Spawns at the crosshair in Spooner Mode, else in front of you.", (unsigned long long)key),
                  [key, name] { spawnModel(key, name); });
-        m.preview(key);
     }
 }
 
@@ -1526,44 +2265,11 @@ void recoverAfterReload() {
     util::log("spooner: recovered the camera after an unload in Spooner Mode");
 }
 
-// Scenes (0.14.2): what the Spooner has placed, saved to Kerosene\\scene<slot>.txt and made again.
-int saveScene(int slot) {
-    std::ofstream f(std::filesystem::path(util::dataDir() + L"scene" + std::to_wstring(slot) + L".txt"));
-    if (!f) return -1;
-    int n = 0;
-    for (const Rec& r : g_db) {
-        if (!r.spawned || !r.key || !game::exists(r.e)) continue;
-        const Vector3 p = game::coords(r.e), rot = rotDeg(r.e);
-        f << r.key << ' ' << p.x << ' ' << p.y << ' ' << p.z << ' ' << rot.x << ' ' << rot.y << ' ' << rot.z << ' ' << r.frozen
-          << ' ' << r.collision << ' ' << r.visible << ' ' << r.alpha << ' ' << r.name << '\n';
-        ++n;
-    }
-    return n;
-}
-void loadScene(int slot) {
-    std::ifstream f(std::filesystem::path(util::dataDir() + L"scene" + std::to_wstring(slot) + L".txt"));
-    std::vector<SpawnReq> list;
-    std::string line;
-    while (f && std::getline(f, line) && list.size() < 200) {
-        std::istringstream in(line);
-        SpawnReq q;
-        in >> q.key >> q.pos.x >> q.pos.y >> q.pos.z >> q.rot.x >> q.rot.y >> q.rot.z >> q.frozen >> q.collision >> q.visible >> q.alpha;
-        if (!in || !q.key) continue;
-        std::getline(in >> std::ws, q.name);
-        q.rotGiven = q.copy = true;
-        list.push_back(q);
-    }
-    if (list.empty()) return util::notify("This scene slot is empty");
-    jobs::post("Loading a scene", [list] {
-        for (const SpawnReq& q : list) spawnJob(q);
-        util::notify("Scene loaded: %d item(s)", int(list.size()));
-    });
-}
-
 int buildMenu() {
     loadPrefs();
     loadLists();
     g_mainM = ui::create("Spooner");
+    ui::get(g_mainM).newIn = "0.12.0";  // NEW on the Spooner link until it's opened
     g_controlsM = ui::create("Controls");
     g_spawnM = ui::create("Spawn");
     g_groupM = ui::create("Objects");
@@ -1578,17 +2284,21 @@ int buildMenu() {
     ui::get(g_editM).rebuild = buildEdit;
     ui::get(g_attachM).rebuild = buildAttach;
     ui::get(g_dbM).rebuild = buildDb;
+    // 0.12.0: not Remember Options' to bring back. The Spooner keeps its own settings in settings.ini, Spooner Mode must
+    // never switch itself on at a game start, and the Selected and Attach pages are about a thing that's gone by then.
+    for (int id : {g_mainM, g_controlsM, g_spawnM, g_groupM, g_catM, g_editM, g_attachM, g_dbM}) ui::get(id).remember = false;
 
     static const std::vector<std::string> kMoveNames = {"0.01 m", "0.05 m", "0.1 m", "0.25 m", "0.5 m", "1 m", "5 m"};
     static const std::vector<std::string> kTurnNames = {"1\xC2\xB0", "5\xC2\xB0", "15\xC2\xB0", "45\xC2\xB0", "90\xC2\xB0"};
     ui::get(g_mainM)
         .toggle("Spooner Mode", &g_want,
-                "A free camera with a crosshair. Fly with WASD, Space / E up, Q down. Left click selects an object, vehicle or ped; "
-                "hold it to drag. The wheel pushes it nearer or farther, and turns it with Shift / Alt / Ctrl held. Right click "
-                "deselects. The keys are on the bar at the bottom and can be changed on Controls; the hotkey is in Menu Settings > Hotkeys.",
+                "A free camera with a crosshair. WASD fly, Space / Q up and down. Left click selects (hold to drag), "
+                "the wheel moves it nearer or farther, right click deselects.",
                 [] { if (g_want) ui::close(); })  // turned on here: close the menu so the camera, mouse and keys are the Spooner's at once
         .info("Status", "Spooner Mode's hotkey is in brackets.", [] { return status() + " (" + modeKey() + ")"; })
-        .link("Controls", g_controlsM, "Every key Spooner Mode uses.")
+        .link("Controls", g_controlsM, "Every key Spooner Mode uses.");
+    settingsm::hotkeyRow(ui::get(g_mainM), ui::Hotkey::Spooner, "Spooner Mode Hotkey");
+    ui::get(g_mainM)
         .link("Spawn", g_spawnM, "Objects (objects.txt), vehicles and peds, at the crosshair.")
         .link("Selected", g_editM, "Exact position and rotation, freeze, collision, visibility, copy, delete.")
         .link("Attach to Vehicle", g_attachM, "Attach the selection to a vehicle and move it there.")
@@ -1600,15 +2310,15 @@ int buildMenu() {
         .list("Turn Step", &g_turnIdx, kTurnNames, "Degrees per wheel click when turning, and the step of the rotation rows.", savePrefs)
         .toggle("Freeze When Placed", &g_freezePlaced, "New objects, and props you pick up, stay frozen where you leave them.", savePrefs)
         .toggle("Freeze Vehicles & Peds When Placed", &g_freezeVehicles,
-                "Off: vehicles and peds you spawn or pick up are free when you let go (vehicles roll and fall, peds stand and "
-                "fall). On: they stay frozen where you leave them, like objects. The Freeze key changes one.", savePrefs)
+                "On: spawned or moved vehicles and peds stay frozen where you leave them. Off: they roll, fall or "
+                "walk off once you let go.", savePrefs)
         .toggle("Spawn on Ground", &g_spawnGround, "Settle new ones on the ground: objects flat, vehicles on their wheels, peds on their feet.", savePrefs)
         .toggle("Attach Solid", &g_solidDefault,
-                "How things go on vehicles. On: other vehicles hit them. Off: the game's own attach (smooth, but other vehicles "
-                "pass through). Each attachment can be switched on its Attach page.", savePrefs)
+                "How things attach to vehicles. On: other vehicles hit them. Off: the game's smooth attach, but "
+                "vehicles pass through. Each attachment can be changed on its own page.", savePrefs)
         .list("Solid Style", &g_solidStyle, {"Fixed", "Moving"},
-              "Fixed: immovable, but cars can sink in a little before they bounce. Moving: given the vehicle's speed so cars "
-              "meet it properly, but a light prop can be knocked about for a moment.",
+              "Fixed: immovable, though cars sink in slightly before bouncing. Moving: carries the vehicle's speed "
+              "so hits feel right, but light props may jiggle.",
               [] {
                   savePrefs();
                   for (Rec& x : g_db)
@@ -1662,8 +2372,16 @@ void tick(double now, float dt) {
     const Ped p = game::me();
     if (!exists(p)) { leave(); return; }
     const bool menuOpen = ui::isOpen();
-    // WASD and the rest are Spooner Mode's while the menu is closed; the menu keeps its own keys while it's open.
-    if (!menuOpen) pads::block(VH_BLOCK_KEYBOARD);
+    // WASD and the rest are Spooner Mode's while the menu is closed, and the menu's while it's open: never the game's
+    // (0.12.0: with the menu open WASD reached the game and the frozen character walked on the spot).
+    pads::block(VH_BLOCK_KEYBOARD);
+    // 0.12.0: the pad is Spooner Mode's too: the game gets no buttons and no sticks, so you don't walk on the spot, and
+    // the right stick turns the Spooner camera itself (where the game's reading can't be reached it still turns the
+    // game's camera, which the Spooner follows, as it does the mouse).
+    pads::keepCameraPad(true);
+    g_ownRight = pads::cameraPadKept();
+    readPad();
+    if (menuOpen) g_padSwallow |= g_pad.btn;  // the menu's A, B and d-pad do nothing here when it closes
     // Clicks reach the game as well (larp polls the buttons): no shooting in Spooner Mode.
     PLAYER::DISABLE_PLAYER_FIRING(static_cast<Any>(game::player()), TRUE);
     mouse::take(!menuOpen && mouse::gameFocused());  // the wheel and clicks are ours, not the game's
@@ -1680,14 +2398,18 @@ void tick(double now, float dt) {
     }
     const float fdt = std::clamp(dt, 0.f, 0.1f);
     look(menuOpen, fdt);
+    padRotate(fdt);
     fly(menuOpen, fdt);
     applyCam();
     STREAMING::SET_FOCUS_POS_AND_VEL(g_cam.pos, vec(0, 0, 0));  // stream the world around the camera
     ray();
+    if (!menuOpen) browserInput(now);
     mouseFrame(now);
-    keys(menuOpen);
+    keys(menuOpen, now);
     updateGrab();
 }
+
+bool browserShown() { return g_on && g_br.open && !ui::isOpen(); }
 
 void drawHud() {
     if (!g_on || ui::hidden()) return;

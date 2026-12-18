@@ -1,115 +1,129 @@
-# Kerosene - Cross-compiling Kerosene.asi for Windows from Linux
-# Requires the Windows SDK downloaded to .xwin/ using https://github.com/Jake-Shadle/xwin
-# Requires lld
+# Kerosene - build Kerosene.asi on Linux (or macOS): the same Windows DLL build.bat makes, with clang-cl and lld-link.
 #
-# Usage:
-#   make              # build
-#   make clean        # remove build artifacts
-#   make vicehook.lib # force rebuild ViceHook.lib
+#   make              build build-linux/Kerosene.asi
+#   make LAB=1        a developer build with the lab in it (src/lab.cpp; build.bat lab). Never ship it.
+#   make clean        remove build-linux/ (only that: build/ is build.bat's, with ViceHook.dll and the release files)
+#   make check        build, then check the result the way release.bat does (no lab, the version marker)
 #
-# Environment overrides:
-#   CLANG       - clang binary (default: clang)
-#   VICEHOOK_SDK - path to ViceHook SDK (default: ./sdk/vicehook)
+# Needs: clang (clang-cl), lld (lld-link) and llvm-rc / llvm-lib, LLVM 17 or newer (apt install clang lld llvm), and
+# Microsoft's C++ runtime and Windows SDK headers and libraries, which xwin downloads (github.com/Jake-Shadle/xwin;
+# downloading them means accepting Microsoft's license terms):
+#   xwin --accept-license --arch x86_64 --manifest-version 16 splat --output ~/.xwin   (or .xwin in this folder)
+# --manifest-version 16 takes Visual Studio 2019's runtime (14.29) and SDK 10.0.22621. In December 2026 xwin (0.6.5 and
+# 0.7.0) stops on Visual Studio 2022's own list ("unable to find x86_64 headers for Win11SDK_10.0.26100"); try it
+# without the option once xwin handles that list again. Checked: clang 18 and that SDK build a Kerosene.asi with the
+# same imports as build.bat's (no runtime DLL), the version info, no lab, the same bytes on every build.
+# Set XWIN to the folder if it's somewhere else (xwin splat's own layout, with or without the SDK version folder).
+#
+# It builds what build.bat builds, with the same switches: C++17, /O2, /EHsc, the static runtime (/MT: nothing to
+# install beside Kerosene.asi), /utf-8, /Brepro, no UNICODE, the version info from src/Kerosene.rc, linked against
+# ViceHook.lib (made from sdk/vicehook/ViceHook.def when the SDK has none). The result runs on Windows and under
+# Wine and Proton alike; release.bat (Windows) still makes the release zips.
+#
+# Based on saucecode's pull request #118 (github.com/saucecode), 0.12.1.
 
-# ---- Configuration ---------------------------------------------------------------------------
-CLANG       ?= clang
-BUILD_DIR   := build
-
-# Windows SDK paths
-XWIN_SDK_INC    := .xwin/sdk/include/10.0.26100
-XWIN_SDK_LIB_UM := .xwin/sdk/lib/um/x86_64
-XWIN_SDK_LIB_UCRT := .xwin/sdk/lib/ucrt/x86_64
-XWIN_CRT_INC    := .xwin/crt/include
-XWIN_CRT_LIB    := .xwin/crt/lib/x86_64
-
-# ViceHook SDK
+# ---- Tools and folders ---------------------------------------------------------------------------------------
+find_tool = $(firstword $(shell for t in $(1) $(addprefix $(1)-,20 19 18 17); do command -v $$t && break; done 2>/dev/null))
+CLANG_CL  ?= $(call find_tool,clang-cl)
+LLD_LINK  ?= $(call find_tool,lld-link)
+LLVM_RC   ?= $(call find_tool,llvm-rc)
+LLVM_LIB  ?= $(call find_tool,llvm-lib)
+XWIN      ?= $(firstword $(wildcard $(CURDIR)/.xwin $(HOME)/.xwin $(HOME)/.cache/xwin/splat))
 VICEHOOK_SDK ?= $(CURDIR)/sdk/vicehook
+OUT       := build-linux
+ASI       := $(OUT)/Kerosene.asi
 
-# Output
-OUTPUT := $(BUILD_DIR)/Kerosene.asi
-
-SRC_FILES := $(sort $(wildcard src/*.cpp))
-OBJ_FILES := $(patsubst src/%.cpp,$(BUILD_DIR)/%.o,$(SRC_FILES))
-
-# ViceHook.lib resolution (pre-built or generated from .def)
-VICEHOOK_LIB_DIR := $(VICEHOOK_SDK)
-ifeq ($(wildcard $(VICEHOOK_SDK)/ViceHook.lib),)
-    VICEHOOK_LIB_DIR := $(VICEHOOK_SDK)/lib
-endif
-ifeq ($(wildcard $(VICEHOOK_LIB_DIR)/ViceHook.lib),)
-    VICEHOOK_LIB_DIR := $(BUILD_DIR)
-    VICEHOOK_LIB := $(BUILD_DIR)/ViceHook.lib
-else
-    VICEHOOK_LIB := $(VICEHOOK_LIB_DIR)/ViceHook.lib
+# ---- The Microsoft headers and libraries (xwin splat's layout) ----------------------------------------------------
+# crt/include, crt/lib/x86_64, sdk/include[/<version>]/{ucrt,um,shared}, sdk/lib[/<version>]/{ucrt,um}/x86_64
+ifneq ($(wildcard $(XWIN)/crt/include),)
+  CRT_INC  := $(XWIN)/crt/include
+  CRT_LIB  := $(XWIN)/crt/lib/x86_64
+  SDK_VER  := $(lastword $(sort $(notdir $(wildcard $(XWIN)/sdk/include/10.*))))
+  SDK_INC  := $(if $(SDK_VER),$(XWIN)/sdk/include/$(SDK_VER),$(XWIN)/sdk/include)
+  SDK_LIBV := $(if $(wildcard $(XWIN)/sdk/lib/$(SDK_VER)),$(XWIN)/sdk/lib/$(SDK_VER),$(XWIN)/sdk/lib)
+  UCRT_LIB := $(SDK_LIBV)/ucrt/x86_64
+  UM_LIB   := $(SDK_LIBV)/um/x86_64
 endif
 
-# compiler/linker flags
-CXXFLAGS = -std=c++17 -O2 -fno-rtti -fms-extensions -fms-compatibility -fms-compatibility-version=19.40
-CXXFLAGS += -D_CRT_SECURE_NO_WARNINGS -D_CRT_NONSTDC_NO_WARNINGS -D_HAS_EXCEPTIONS=0
-CXXFLAGS += -DUNICODE -D_UNICODE
+# ViceHook.lib: the SDK's own if it has one, otherwise made from its export list (build.bat's rule).
+VHLIBDIR := $(firstword $(patsubst %/ViceHook.lib,%,$(wildcard $(VICEHOOK_SDK)/ViceHook.lib $(VICEHOOK_SDK)/lib/ViceHook.lib)))
+ifeq ($(VHLIBDIR),)
+  VHLIBDIR := $(OUT)
+  VHLIB    := $(OUT)/ViceHook.lib
+endif
 
-INCLUDES = -I$(VICEHOOK_SDK)/inc -Isrc
-INCLUDES += -I$(XWIN_SDK_INC)/um -I$(XWIN_SDK_INC)/shared -I$(XWIN_SDK_INC)/ucrt
-INCLUDES += -I$(XWIN_CRT_INC) -I$(XWIN_SDK_INC)/um/winrt
+# ---- Switches: build.bat's ------------------------------------------------------------------------------------------
+# cl /nologo /std:c++17 /O2 /EHsc /MT /LD /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS [/DKEROSENE_LAB] /I<sdk>\inc /Isrc
+LAB_FLAG := $(if $(filter 1 yes true,$(LAB)),/DKEROSENE_LAB)
+CXXFLAGS := /nologo /std:c++17 /O2 /EHsc /MT /utf-8 /W3 /Brepro /D_CRT_SECURE_NO_WARNINGS $(LAB_FLAG) \
+            --target=x86_64-pc-windows-msvc -fms-compatibility-version=19.40 \
+            -imsvc "$(CRT_INC)" -imsvc "$(SDK_INC)/ucrt" -imsvc "$(SDK_INC)/um" -imsvc "$(SDK_INC)/shared" \
+            /I"$(VICEHOOK_SDK)/inc" /Isrc \
+            -Wno-microsoft-include -Wno-pragma-pack -Wno-nonportable-include-path -Wno-unknown-pragmas \
+            $(EXTRA_CXXFLAGS)
+LDFLAGS  := /nologo /dll /machine:x64 /Brepro \
+            /libpath:"$(CRT_LIB)" /libpath:"$(UCRT_LIB)" /libpath:"$(UM_LIB)" /libpath:"$(VHLIBDIR)" \
+            ViceHook.lib user32.lib gdi32.lib $(EXTRA_LDFLAGS)
 
-WARN_FILTER = -Wno-nonportable-include-path -Wno-pragma-pack -Wno-ignored-pragma-intrinsic -Wno-ignored-attributes
+SRCS := $(sort $(wildcard src/*.cpp))
+OBJS := $(patsubst src/%.cpp,$(OUT)/obj/%.obj,$(SRCS))
+DEPS := $(OBJS:.obj=.d)
+# A lab build and a release build never share objects (KEROSENE_LAB changes them).
+STAMP := $(OUT)/obj/.flags-$(if $(LAB_FLAG),lab,release)
 
-TARGET = --target=x86_64-pc-windows-msvc
-LDFLAGS = -fuse-ld=lld-link
+.PHONY: all clean check tools
+.DELETE_ON_ERROR:
 
-.PHONY: all clean vicehook.lib
-all: $(OUTPUT)
+all: $(ASI)
+	@echo
+	@echo "Built $(ASI)$(if $(LAB_FLAG), WITH THE DEVELOPER LAB (not for release))"
+	@echo "To play it: copy $(ASI), and the contents of data/ as a folder named Kerosene, into your mods folder"
+	@echo "next to ViceHook.dll (under Wine or Proton too). release.bat (Windows) makes the release zips."
+
+tools:
+	@test -n "$(CLANG_CL)" || { echo "clang-cl not found: install clang (LLVM 17 or newer), or set CLANG_CL."; exit 1; }
+	@test -n "$(LLD_LINK)" || { echo "lld-link not found: install lld, or set LLD_LINK."; exit 1; }
+	@test -n "$(LLVM_RC)" || { echo "llvm-rc not found: install llvm, or set LLVM_RC."; exit 1; }
+	@test -n "$(CRT_INC)" || { echo "Microsoft's C++ runtime and Windows SDK weren't found (XWIN=$(XWIN))."; \
+	  echo "Get them with xwin (github.com/Jake-Shadle/xwin; this accepts Microsoft's license terms):"; \
+	  echo "  xwin --accept-license --arch x86_64 --manifest-version 16 splat --output ~/.xwin"; \
+	  echo "or set XWIN to the folder you put them in."; exit 1; }
+	@test -f "$(VICEHOOK_SDK)/inc/natives.h" || { echo "The ViceHook SDK isn't at $(VICEHOOK_SDK) (no inc/natives.h). Set VICEHOOK_SDK."; exit 1; }
+
+$(OUT)/obj: | tools
+	@mkdir -p $@
+
+$(STAMP): | $(OUT)/obj
+	@rm -f $(OUT)/obj/.flags-* $(OUT)/obj/*.obj
+	@touch $@
+
+$(OUT)/obj/%.obj: src/%.cpp $(STAMP) | $(OUT)/obj
+	@echo "  $<"
+	@"$(CLANG_CL)" $(CXXFLAGS) /clang:-MMD /clang:-MF$(OUT)/obj/$*.d /clang:-MT$@ /c "$<" /Fo"$@"
+
+$(OUT)/ViceHook.lib: $(VICEHOOK_SDK)/ViceHook.def | $(OUT)/obj
+	@test -n "$(LLVM_LIB)" || { echo "llvm-lib not found: install llvm, or set LLVM_LIB."; exit 1; }
+	@"$(LLVM_LIB)" /nologo /machine:x64 /def:"$<" /out:"$@"
+
+# The version info (src/Kerosene.rc, from src/version.h), as build.bat's rc.exe step.
+$(OUT)/Kerosene.res: src/Kerosene.rc src/version.h | $(OUT)/obj
+	@"$(LLVM_RC)" /nologo /I src /I "$(SDK_INC)/um" /I "$(SDK_INC)/shared" /I "$(CRT_INC)" /FO "$@" "$<"
+
+$(ASI): $(OBJS) $(OUT)/Kerosene.res $(VHLIB) | tools
+	@"$(LLD_LINK)" $(LDFLAGS) /out:"$@" $(OBJS) $(OUT)/Kerosene.res
+	@rm -f $(OUT)/Kerosene.lib $(OUT)/Kerosene.exp
+
+# release.bat's checks on the result: no developer lab (its screen capture and key presses), and the version marker
+# update.sh and update.bat read.
+check: all
+	@if [ -z "$(LAB_FLAG)" ]; then for f in SendInput PrintWindow StretchBlt; do \
+	  if LC_ALL=C grep -a -q "$$f" $(ASI); then echo "$(ASI) imports $$f: it has the developer lab in it."; exit 1; fi; done; \
+	  echo "No developer lab in $(ASI)."; fi
+	@v=$$(sed -n 's/.*KEROSENE_VERSION_STRING[[:space:]]*"\([^"]*\)".*/\1/p' src/version.h | head -n 1); \
+	  LC_ALL=C grep -a -q "KEROSENE-VERSION:$$v:" $(ASI) || { echo "$(ASI) has no KEROSENE-VERSION:$$v: marker."; exit 1; }; \
+	  echo "Version marker: $$v."
 
 clean:
-	@echo "Cleaning build artifacts..."
-	rm -rf $(BUILD_DIR)
-	@echo "Done."
+	rm -rf -- "$(OUT)"
 
-
-# Check if .xwin/ exists
-ifeq ($(wildcard .xwin),)
-    $(error Windows SDK not found in .xwin/ Install xwin first: cargo install xwin --locked, then run: xwin --accept-license splat --output .xwin)
-endif
-
-
-# ViceHook.lib generation
-$(BUILD_DIR)/ViceHook.lib: $(VICEHOOK_SDK)/ViceHook.def | $(BUILD_DIR)
-	@echo "Generating ViceHook.lib from ViceHook.def..."
-	@llvm-lib /nologo /machine:x64 /def:"$<" /out:"$@"
-
-vicehook.lib: $(VICEHOOK_LIB)
-
-
-# compile
-$(BUILD_DIR)/%.o: src/%.cpp | $(BUILD_DIR)
-	@echo "  Compiling $<..."
-	@$(CLANG) $(TARGET) $(LDFLAGS) $(CXXFLAGS) $(INCLUDES) $(WARN_FILTER) -c "$<" -o "$@"
-
-# link
-$(OUTPUT): $(OBJ_FILES) $(VICEHOOK_LIB) | $(BUILD_DIR)
-	@echo ""
-	@echo "  Linking $@..."
-	@$(CLANG) $(TARGET) $(LDFLAGS) $(CXXFLAGS) $(INCLUDES) $(WARN_FILTER) \
-		-shared \
-		-Xlinker /DLL \
-		-Xlinker /INCLUDE:kerosene_version_marker \
-		-Xlinker /LIBPATH:"$(BUILD_DIR)" \
-		-Xlinker /LIBPATH:"$(VICEHOOK_LIB_DIR)" \
-		-Xlinker /LIBPATH:"$(XWIN_CRT_LIB)" \
-		-Xlinker /LIBPATH:"$(XWIN_SDK_LIB_UM)" \
-		-Xlinker /LIBPATH:"$(XWIN_SDK_LIB_UCRT)" \
-		-o "$@" $(OBJ_FILES) \
-		-lViceHook -lMSVCRT -lvcruntime -lucrt -luser32 -lgdi32
-	@if [ -f "$@" ]; then \
-		SIZE=$$(du -h "$@" | cut -f1); \
-		echo ""; \
-		echo "Built $@ ($$SIZE)"; \
-		echo "  Compiled: $$(echo $(OBJ_FILES) | wc -w) files"; \
-		echo ""; \
-	else \
-		echo "Error: Build failed"; \
-		exit 1; \
-	fi
-
-$(BUILD_DIR):
-	@mkdir -p "$@"
+-include $(DEPS)

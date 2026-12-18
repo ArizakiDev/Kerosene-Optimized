@@ -227,8 +227,9 @@ constexpr int NFB = int(sizeof kFitBones / sizeof kFitBones[0]);
 // Bounce: 0 is the game's own motion.
 struct BounceCtl { const char* key; const char* label; const char* desc; float hi, def; };
 const BounceCtl kBounce[] = {
-    {"breast", "Breast Bounce", "Breasts swing on a spring that follows the body (0: the game's own motion). The bra and the top swing along.", 200.f, 0.f},
-    {"butt", "Butt Bounce", "The butt swings on a spring that follows the body (0: the game's own motion). The clothes over it swing along.", 200.f, 0.f},
+    {"breast", "Breast Bounce", "Breasts bounce as the body moves (0: the game's own motion). Clothing moves with "
+                                "them.", 200.f, 0.f},
+    {"butt", "Butt Bounce", "The butt bounces as the body moves (0: the game's own motion). Clothing moves with it.", 200.f, 0.f},
     {"soft", "Bounce Softness", "How slowly it swings: higher is softer and slower.", 100.f, 50.f},
     {"settle", "Bounce Settling", "How long it keeps swinging after a move: higher swings on for longer.", 100.f, 50.f},
 };
@@ -374,7 +375,11 @@ bool save() {
     }
     return true;
 }
-void touch() { g_dirtySave = true; g_saveAt = util::now() + 1.0; }
+void touch() {
+    failsafe::beforeChange("Body Shape");  // 0.12.0: the lead's restore point, before their first change (a flag check after that)
+    g_dirtySave = true;
+    g_saveAt = util::now() + 1.0;
+}
 
 bool anyBody(const Shape& s) { for (float v : s.body) if (v != 0) return true; return false; }
 bool anyFace(const Shape& s) { for (float v : s.face) if (v != 0) return true; return false; }
@@ -2094,7 +2099,8 @@ void groupPage(ui::Menu& m, int g) {
         if (c.group != g || (!showUnknown && !have.count(c.more))) continue;
         any = true;
         const bool pair = c.less != 0;
-        std::string desc = c.kind == 1 ? "Fat here: right is more, left is less than the character's own. Body Fat moves it with the rest."
+        std::string desc = c.kind == 1 ? "More (right) or less (left) fat here than the character has. Body Fat "
+                                         "moves this with the rest."
                          : c.kind == 2 ? "Muscle here: right is more. Body Muscle moves it with the rest."
                          : pair ? "Right is more, left is less than the character's own."
                                 : "Right is more than the character's own.";
@@ -2240,7 +2246,9 @@ int buildMenu() {
         const float original = originalSizeForMenu();
         const float own = original > 0.8f && original <= kMaxSize ? original : 1.f;
         const float maxPct = std::floor(kMaxSize / own * 100.f);
-        m.real("Body Size", &s.size, 100.f, maxPct, 1.f, "%.0f%%", "The whole body bigger, as a share of the character's own size (100%). Never smaller than their own.",
+        m.real("Body Size", &s.size, 100.f, maxPct, 1.f, "%.0f%%", "The whole body bigger, as a share of the "
+                                                                   "character's own size (100%). It never goes "
+                                                                   "smaller.",
                [] { g_bodyDirty = true; touch(); }).exp();
         m.toggle("Stand Straight When Taller", &s.stand, "A body bigger than the character's own would stand and walk on bent knees (the game keeps the hips at "
                  "their usual height): this lifts the hips and straightens the legs, so the feet stay on the ground.", [] { g_bodyDirty = true; touch(); }).exp();
@@ -2275,6 +2283,14 @@ int buildMenu() {
     };
     for (int id = firstPage; id < ui::menuCount(); ++id) ui::get(id).remember = false;
     return g_root;
+}
+
+// Reset Kerosene (0.12.0, #101): both characters' body, size, face, fit and bounce back to their own, saved at once.
+void resetAll() {
+    for (Shape& s : g_s) s = Shape{};  // the originals live in g_storyBase, kept
+    g_bodyDirty = g_faceDirty = g_fitDirty = g_bounceDirty = true;
+    g_dirtySave = true;
+    g_saveAt = util::now();
 }
 
 }  // namespace bodyshape

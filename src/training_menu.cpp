@@ -1,5 +1,12 @@
-// Story training levels. Menu fields are temporary views, while a lock stores an exact
-// level/points/completed-workouts snapshot for one skill and one protagonist.
+// Kerosene - Training Levels (Player > Jason & Lucia > Training Levels; Daniel210191, pull request #134, asked for by
+// EgoHeroic in issue #168): Jason's and
+// Lucia's strength, cardio and focus, each with its level, points and (strength, cardio) completed workouts, and a lock
+// per character and skill. Menu fields are views of the game's record; a lock stores an exact level / points /
+// workouts snapshot in training.ini and puts it back when the game moves it.
+// Health & Fitness (0.12.0): max health and max stamina (codeApe-7's PR #160), muscle and weight (Syarx's PR #100),
+// the live health of the lead you're playing, and Max Out Training.
+// The record is searched for only while one of these pages is open or a lock is on (the search reads the story VM's
+// arena, up to 64 MiB, in 1 MiB steps). UI fiber (trainingMenu::tick from the main loop, menu callbacks).
 #include "kerosene.h"
 #include "training_data.h"
 #include <charconv>
@@ -21,6 +28,12 @@ int root = -1, pages[] = {-1, -1};
 unsigned located = 0;
 bool loaded = false;
 double nextCheck = 0;
+constexpr double kReadoutEvery = 0.5;  // the Health & Fitness rows read the game at most this often
+struct Readout {
+    double at = -1;
+    training::Fitness fitness;
+    int health = -1, maxHealth = -1;  // the live ped's, for the lead you're playing
+} readouts[2];
 
 std::wstring path() { return util::dataDir() + L"training.ini"; }
 std::string prefix(int who, training::Skill skill) {
@@ -41,7 +54,7 @@ void save() {
             ini.seti(k + "sessions", s.target.sessions);
         }
     if (!ini.save(path(), "# Kerosene training locks\n"))
-        util::notify(i18n::tr("Training locks could not be saved.").c_str());
+        util::notify("Training locks could not be saved.");
 }
 bool wholeNumber(const std::string &text, int &value) {
     auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -79,7 +92,7 @@ bool anyLocked() {
     return false;
 }
 void unavailable() {
-    util::notify(i18n::tr("Training data is not ready.").c_str());
+    util::notify("Training data is not ready.");
     ui::refresh();
 }
 void change(int who, training::Skill skill, bool levelChanged) {
@@ -97,6 +110,7 @@ void change(int who, training::Skill skill, bool levelChanged) {
         s.target = v;
         save();
     }
+    readouts[who].at = -1;
     ui::refresh();
 }
 void toggle(int who, training::Skill skill) {
@@ -116,7 +130,7 @@ void editPoints(int who, training::Skill skill) {
         const std::string text = util::trim(raw);
         int points = 0;
         if (!wholeNumber(text, points))
-            return util::notify(i18n::tr("Enter a non-negative whole number.").c_str());
+            return util::notify("Enter a non-negative whole number.");
         training::Value v;
         if (!training::read(who, skill, v) || v.level != initial.level)
             return unavailable();
@@ -130,6 +144,83 @@ void editPoints(int who, training::Skill skill) {
         }
         ui::refresh();
     });
+}
+// Who the player is now, in this file's numbering (0 Jason, 1 Lucia), -1 neither (a model, an NPC).
+int playingAs() {
+    const int lead = game::lead();  // 1 Jason, 0 Lucia, -1 neither: another model or an NPC is never a lead's ped
+    return lead == 1 ? 0 : lead == 0 ? 1 : -1;
+}
+const Readout &readout(int who) {
+    Readout &r = readouts[who];
+    const double now = util::now();
+    if (r.at >= 0 && now - r.at < kReadoutEvery)
+        return r;
+    r = Readout{};
+    r.at = now;
+    training::fitness(who, r.fitness);
+    if (playingAs() == who) {
+        const Ped p = game::me();
+        if (p.valid() && game::exists(p)) {
+            r.health = ENTITY::GET_ENTITY_HEALTH(p);
+            r.maxHealth = ENTITY::GET_ENTITY_MAX_HEALTH(p, FALSE);
+        }
+    }
+    return r;
+}
+std::string number(int v) { return v >= 0 ? std::to_string(v) : std::string("-"); }
+std::string levels(int who) {
+    training::Value str, card, focus;
+    if (!(located & (1u << who)) || !training::read(who, training::Strength, str) ||
+        !training::read(who, training::Cardio, card) || !training::read(who, training::Focus, focus))
+        return std::string();
+    return util::fmt("%d / %d / %d", str.level + 1, card.level + 1, focus.level + 1);
+}
+void healthRows(ui::Menu &m, int who) {
+    m.info("Max Health", "Your character's max health. Each strength level adds 10, like the game's workouts.",
+           [who] { return number(readout(who).fitness.maxHealth); })
+        .info("Max Stamina", "The character's maximum stamina. Each cardio level adds 10, as the game's own workouts do.",
+              [who] { return number(readout(who).fitness.maxStamina); })
+        .info("Muscle / Weight", "The body the game shows for this character's strength and weight (0 to 100).", [who] {
+            const auto &f = readout(who).fitness;
+            return number(f.muscle) + " / " + number(f.weight);
+        });
+    if (playingAs() == who)
+        m.info("Health", "Your health right now, and the most it can be.", [who] {
+            const auto &r = readout(who);
+            return r.health >= 0 && r.maxHealth > 0 ? util::fmt("%d / %d", r.health, r.maxHealth) : std::string("-");
+        });
+}
+// Max Out Training: every skill at its highest regular level (4 in the Fitness app), its progress at zero. A level
+// already above that (Lucia's special strength) stays.
+void maxOut(int who) {
+    int changed = 0;
+    bool failed = false;
+    for (auto skill : skills) {
+        training::Value v;
+        if (!training::read(who, skill, v)) {
+            failed = true;
+            break;
+        }
+        if (v.level >= training::kTopRegular)
+            continue;
+        v = {training::kTopRegular, 0, 0};
+        if (!training::write(who, skill, v)) {
+            failed = true;
+            break;
+        }
+        ++changed;
+        auto &s = settings[who][skill];
+        if (s.locked)
+            s.target = v;  // a lock holds what Max Out set
+    }
+    if (changed && anyLocked())
+        save();
+    readouts[who].at = -1;
+    if (failed)
+        return unavailable();
+    util::notify(changed ? "%s: strength, cardio and focus at level 4" : "%s: training is already at the top",
+                 i18n::tr(names[who]).c_str());
+    ui::refresh();
 }
 void addSkill(ui::Menu &m, int who, training::Skill skill, training::Value current) {
     auto &s = settings[who][skill];
@@ -147,7 +238,7 @@ void addSkill(ui::Menu &m, int who, training::Skill skill, training::Value curre
             return training::read(who, skill, v) ? std::to_string(v.points) : std::string();
         })
         .toggle(lockLabels[skill], &s.locked,
-                "Keep the current level and progress between sessions. Changing a value here also changes what is held.",
+                "Keep the current level and progress between sessions. Changing a value here updates what's kept.",
                 [=] { toggle(who, skill); });
 }
 } // namespace
@@ -166,6 +257,8 @@ int buildMenu() {
                 addSkill(m, who, training::Strength, str);
                 addSkill(m, who, training::Cardio, card);
                 addSkill(m, who, training::Focus, focus);
+                m.action("Max Out Training", "Strength, cardio and focus to level 4, the highest workouts give. Max "
+                         "health and stamina rise with them.", [who] { maxOut(who); });
             } else {
                 m.info("Training data is not ready.", getGameVersion() != KEROSENE_GAME_BUILD
                                                           ? "Training levels require GTA VI game build 1.0.2.1."
@@ -177,18 +270,30 @@ int buildMenu() {
                         m.toggle(lockLabels[skill], &s.locked, "Turn off this saved lock.", [=] { toggle(who, skill); });
                 }
             }
+            healthRows(m, who);
             m.info("Updating body appearance",
                    "After changing strength, save once and reload that same save to refresh the visible body.");
         };
     }
+    ui::get(root).remember = false;
     ui::get(root)
         .link("Jason", pages[0], "Set this character's strength, cardio and focus, or hold the values they have now.")
-        .link("Lucia", pages[1], "Set this character's strength, cardio and focus, or hold the values they have now.");
+        .val([] { return levels(0); })
+        .link("Lucia", pages[1], "Set this character's strength, cardio and focus, or hold the values they have now.")
+        .val([] { return levels(1); });
     return root;
 }
 void tick(double now) {
     if (!loaded || now < nextCheck)
         return;
+    // A character switch with a page open: the live Health row follows whoever you are now.
+    static int s_playing = -2;
+    const int playingNow = onPage() ? playingAs() : -2;
+    if (playingNow != s_playing) {
+        if (playingNow != -2 && s_playing != -2)
+            ui::refresh();
+        s_playing = playingNow;
+    }
     unsigned wanted = 0;
     for (int who = 0; who < 2; ++who) {
         if (onPage() && (ui::currentMenu() == root || ui::currentMenu() == pages[who]))
@@ -197,13 +302,15 @@ void tick(double now) {
             if (settings[who][skill].locked)
                 wanted |= 1u << who;
     }
-    if (!wanted && located) {
+    if (!wanted) {
+        // Nothing to show or hold: no search (it reads up to 64 MiB of the game). What was found is checked again,
+        // cheaply, the next time a page opens or a lock goes on.
         nextCheck = now + 0.1;
         return;
     }
     const unsigned wasReady = located;
-    located = training::ready(now, wanted ? wanted : 3u);
-    nextCheck = now + ((wanted && (wanted & ~located)) || !located ? 0.03 : 0.75);
+    located = training::ready(now, wanted);
+    nextCheck = now + ((wanted & ~located) ? 0.03 : 0.75);
     if (wasReady != located)
         util::log("training: available characters: Jason=%d Lucia=%d", int(located & 1u), int((located >> 1) & 1u));
     if (wasReady != located && onPage())

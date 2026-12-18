@@ -620,7 +620,6 @@ int buildMenu() {
     const int doors = ui::create("Buildings");
     const int chaos = ui::create("Chaos");
     const int fun = ui::create("Fun");
-    const int scenes = ui::create("Scenes");
     const int races = ui::create("Races");
     const int radio = ui::create("My Radio");
     const int police = ui::create("Police and Missions");
@@ -711,17 +710,6 @@ int buildMenu() {
                 "from the menu.", photoChanged)
         .noSave();
 
-    ui::get(scenes).rebuild = [](ui::Menu& m) {
-        for (int i = 1; i <= 5; ++i) {
-            m.action(util::fmt("Save Scene %d", i), "Saves everything the Spooner spawned: places, turns, frozen and collision.", [i] {
-                const int n = spooner::saveScene(i);
-                if (n < 0) return util::notify("Couldn't save it");
-                util::notify("Scene saved: %d item(s)", n);
-            });
-            m.action(util::fmt("Load Scene %d", i), "Makes it again, where it was.", [i] { spooner::loadScene(i); });
-        }
-    };
-
     ui::get(races)
         .integer("Course", &g_slot, 1, 5, 1, "%d", "Five courses, kept between game sessions.", loadCourse)
         .action("Add Checkpoint Here", "The next point of the course, where you are.", [] {
@@ -754,7 +742,6 @@ int buildMenu() {
         .link("Buildings", doors, "Go through locked doors, and save your way back to Jason's or Lucia's house.")
         .link("Chaos", chaos, "Meteors, black hole, falling cars, fireworks.")
         .link("Fun", fun, "Gravity gun, drift, ramps, chauffeur, photo mode.")
-        .link("Scenes", scenes, "Save and reload what you placed with the Spooner.")
         .link("Races", races, "Place checkpoints, then time yourself.")
         .link("My Radio", radio, "Your own music files.")
         .link("Police and Missions", police, "Criminal status, weapons anywhere, skip after failing.")

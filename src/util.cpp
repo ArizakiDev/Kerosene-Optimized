@@ -41,7 +41,10 @@ void notify(const char* f, ...) {
     vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
     va_end(ap);
     logLine((std::string("[Kerosene] ") + buf).c_str());
-    if (!ui::settings.cleanMode) showNotification(i18n::forDisplay(buf).c_str());
+    if (!ui::settings.cleanMode) {
+        ui::notice(buf, isWarning(f));
+        wine::noteToast();
+    }
 }
 
 void toast(const char* f, ...) {
@@ -52,7 +55,24 @@ void toast(const char* f, ...) {
     va_start(ap, f);
     vsnprintf(buf, sizeof(buf), translated.c_str(), ap);
     va_end(ap);
-    showNotification(i18n::forDisplay(buf).c_str());
+    ui::notice(buf, isWarning(f));
+    wine::noteToast();
+}
+
+// 0.13.1: a warning or error, by the English wording the call was written with (the text shown may be a translation):
+// a failure, a refusal or a reason why not. Shown only with Settings > Appearance > Warning & Error Notifications on;
+// ViceHook.log always has it. A confirmation ("Spawned", "press again to confirm") is never one.
+bool isWarning(const char* english) {
+    if (!english || !*english) return false;
+    const std::string s = lower(english);
+    static const char* const kWords[] = {"couldn't", "could not", "can't", "cannot", "isn't", "didn't", "doesn't", "won't",
+                                         "wasn't", "aren't", "hasn't", "wouldn't", "failed", "error", "not found",
+                                         "unavailable", "refused", "missing", "(vicehook.log", "vicehook.log has",
+                                         "not a ped model", "not available", "keeps dressing", "paused:", "isn't in",
+                                         "first: ", "is off: ", "no longer supported"};
+    for (const char* w : kWords)
+        if (s.find(w) != std::string::npos) return true;
+    return false;
 }
 
 std::string upper(std::string s) {
@@ -295,6 +315,13 @@ uint64_t g_wGen = 0;
 bool g_wRunning = false;
 std::mutex g_wDisk;  // one write to disk at a time
 
+std::map<std::wstring, double> g_held;  // under g_wLock: files whose writes are dropped until then (holdFiles)
+bool heldLocked(const std::wstring& path) {
+    if (g_held.empty()) return false;
+    auto it = g_held.find(path);
+    return it != g_held.end() && now() < it->second;
+}
+
 bool pendingText(const std::wstring& path, std::string* text) {
     std::lock_guard<std::mutex> lock(g_wLock);
     if (g_pending.empty()) return false;
@@ -322,6 +349,7 @@ bool writeFile(const std::wstring& path, const std::string& text) {
     {
         std::lock_guard<std::mutex> lock(g_wLock);
         g_pending.erase(path);  // this text is newer than one still waiting
+        if (heldLocked(path)) return true;  // Reset Kerosene moved it aside: dropped
     }
     std::lock_guard<std::mutex> disk(g_wDisk);
     return writeNow(path, text);
@@ -355,6 +383,7 @@ void writeFileSoon(const std::wstring& path, const std::string& text) {
     uint64_t gen;
     {
         std::lock_guard<std::mutex> lock(g_wLock);
+        if (heldLocked(path)) return;  // Reset Kerosene moved it aside: dropped
         gen = ++g_wGen;
         g_pending[path] = {text, gen};
 #if defined(_WIN32)
@@ -371,6 +400,18 @@ void writeFileSoon(const std::wstring& path, const std::string& text) {
 #endif
     }
     writePending(path, text, gen);  // no thread (or the simulator): now
+}
+
+void holdFiles(const std::vector<std::wstring>& paths, double seconds) {
+    {
+        std::lock_guard<std::mutex> lock(g_wLock);
+        const double until = now() + seconds;
+        for (const std::wstring& p : paths) {
+            g_held[p] = until;
+            g_pending.erase(p);
+        }
+    }
+    std::lock_guard<std::mutex> disk(g_wDisk);  // a write of one of them already under way ends before this returns
 }
 
 double now() {
