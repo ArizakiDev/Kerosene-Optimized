@@ -210,6 +210,7 @@ struct State {
     int autoHealBelow = 50;
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
     bool regen = false;  // Fast Health Regeneration (0.11.0)
+    bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes topped back up after each use (#215)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)
     float jumpHeight = 5.0f;                      // metres a super jump reaches
     bool explosiveLanding = false;                // a super jump lands with a blast, bigger the higher it's set (0.12.1, #138)
@@ -277,6 +278,9 @@ int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t 
 // write their GUIDs, and how many more each takes. How many were written (up to max); -1 not usable here.
 struct SlotOwner { uint64_t guid[2]; uint32_t slot; int64_t fits; };
 int slotOwners(const Ped& who, uint32_t item, uint32_t slot, SlotOwner* out, int max);
+// A batch of items through the game's own transaction builder, the way a shop books a purchase (Wardrobe > Add All to
+// Wardrobe; wallet.cpp addItems). 0 committed, 1 not ready, 2 no transaction, 3 nothing to commit, 4 fault.
+int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused);
 }  // namespace wallet
 // Vehicle mod parts read through the game's own code (vehmods.cpp): research for the lab command `vmod`.
 namespace vmods {

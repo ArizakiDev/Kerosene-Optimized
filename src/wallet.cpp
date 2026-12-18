@@ -983,6 +983,73 @@ int addItemAt(const Ped& who, uint32_t item, const uint64_t parent[2], uint32_t 
     return r;
 }
 
+// ---- Items through the game's own transaction builder ----------------------------------------------------------------
+// A shop purchase is a transaction: research/cash/NOTES.md traced one debiting the wallet and adding a worn wardrobe
+// piece through the transaction natives. 0.12.0 already builds a transaction for BuckMe (guardedBankPay); this is that
+// builder with the items as its changes and no cash change, so pieces come in the way the game books a purchase instead
+// of through VI_GIVE_ITEM_TO_PED_ASYNC, which the game answers "status 5" and then drops (100 pieces over 50 tops and 35
+// categories, 2026-12-15: none kept, the inventory tree unchanged). One transaction holds the whole batch, committed
+// once: 25 pieces in one commit, so a bad batch costs 25, not 6,000.
+// 0 committed, 1 inventory not ready, 2 no transaction, 3 nothing to commit, 4 fault; -1/-2 not usable / no query.
+int addItems(const Ped& who, const uint32_t* items, int count, int* kept, int* refused) {
+    if (kept) *kept = 0;
+    if (refused) *refused = 0;
+    if (g_faulted) return -1;
+    if (!check()) return -1;  // the build check, the same one the cash rows run
+    Purse p;
+    if (!guardedPurse(who, &p) || !p.query) return -2;
+    __try {
+        if (!reinterpret_cast<ReadyFn>(g_base + kReadyRva)(p.id, p.storage)) return 1;
+        const uint32_t none = *reinterpret_cast<const uint32_t*>(g_base + kNoTransactionRva);
+        uint32_t transaction = none;
+        uint64_t tx = reinterpret_cast<NewTransactionFn>(g_base + kNewTransactionRva)(p.query, kPayReason, 0, 0);
+        if (!tx) return 2;
+        int added = 0, missed = 0;
+        for (int i = 0; i < count; ++i) {
+            const uint32_t item = items[i];
+            SlotList slots;
+            slots.capacity = 4;
+            slots.count = 0;
+            slots.data = slots.own;
+            const bool found =
+                reinterpret_cast<FindSlotsFn>(g_base + kFindSlotsRva)(p.query, item, 1, &slots, nullptr, nullptr) != 0;
+            alignas(16) uint8_t slotCopy[kSlotSize] = {};
+            uint32_t slotId = 0;
+            for (uint32_t k = 0; found && slots.data && k < slots.count && k < 8; ++k) {
+                const uint8_t* slot = slots.data + k * kSlotSize;
+                const uint32_t id = *reinterpret_cast<const uint32_t*>(slot + 0x30);
+                if (!id || !*reinterpret_cast<const uint64_t*>(slot) || !*reinterpret_cast<const uint64_t*>(slot + 8))
+                    continue;
+                memcpy(slotCopy, slot, kSlotSize);
+                slotId = id;
+                break;
+            }
+            if (slots.data && slots.data != slots.own) reinterpret_cast<FreeFn>(g_base + kFreeRva)(slots.data);
+            if (!slotId) {
+                ++missed;
+                continue;
+            }
+            alignas(16) uint8_t change[0x200] = {};
+            alignas(16) uint8_t id[16];
+            memcpy(id, reinterpret_cast<const void*>(g_base + kNoItemIdRva), 16);
+            reinterpret_cast<MakeChangeFn>(g_base + kMakeChangeRva)(change, item, 1, slotCopy, slotId, 0, kPayReason, id,
+                                                                   0, 1);
+            reinterpret_cast<AddChangeFn>(g_base + kAddChangeRva)(tx, change, 0);
+            reinterpret_cast<FreeChangeFn>(g_base + kFreeChangeRva)(change);
+            ++added;
+        }
+        if (*reinterpret_cast<const uint32_t*>(tx + kTxChangesOff))
+            reinterpret_cast<CommitFn>(g_base + kCommitRva)(p.query, &transaction, &tx);
+        else
+            (*reinterpret_cast<DeleteTransactionFn**>(tx))[3](tx, 1);
+        if (kept) *kept = added;
+        if (refused) *refused = missed;
+        return transaction != none ? 0 : 3;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 4;
+    }
+}
+
 #else  // the simulator, and builds that aren't MSVC: nothing to call
 bool supported(std::string* why) {
     if (why) *why = "needs the MSVC build on Windows";
@@ -1003,6 +1070,7 @@ int addItems(const Ped&, const uint32_t*, int, int*, int*) { return -3; }
 int addItemTo(const Ped&, uint32_t, const uint64_t*, uint32_t, int* offered) { if (offered) *offered = 0; return -3; }
 int addItemAt(const Ped&, uint32_t, const uint64_t*, uint32_t, int) { return -3; }
 int slotOwners(const Ped&, uint32_t, uint32_t, SlotOwner*, int) { return -1; }
+int addItems(const Ped&, const uint32_t*, int, int*, int*) { return -3; }
 #endif
 
 }  // namespace wallet

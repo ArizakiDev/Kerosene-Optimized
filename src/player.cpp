@@ -139,6 +139,75 @@ void armourVest() {
     g_vestUntil = util::now() + kProfileWait;
     g_vestNext = 0;
 }
+// Fill Consumables and Infinite Consumables (#215): every consumable Kerosene knows, back to the most the game lets you
+// carry, booked into the story character's inventory through the game's own transaction builder (wallet::addItems, the
+// way a shop books a purchase). The counts are read first and only what's missing is added, at most 25 to a transaction
+// (Add All to Wardrobe's batch). The game also caps each one itself and drops the extra without complaint (Zombix 3 + 10
+// stayed at 5, checked in game 2026-12-15 under Vodka). The ids come from the consumables slot of the inventory tree
+// around using one, the caps from the inventory screen: research/items/NOTES.md.
+struct Consumable { uint32_t item; int cap; };  // cap: the most the game lets you carry, seen in game
+constexpr Consumable kConsumables[] = {
+    {0x2D06662E, 5},   // Zombix
+    {0x11B52F05, 3},   // Adrenaline
+    {0x3C9C3511, 40},  // Cigarettes
+    {0x2C9435B6, 3},   // Cigars
+    {0xDBECA8C0, 3},   // Vapes
+};
+constexpr uint32_t kConsumableSlot = 0xDFB35A06;  // the inventory slot every consumable sits in
+constexpr int kConsumableBatch = 25;
+constexpr int consumableRoom() { int n = 0; for (const Consumable& c : kConsumables) n += c.cap; return n; }
+// How many of a consumable the story character holds: the item's record in the consumables slot (+0x30 the quantity,
+// as the wallet's). An item used up to none has no record: 0. -1: the inventory can't be read now.
+int consumableCount(int inv, uint32_t item) {
+    alignas(16) uint64_t zero[8] = {}, g[8] = {}, d[16] = {};
+    if (!vh::invoke<BOOL>(0xE7A37576779202C1ull, inv, zero, item, kConsumableSlot, g)) return 0;  // INVENTORY_GET_GUID_FROM_ITEMID
+    if (!vh::invoke<BOOL>(0x3B546F7668FF1710ull, inv, g, d, FALSE)) return -1;                       // INVENTORY_GET_INVENTORY_ITEM
+    uint32_t q;
+    memcpy(&q, reinterpret_cast<const uint8_t*>(d) + 0x30, 4);
+    return int(q);
+}
+// Every consumable below its cap, topped up. Returns how many were added (0: all full), or -1 when the inventory can't
+// be read; *result is addItems' answer for the last batch (0 committed), or 0 when nothing was needed.
+int topUpConsumables(int* result) {
+    *result = 0;
+    const Ped me = game::basePed();
+    const int inv = vh::invoke<int>(0x5C09919CEC2DCB5Dull, me);  // _INVENTORY_GET_INVENTORY_ID_FROM_PED
+    if (inv == -1) return -1;
+    uint32_t items[consumableRoom()];
+    int n = 0;
+    for (const Consumable& c : kConsumables) {
+        const int have = consumableCount(inv, c.item);
+        if (have < 0) return -1;
+        for (int i = have; i < c.cap; ++i) items[n++] = c.item;
+    }
+    for (int at = 0; at < n; at += kConsumableBatch) {
+        int kept = 0, refused = 0;
+        *result = wallet::addItems(me, items + at, std::min(kConsumableBatch, n - at), &kept, &refused);
+        if (*result != 0) break;
+    }
+    return n;
+}
+void fillConsumables() {
+    int r = 0;
+    const int n = topUpConsumables(&r);
+    util::log("player: fill consumables: %d added, result %d", n, r);
+    if (n < 0 || r == 1) util::notify("Fill Consumables: your inventory isn't ready, try again in a moment");
+    else if (r == 0) util::notify("Consumables filled");
+    else if (r < 0) util::notify("Fill Consumables: not available on this game build");
+    else util::notify("Fill Consumables: the game didn't take them (ViceHook.log has the result: please send it)");
+}
+// Infinite Consumables: twice a second the counts are read and whatever is missing is put back. A refused top-up waits
+// 5 s before the next try.
+double g_consumablesNext = 0;
+void consumablesTick(double now) {
+    if (now < g_consumablesNext) return;
+    g_consumablesNext = now + 0.5;
+    int r = 0;
+    const int n = topUpConsumables(&r);
+    if (n <= 0) return;
+    util::log("player: infinite consumables: %d topped up, result %d", n, r);
+    if (r != 0) g_consumablesNext = now + 5.0;
+}
 void vestTick(const Ped& p, double now) {
     if (g_vest == Vest::Idle || now < g_vestNext) return;
     g_vestNext = now + 0.25;
@@ -1254,6 +1323,13 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .markNew("0.11.0")
         .info("Armour", "Your armour now, and the most it holds: \"none\" without armour.", armourText)
         .markNew("0.11.0")
+        .action("Fill Consumables", "Your Zombix, Adrenaline, cigarettes, cigars and vapes to the most the game lets you "
+                "carry (5, 3, 40, 3 and 3), booked into Jason's or Lucia's inventory the way a shop books a purchase. "
+                "Already full: nothing changes.", [] { fillConsumables(); })
+        .markNew("0.12.1")
+        .toggle("Infinite Consumables", &S.infiniteConsumables, "Your Zombix, Adrenaline, cigarettes, cigars and vapes "
+                "never run down: each one you use is put back within half a second, the way Fill Consumables does it.")
+        .markNew("0.12.1")
         .toggle("No Ragdoll", &S.noRagdoll, "You don't fall over when hit, explosions included.", changed(&State::noRagdoll))
         .toggle("No Vehicle Ejection", &S.noVehicleEjection,
                 "Stay on motorcycles and bicycles in a crash. You can still get off normally.",
@@ -1483,6 +1559,7 @@ void tick(double now) {
         const float mx = armourMax(p);
         if (mx > 0 && PED::VI_GET_PED_VITAL(p, kArmourVital) < mx) PED::VI_SET_PED_VITAL(p, mx, kArmourVital);
     }
+    if (S.infiniteConsumables) consumablesTick(now);
     vestTick(p, now);
     if (S.focus && now >= g_nextFocus) {  // a quarter second: Focus drains while you aim, a capped charge keeps it topped up
         g_nextFocus = now + 0.25;
