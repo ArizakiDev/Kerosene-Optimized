@@ -8,6 +8,8 @@
 // pull request #15).
 #include "kerosene.h"
 
+#include <algorithm>
+#include <cmath>
 #include <map>
 
 namespace vehicles {
@@ -60,6 +62,51 @@ Vehicle g_hidden;      // the vehicle Invisible Vehicle hid, so it's shown again
 int g_power = 0;       // index into kPower
 int g_topSpeed = 0;    // percent added (MODIFY_VEHICLE_TOP_SPEED)
 double g_nextSlow = 0;
+
+// ---- Speed Boost ----
+// Adds Boost Speed, forward. Throw What's Ahead (checked in game 2026-12-13): for 2 s after, the peds and vehicles
+// right in front are thrown forward, up and a little aside, once each.
+float g_boost = 15.f, g_boostPush = 45.f;
+bool g_boostThrow = false;
+Vehicle g_boostVeh;
+double g_boostUntil = 0, g_boostNext = 0;
+std::vector<Entity> g_boostHit;
+
+void speedBoost(const Vehicle& v) {
+    VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, ENTITY::GET_ENTITY_SPEED(v) + g_boost, FALSE);
+    g_boostVeh = v;
+    g_boostUntil = util::now() + 2.0;
+    g_boostHit.clear();
+}
+
+void boostThrowTick(double now) {
+    if (g_boostUntil == 0 || now < g_boostNext) return;
+    if (!g_boostThrow || now > g_boostUntil || !game::exists(g_boostVeh)) {
+        g_boostUntil = 0;
+        g_boostHit.clear();
+        return;
+    }
+    g_boostNext = now + 0.03;
+    const Vector3 c = game::coords(g_boostVeh);
+    const float h = game::heading(g_boostVeh), fx = -std::sin(h), fy = std::cos(h);
+    auto hit = [&](const Entity& e, bool ped) {
+        if (e == g_boostVeh || !game::exists(e) || bodyguards::isBodyguard(e) ||
+            std::find(g_boostHit.begin(), g_boostHit.end(), e) != g_boostHit.end())
+            return;
+        const Vector3 p = game::coords(e);
+        const float dx = p.x - c.x, dy = p.y - c.y;
+        const float ahead = dx * fx + dy * fy, side = dx * fy - dy * fx;
+        if (ahead < 0.5f || ahead > 9.f || std::fabs(side) > 3.5f || std::fabs(p.z - c.z) > 4.f) return;
+        if (ped) PED::SET_PED_CAN_RAGDOLL(e, TRUE);
+        const float sx = side > 0 ? fy : -fy, sy = side > 0 ? -fx : fx;  // a little to its side, out of the way
+        const float f = g_boostPush;
+        ENTITY::APPLY_FORCE_TO_ENTITY(e, 1, game::vec(fx * f + sx * f * 0.25f, fy * f + sy * f * 0.25f, f * 0.45f),
+                                      game::vec(0, 0, 0), 0, FALSE, TRUE, TRUE, FALSE, TRUE);
+        g_boostHit.push_back(e);
+    };
+    for (const Ped& p : game::nearbyPeds(10.f, 40)) hit(p, true);
+    for (const Vehicle& o : game::nearbyVehicles(10.f, 40)) hit(o, false);
+}
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
 float g_grip = 1.0f;   // Grip (0.11.0): 1 = stock
@@ -1145,10 +1192,15 @@ int buildOptions() {
             VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, 40.f);
             util::notify("Max performance");
         })
-        .action("Speed Boost", "Adds 15 m/s in the direction you're facing.", [] {
+        .action("Speed Boost", "Adds Boost Speed in the direction you're facing (and throws what's ahead, if Throw What's "
+                "Ahead is on).", [] {
             Vehicle v = needVehicle();
-            if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, ENTITY::GET_ENTITY_SPEED(v) + 15.f, FALSE);
+            if (v.valid()) speedBoost(v);
         })
+        .real("Boost Speed", &g_boost, 5.f, 150.f, 5.f, "+%.0f m/s", "How much speed Speed Boost adds (15 m/s is 54 km/h).")
+        .toggle("Throw What's Ahead", &g_boostThrow, "For 2 s after a Speed Boost, the peds and vehicles right in front of "
+                "you are thrown forward and up, out of the way.")
+        .real("Throw Strength", &g_boostPush, 5.f, 150.f, 5.f, "%.0f", "How hard Throw What's Ahead throws them.")
         .action("Stop", "Brings the vehicle to a dead stop.", [] {
             Vehicle v = needVehicle();
             if (v.valid()) VEHICLE::SET_VEHICLE_FORWARD_SPEED(v, 0.f, FALSE);
@@ -1242,6 +1294,7 @@ int buildOptions() {
 }
 
 void tick(double now) {
+    boostThrowTick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
