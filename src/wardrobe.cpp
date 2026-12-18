@@ -4355,6 +4355,265 @@ void buildLayersMenu() {
     };
 }
 
+// Washing and sleeping can take off the whole preset. Keep the actual pieces, including their packs, even
+// when the game shows none of them. A new style changes the choice. Losing a piece alone doesn't.
+constexpr uint32_t kMakeupWear = 0xA9B16C2Eu;  // joaat("MakeupDegradation")
+bool catalogMakeup(uint32_t item) {
+    const CatItem* c = catalog(item);
+    return c && !strcmp(kCats[c->cat].name, "Makeup");
+}
+bool makeupStyle(const metaped::Worn& x) {
+    switch (x.cat) {
+    case 0xD45CC3CEu: case 0x637BC818u: case 0x0242A48Fu:  // story makeup
+    case 0x9F7CE58Fu: case 0x8CBFFD53u: case 0x424F80A0u:  // lipstick, eyeshadow, eyeliner (metaped.cpp)
+        return true;
+    }
+    return catalogMakeup(x.item);
+}
+uint32_t makeupPack(const Ped& p, const metaped::Worn& x) {
+    if (x.keyAt >= 0) return uint32_t(x.key.lo >> 32);
+    constexpr uint64_t kKitState = 0x8822848B713C385Eull;  // the state of this worn kit, 0 if unknown
+    return game::nativeOk(kKitState) ? vh::invoke<uint32_t>(kKitState, p, x.item) : 0;
+}
+
+using Makeup = std::vector<metaped::Worn>;
+struct MakeupLock {
+    uint64_t model = 0;
+    std::string owner;
+    Makeup keep, last;
+    Ped checked;             // two matching reads of this ped before restoring
+    std::vector<metaped::Component> look;
+    uint32_t activity = 0;
+    double quickUntil = 0, fullAt = 0;
+    int asks = 0;
+    Ped tried;
+    double askAt = 0, retry = 0;
+    bool remembered = false;
+};
+MakeupLock g_makeup;
+double g_makeupNext = 0;
+int g_makeupReads = 0;  // full reads by this check alone (the simulator)
+bool g_loadMakeup = true;  // only Remember Options can bring back the previous session's choice
+
+bool makeupPiece(const metaped::Worn& x) {
+    return x.item && !isBody(x.item) && (x.cat == kMakeupWear || makeupStyle(x));
+}
+bool hasMakeupPiece(const Makeup& pieces, const metaped::Worn& x) {
+    return std::any_of(pieces.begin(), pieces.end(), [&](const metaped::Worn& y) { return x.cat == y.cat && x.key.lo == y.key.lo; });
+}
+bool makeupVisible(const Ped& p) {
+    return !STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() && !CAM::IS_SCREEN_FADED_OUT() && alive(p) &&
+           !wearlook::active() && PED::IS_PED_READY_TO_RENDER(p) && metaped::canWear();
+}
+bool makeupLucia(const Ped& p) { return p == game::basePed() && game::lead() == 0; }
+bool makeupReady(const Ped& p) { return makeupVisible(p) && makeupLucia(p); }
+
+// Reuse the saved outfit format. Only read another session's keys for the same body and wardrobe, and check
+// the game's kit category before letting a piece from a file onto the ped.
+std::string makeupOwner(const Ped& p) {
+    Contents c;
+    if (!load(p, &c, nullptr, 0) || c.male != 0 || !(c.wardrobe[0] || c.wardrobe[1])) return {};
+    return util::fmt("%016llX:%016llX:%016llX", (unsigned long long)game::modelOf(p),
+                     (unsigned long long)c.wardrobe[0], (unsigned long long)c.wardrobe[1]);
+}
+void saveMakeup() {
+    g_makeup.remembered = remember::enabled();
+    std::string value;
+    if (g_makeup.remembered && !g_makeup.owner.empty() && !g_makeup.keep.empty())
+        value = g_makeup.owner + exactTokens(g_makeup.keep);
+    const std::wstring path = util::dataDir() + L"state.ini";
+    util::Ini ini;
+    ini.load(path);
+    if (ini.get("lucia_makeup") == value) return;
+    ini.set("lucia_makeup", value);
+    ini.saveSoon(path, "# Kerosene runtime state (used to get you back to your story character after a hot reload or a restart)\n");
+}
+Makeup savedMakeup(const std::string& owner) {
+    constexpr uint64_t kKitCategory = 0xDD880D8F2B9452E2ull;  // GET_KIT_CATEGORY (research/wardrobe/NOTES.md)
+    util::Ini ini;
+    if (!remember::enabled() || !ini.load(util::dataDir() + L"state.ini") || !game::nativeOk(kKitCategory)) return {};
+    const auto parts = util::split(ini.get("lucia_makeup"), ',');
+    if (parts.size() < 2 || owner.empty() || parts[0] != owner) return {};
+    Makeup out;
+    std::set<uint32_t> cats;
+    for (size_t i = 1; i < parts.size(); ++i) {
+        if (!exactToken(parts[i], &out) || out.size() != i) return {};
+        const auto& x = out.back();
+        if (!makeupPiece(x) || !cats.insert(x.cat).second || uint32_t(x.key.lo) != x.item || (x.key.hi >> 24) != 0xFF ||
+            vh::invoke<uint32_t>(kKitCategory, x.item) != x.cat) return {};
+    }
+    if (out.size() == 1 && out.front().cat == kMakeupWear) return {};
+    return out;
+}
+void forgetMakeup() {
+    g_loadMakeup = false;
+    g_makeup = MakeupLock{};
+    g_makeupNext = 0;
+    saveMakeup();
+}
+
+// Modmee's bed and shower slots (research/wardrobe/NOTES.md). A hint to check sooner only:
+// washing at a sink can leave the outfit alone, and a bed outfit can stay on after waking.
+uint32_t makeupActivity() {
+    constexpr uint64_t kActiveOutfit = 0x191BF9A5317725A0ull;
+    if (!game::nativeOk(kActiveOutfit)) return 0;
+    const uint32_t slot = vh::invoke<uint32_t>(kActiveOutfit, kLucia, FALSE);
+    return slot == 0x1116FCCBu || slot == 0xA714BF1Au ? slot : 0;
+}
+
+void makeupTick(double now) {
+    MakeupLock& m = g_makeup;
+    if (!player::state().keepMakeup) {
+        if (!m.keep.empty()) forgetMakeup();
+        return;
+    }
+    if (now < g_makeupNext) return;
+    constexpr double quick = 0.25;
+    g_makeupNext = now + 0.5;
+    const Ped p = game::me();
+    if (p != m.tried) m.retry = 0;  // a switch just after applying can hide a successful restore
+    if (!ui::settings.experimental || jobs::busy() || !makeupVisible(p) || (g_dressAt > 0 && now - g_dressAt < kBuildLands)) {
+        m.checked = Ped{};
+        return;
+    }
+    const uint32_t activity = p == m.checked ? makeupActivity() : 0;
+    if (activity != m.activity) {
+        m.activity = activity;
+        m.quickUntil = now + 2.0;
+        m.fullAt = 0;
+    }
+    if (now < m.quickUntil) g_makeupNext = now + quick;
+    // Like Body Layers, skip scanning every piece's record on a settled look. A change of pack
+    // alone needn't change a definition, so still read the keys periodically.
+    if (p == m.checked && now < m.fullAt && (m.keep.empty() || m.remembered == remember::enabled())) {
+        std::vector<metaped::Component> look;
+        if (!metaped::look(p, &look, nullptr) || look.empty()) {
+            m.checked = Ped{};
+            return;
+        }
+        if (std::equal(look.begin(), look.end(), m.look.begin(), m.look.end(),
+                       [](const auto& a, const auto& b) { return a.cat == b.cat && a.def == b.def; })) return;
+    }
+    // Only the read-only comparison can reuse the previous check. Confirm Lucia again before
+    // learning a look, asking for a piece or touching the character.
+    const uint64_t model = game::modelOf(p);
+    if (!model || (m.model && m.model != model) || !makeupLucia(p)) {
+        m.checked = Ped{};
+        return;
+    }
+    Makeup worn, live;
+    ++g_makeupReads;
+    if (!metaped::worn(p, &worn, nullptr) || worn.empty()) {
+        m.checked = Ped{};
+        return;
+    }
+    for (auto& x : worn) {
+        if (!makeupPiece(x)) continue;
+        if (std::any_of(live.begin(), live.end(), [&](const metaped::Worn& y) { return x.cat == y.cat; })) {
+            m.checked = Ped{};  // two versions of a layer during a change
+            return;
+        }
+        if (x.keyAt < 0) {
+            const uint32_t pack = makeupPack(p, x);
+            if (!pack || !metaped::pieceKey(p, x.item, &x.key, nullptr, pack) || uint32_t(x.key.lo >> 32) != pack) {
+                m.checked = Ped{};
+                return;
+            }
+            x.keyAt = 0;
+        }
+        x.key = allLods(x.key);
+        live.push_back(x);
+    }
+    if (g_loadMakeup) {
+        m.owner = makeupOwner(p);
+        m.keep = savedMakeup(m.owner);
+        m.remembered = remember::enabled();
+        g_loadMakeup = false;
+        if (!m.keep.empty()) m.model = model;
+    } else if (p != m.checked && !m.keep.empty() && !m.owner.empty() && m.owner != makeupOwner(p)) {
+        return;  // the wardrobe hasn't loaded yet or this is another save
+    }
+    if (!m.keep.empty() && m.remembered != remember::enabled()) saveMakeup();
+    const bool changed = m.last.size() != live.size() ||
+                         std::any_of(live.begin(), live.end(), [&](const metaped::Worn& x) { return !hasMakeupPiece(m.last, x); });
+    const bool newStyle = std::any_of(live.begin(), live.end(), [&](const metaped::Worn& x) {
+        return x.cat != kMakeupWear && !hasMakeupPiece(m.keep, x);
+    });
+    if (m.checked != p || changed) {
+        if (changed) m.retry = 0;  // the delay is only for the same failed restore
+        m.checked = p;
+        m.last = live;
+        m.asks = 0;
+        m.askAt = m.fullAt = 0;
+        g_makeupNext = now + (newStyle ? 1.0 : quick);  // give a new choice time to settle as before
+        return;
+    }
+    m.look.clear();
+    for (const auto& x : worn) m.look.push_back({x.cat, x.def});
+    m.fullAt = now + 2.0;
+    if (newStyle) {
+        m.model = model;
+        m.owner = makeupOwner(p);
+        m.keep = live;
+        m.retry = 0;
+        saveMakeup();
+        return;
+    }
+    if (m.keep.empty()) return;
+    // Load only missing pieces, together. Re-read everything on the next tick, even during a load. An ignored
+    // request backs off rather than replacing the saved makeup with a bare face.
+    Makeup missing;
+    for (const auto& x : m.keep)
+        if (!hasMakeupPiece(live, x) && !layerKeptOff(p, x.item)) missing.push_back(x);
+    // Some combinations have no wear piece when first seen. Keep that absence too.
+    const auto wear = [](const metaped::Worn& x) { return x.cat == kMakeupWear; };
+    const auto added = std::find_if(live.begin(), live.end(), wear);
+    const bool clearWear = added != live.end() && std::none_of(m.keep.begin(), m.keep.end(), wear);
+    if (missing.empty() && !clearWear) { m.retry = 0; return; }
+    if (now < m.retry) {
+        m.fullAt = std::min(m.fullAt, m.retry);
+        return;
+    }
+    // Check for loaded pieces sooner without repeating a load request any sooner.
+    m.fullAt = 0;
+    bool waiting = false;
+    for (const auto& x : missing)
+        if (metaped::pieceLoaded(x.key) == 0 && (now < m.askAt || (m.asks < 3 && metaped::requestPiece(x.key)))) waiting = true;
+    if (waiting) {
+        if (now >= m.askAt) { ++m.asks; m.askAt = now + 1.0; }
+        g_makeupNext = now + quick;
+        return;
+    }
+    if (clearWear) metaped::removeItem(p, added->item, nullptr);
+    for (const auto& x : missing)
+        if (metaped::pieceLoaded(x.key) == 1) metaped::wearPiece(p, x.key);
+    m.asks = 0;
+    m.tried = p;
+    m.retry = now + 15.0;
+}
+
+void removeMakeup() {
+    const Ped p = game::me();
+    if (!makeupReady(p)) return util::notify(i18n::tr("Switch to Lucia as herself first.").c_str());
+    player::state().keepMakeup = false;
+    forgetMakeup();
+    remember::changed();
+    if (jobs::busy()) return util::notify(i18n::tr("Makeup protection off. Try Remove Makeup again.").c_str());
+    failsafe::beforeChange("removing makeup");
+    jobs::post("Remove Makeup", [p] {
+        Makeup worn;
+        if (p == game::me() && makeupReady(p) && metaped::worn(p, &worn, nullptr)) {
+            for (const auto& x : worn)
+                if (makeupPiece(x)) metaped::removeItem(p, x.item, nullptr);
+            WAIT(250);
+            if (p == game::me() && makeupReady(p) && metaped::worn(p, &worn, nullptr) &&
+                std::none_of(worn.begin(), worn.end(), makeupPiece))
+                return util::notify(i18n::tr("Makeup removed").c_str());
+        }
+        util::notify(i18n::tr("Makeup protection off. Try Remove Makeup again.").c_str());
+    });
+}
+
 // UI fiber: layers taken off stay off. A look read (a few pointer reads) each time; every piece is read only when the
 // look has changed since the layers were last found off, and a removal only when a layer is really back.
 void layersTick(double now) {
@@ -4474,6 +4733,30 @@ void liveTick(double now) {
 }
 }  // namespace
 
+#if defined(KEROSENE_LAB) || !defined(_WIN32)
+// Compare a shop purchase, a preview and the finished look without assuming any one implies the other.
+void labMakeup() {
+    const Ped p = game::me();
+    if (!alive(p) || game::lead() != 0 || p != game::basePed() || wearlook::active())
+        return util::log("lab: makeup: switch to Lucia as herself");
+    Contents c;
+    std::string why;
+    if (load(p, &c, &why, 0) && c.male == 0) {
+        int n = 0;
+        for (const Owned& o : c.items) if (catalogMakeup(o.item)) {
+            util::log("lab: makeup: owned %08X worn %d %s", o.item, int(o.worn), itemLabel(o.item).c_str());
+            ++n;
+        }
+        util::log("lab: makeup: %d catalog items in Lucia's wardrobe", n);
+    } else util::log("lab: makeup: Lucia's wardrobe unavailable");
+    std::vector<metaped::Worn> worn;
+    if (!metaped::worn(p, &worn, &why)) return util::log("lab: makeup: %s", why.c_str());
+    for (const metaped::Worn& x : worn) if (x.cat == kMakeupWear || makeupStyle(x))
+        util::log("lab: makeup: live %s category %08X item %08X pack %08X key %d", x.cat == kMakeupWear ? "wear" : "style",
+                  x.cat, x.item, makeupPack(p, x), int(x.keyAt >= 0));
+}
+#endif
+
 int buildMenu() {
     int id = ui::create("Wardrobe", "wardrobe");
     int clothing = ui::create("Clothing", "wardrobe_clothing");
@@ -4568,7 +4851,14 @@ int buildMenu() {
                "by Hash, Clothing & Accessory.", [] { hashspawn::preset(hashspawn::kClothing); })
             .markNew("0.12.0");
     };
-    ui::get(body).rebuild = [](ui::Menu& m) { reload(); header(m); addCategories(m, 1); };
+    ui::get(body).rebuild = [](ui::Menu& m) {
+        reload();
+        header(m);
+        m.toggle("Disable Makeup Degradation", &player::state().keepMakeup,
+                 "Keeps Lucia's makeup on after washing or sleeping. Turn off to allow normal wear.", forgetMakeup).quietRestore().exp();
+        m.action("Remove Makeup", "Turns off makeup protection and removes Lucia's makeup.", removeMakeup).exp();
+        addCategories(m, 1);
+    };
 
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         if (g_cat < 0 || g_cat >= kCatCount) return;
@@ -4752,6 +5042,7 @@ int buildMenu() {
 void tick(double now) {
     pinTick(now);
     liveTick(now);
+    makeupTick(now);
     if (!g_keep || now < g_keepNext) return;
     g_keepNext = now + kKeepEvery;
     if (jobs::busy()) return;
@@ -4985,6 +5276,7 @@ void testApplyStoryList(const std::string& list) { applyList(list, "the test out
 void testRestoreStoryOutfit() { restoreStoryOutfit(); }
 // Body Layers (0.12.1): its rows as built now, and one selected (by its label)
 int testLayersReads() { return g_layersReads; }
+int testMakeupReads() { return g_makeupReads; }
 // body_layers.ini read again, as at the next game start: how many layers it keeps off
 int testReloadLayers() { loadLayers(); return int(g_layersOff.size()); }
 bool testLayers(std::vector<std::string>* rows, const std::string& select) {

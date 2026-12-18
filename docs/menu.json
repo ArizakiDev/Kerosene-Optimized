@@ -7908,6 +7908,8 @@
 {"label":"Nothing yet","desc":"What you spawn, wear, fit or give from Spawn by Hash shows here.","type":"info"}]},
 "m3":{"title":"Hair & Body","items":[
 {"label":"Wardrobe","desc":"this ped has no wardrobe (only the story characters do)","type":"info","info":"unavailable"},
+{"label":"Disable Makeup Degradation","desc":"Keeps Lucia's makeup on after washing or sleeping. Turn off to allow normal wear.","type":"toggle","on":false,"badge":"exp"},
+{"label":"Remove Makeup","desc":"Turns off makeup protection and removes Lucia's makeup.","type":"action","badge":"exp"},
 {"label":"Hairstyles","desc":"102 items, 0 in the wardrobe. Wearing: nothing","type":"link","info":"102","to":"m4_30"},
 {"label":"Hair Color","desc":"79 items, 0 in the wardrobe. Wearing: nothing","type":"link","info":"79","to":"m4_31"},
 {"label":"Brow Gel","desc":"5 items, 0 in the wardrobe. Wearing: nothing","type":"link","info":"5","to":"m4_32"},

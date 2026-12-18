@@ -216,6 +216,7 @@ struct State {
     float runSpeed = 1.0f;
     bool indoorSprint = false;
     int wanted = 0;
+    bool keepMakeup = false;  // Lucia, Wardrobe > Hair & Body
 };
 void initIndoorSprint(HMODULE module);
 void runBoost(const Ped& p, float mult, float dt);  // Run Speed, every frame (dt: seconds since the last call)
@@ -929,6 +930,9 @@ void tick(double now);
 void drawHud();              // Wardrobe preview: its status line
 void recoverAfterReload();   // Wardrobe preview: the camera, after an unload while it was on
 void testWear(uint32_t id);  // lab: the menu's wear path
+#if defined(KEROSENE_LAB) || !defined(_WIN32)
+void labMakeup();  // read Lucia's wardrobe and live makeup side by side
+#endif
 // Spawn by Hash (0.12.0): any piece by its item hash.
 int itemKind(uint32_t id);                    // 1 catalog piece, 2 Extra Pieces, 0 unknown to Kerosene (the game may still have it)
 std::string itemLabel(uint32_t id);           // its name, "" when Kerosene doesn't know it

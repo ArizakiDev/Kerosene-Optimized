@@ -26,6 +26,16 @@ cp -r ../../data/. "$hash_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_HASH=1 ./sim
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_HASH=2 ./sim
 )
+# Lucia's makeup and Remember Options, including a start with a different wardrobe.
+(
+makeup_run=$(mktemp -d)
+trap 'rm -rf -- "$makeup_run"' 0
+mkdir -p "$makeup_run/mods/Kerosene"
+cp -r ../../data/. "$makeup_run/mods/Kerosene/"
+KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=1 ./sim
+KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=2 ./sim
+KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=3 ./sim
+)
 # Weapons > Aim Assist (0.12.1, selebate's #29): the run, then a second start on the same folder (Remember Options).
 rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_aim/" KEROSENE_SIM_AIM=1 ./sim
