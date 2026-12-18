@@ -330,6 +330,37 @@ bool write(int who, Skill skill, Value desired) {
     Value verify;
     return read(who, skill, verify) && verify == desired;
 }
+bool readWeight(int who, int &tier) {
+    Record r;
+    uintptr_t address;
+    if (who < 0 || who > 1 || !resolve(bound[who], who, r, address))
+        return false;
+    tier = r.weight;
+    return true;
+}
+// Weight tier: the body type and the tier are one compare-and-replace over the record's two neighbouring fields, so
+// the game never sees one without the other. Weight points and the pending change are the game's own and stay.
+bool writeWeight(int who, int tier) {
+    Record r;
+    uintptr_t base;
+    const auto live = currentArena();
+    if (!arena.base || live.base != arena.base || live.size != arena.size || live.mapType != arena.mapType || who < 0 || who > 1 ||
+        tier < 0 || tier > kTopWeight || !resolve(bound[who], who, r, base))
+        return false;
+    static_assert(offsetof(Record, weight) == offsetof(Record, body) + sizeof(int));
+    const int before[2] = {r.body, r.weight};
+    const int after[2] = {std::min(16, 4 * r.strength.level + tier), tier};
+    if ((before[0] != after[0] || before[1] != after[1]) &&
+        !replaceBytes(base + offsetof(Record, body), before, after, sizeof(before)))
+        return false;
+    if (const int id = characterId(who); id >= 0) {
+        const int old = attribute(id, kAttrWeight);
+        if (old >= 0 && old <= 100)
+            setAttribute(who, id, kAttrWeight, 40 + 20 * tier);
+    }
+    int verify = -1;
+    return readWeight(who, verify) && verify == tier;
+}
 bool fitness(int who, Fitness &out) {
     out = {};
     const int id = characterId(who);

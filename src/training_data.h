@@ -27,6 +27,11 @@ struct Fitness {
 unsigned ready(double now, unsigned wanted);
 bool read(int who, Skill skill, Value &result);
 bool write(int who, Skill skill, Value desired);
+// The weight grade in the same record, 0..3 (1..4 in the menu, lightest to heaviest). Writing it sets the body type to
+// go with the strength level (Lucia's special strength keeps type 16) and the weight attribute (14) to 40 / 60 / 80 / 100.
+constexpr int kTopWeight = 3;
+bool readWeight(int who, int &tier);
+bool writeWeight(int who, int tier);
 bool fitness(int who, Fitness &out);  // false when the game gives no character attributes for `who`
 void forgetLocation();
 } // namespace training

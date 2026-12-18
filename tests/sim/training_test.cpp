@@ -156,6 +156,13 @@ void trainingTest(int phase, void (*frames)(int)) {
         assert(lucia[5] == 4 && lucia[1] == 16 && lucia[2] == 1 && lucia[6] == 0 && lucia[7] == 0);
         // 2 -> 5: two regular levels (+20); her special fifth adds nothing. Muscle 100 for the special body.
         assert(attr(1, 30) == health + 20 && attr(1, 29) == 100);
+        // Weight Tier: shows the record's tier; a new one keeps her special body type 16 and sets weight 14.
+        assert(*item("Weight Tier").i == 2 && item("Weight Tier").imax == 4);
+        set("Weight Tier", 3);
+        assert(lucia[2] == 2 && lucia[1] == 16 && lucia[5] == 4 && attr(1, 14) == 80);
+        lucia[2] = 0;  // the game moves it: the row follows
+        frames(60);
+        assert(*item("Weight Tier").i == 1);
         frames(40);  // the readout is read at most twice a second
         assert(value(page, "Max Health") == std::to_string(health + 20));
         assert(value(page, "Max Stamina") == std::to_string(stamina - 10));
@@ -201,6 +208,11 @@ void trainingTest(int phase, void (*frames)(int)) {
         assert(records[1] == 12u + records[2]);  // his top body type at his weight
         assert(attr(0, 30) == jHealth + 20 && attr(0, 31) == jStamina + 10 * (3 - jCardio) && attr(0, 29) == 100);
         const int topHealth = attr(0, 30);
+        // Jason's weight: the body type follows his strength (4 x 3 + tier), and his live ped gets weight 14 too.
+        auto jw = ui::get(jpage).items[row(jpage, "Weight Tier")];
+        *jw.i = 4;
+        jw.fn();
+        assert(records[2] == 3 && records[1] == 15 && records[5] == 3 && attr(0, 14) == 100 && simPedAttr(14) == 100);
         maxOut = ui::get(jpage).items[row(jpage, "Max Out Training")];
         maxOut.fn();  // already at the top: nothing written
         assert(attr(0, 30) == topHealth && records[5] == 3);
