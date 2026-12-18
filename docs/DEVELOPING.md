@@ -135,6 +135,17 @@ doubles every `^` in its text, so a folder like `C:\Games^1` would break; a FOR 
 first), and PowerShell is called with `-NoProfile -NonInteractive -Command` only, never `-ExecutionPolicy Bypass`
 (`release.bat` refuses it: antivirus engines flag it, and it does nothing for `-Command`).
 
+## Working alongside other mods
+
+Mods that run next to Kerosene as their own `.asi` files (not addons) can ask it two things. Find them with `GetProcAddress(GetModuleHandleW(L"Kerosene.asi"), "...")`; when Kerosene isn't loaded, or is older, the lookup returns nothing.
+
+| Export | |
+|---|---|
+| `int KeroseneMenuOpen()` | 1 while Kerosene's menu or its text box is open. A mod that acts on a button the menu also uses (the d-pad, A, Enter) can leave it alone then. |
+| `unsigned KeroseneLookChanges()` | A count that goes up each time Kerosene starts changing the look of the character you play: the Wardrobe, outfits, Body Shape, Wear Their Look, a model change. A mod that keeps its own look on the character can let a change stand when the count has moved, instead of putting its look back over the player's pick. |
+
+Both can be called from any thread.
+
 ## Research notes (what this build relies on)
 
 - Model keys are the low 64 bits of MurmurHash3_x64_128 (seed 0) of the lower-case model name: checked against

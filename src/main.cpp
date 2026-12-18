@@ -18,6 +18,14 @@ const char kerosene_version_marker[] = "KEROSENE-VERSION:" KEROSENE_VERSION_STRI
 #pragma comment(linker, "/include:kerosene_version_marker")
 #endif
 
+// For other mods loaded next to Kerosene (separate .asi files, not addons): found with
+// GetProcAddress(GetModuleHandleW(L"Kerosene.asi"), "..."). See docs/DEVELOPING.md, "Working alongside other mods".
+// KeroseneMenuOpen: 1 while Kerosene's menu or its text box is open, so a mod can leave buttons the menu uses alone.
+// KeroseneLookChanges: goes up each time Kerosene starts changing the look of the character you play (Wardrobe, outfits,
+// Body Shape, Wear Their Look, model changes), so a mod that keeps a look on can let that change stand.
+extern "C" __declspec(dllexport) int KeroseneMenuOpen() { return ui::isOpen() || ui::textInputActive() ? 1 : 0; }
+extern "C" __declspec(dllexport) unsigned KeroseneLookChanges() { return failsafe::lookChanges(); }
+
 namespace {
 // ---- Per-frame timings (0.11.1, settings.ini perf_log=1) -------------------------------------------------------------
 // What each of Kerosene's per-frame steps costs on the game's script thread, logged every 10 s (ViceHook.log, "perf:"):

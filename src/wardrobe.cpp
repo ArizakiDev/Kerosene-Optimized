@@ -3082,7 +3082,7 @@ void wearSlot(int slot) {
     Ped q;
     std::string who;
     if (!liveReady(&q, &who)) return;
-    if (g_liveMode == Live::Self) keepOff("you changed into an outfit");
+    if (g_liveMode == Live::Self) keepOff("you changed into an outfit"), failsafe::lookChanging();
     else stateOf(q).keep = g_liveKeep = false;
     const Outfit o = s.o;
     const int press = ++g_outfitPress;  // only the newest outfit press is put on (applyList)

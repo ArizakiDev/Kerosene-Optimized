@@ -1040,6 +1040,8 @@ void testArmReset();  // the simulator: forget a first press and a running reset
 namespace failsafe {
 void tick(double now);                    // UI fiber, every frame: a look every few seconds until each lead's point is taken, then nothing
 void beforeChange(const char* what);      // any fiber: a change to the lead you play is about to happen (the first one is kept before)
+void lookChanging();                      // any fiber: Kerosene is about to change the look of the character you play (counted)
+unsigned lookChanges();                   // how many such changes Kerosene has started this session (KeroseneLookChanges)
 int health(const Ped& p, int w);          // lead w (1 Jason, 0 Lucia) on p: 1 head and body there, 0 missing, -1 can't tell now
 bool broken();                            // the lead you play has no head or no body
 void repair(int w, const Ped& p);         // worker: the head and body back on (by key, else their own look 0), bounded
