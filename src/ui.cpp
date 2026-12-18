@@ -2288,11 +2288,20 @@ const PadButton kPadButtons[] = {
     {0x0004, "Left", "Left", "Left", "Left"}, {0x0008, "Right", "Right", "Right", "Right"},
 };
 int bitCount(int m) { int n = 0; for (; m; m &= m - 1) ++n; return n; }
-bool validCombo(int c) { return c > 0 && c <= 0xFFFF && bitCount(c) == 2; }
+// 0.13.1: one button on its own (X, Y, a shoulder, a stick click, the d-pad, View) is a "combo" too; not A, B or Menu
+// (the menu's select and back, and the game's pause menu), nor LT or RT (analog, never kept from the game: every shot
+// would run it). Its button is then the hotkey's: the game doesn't get it (padGuard).
+constexpr int kNoSingle = 0x1000 | 0x2000 | 0x0010 | kPadLT | kPadRT;
+bool validCombo(int c) {
+    if (c <= 0 || c > 0xFFFF) return false;
+    const int n = bitCount(c);
+    return n == 2 || (n == 1 && !(c & kNoSingle));
+}
 WORD g_comboFresh = 0;  // 0.13.0: the combos whose two buttons went down within the window, this frame (padGuard)
 bool comboPressed(int c) {
     const WORD live = WORD(g_padNow & ~g_padSwallow);
     if (!validCombo(c) || (live & c) != c || (g_padPrev & c) == c) return false;
+    if (bitCount(c) == 1) return true;  // one button: no second to wait for
     // A combo is two buttons pressed together, not one held for gameplay and another pressed later (R1 held in cover,
     // then Left): the second has to come within the window of the first.
     return settings.padWindow <= 0 || (g_comboFresh & c) == c;
@@ -2344,6 +2353,10 @@ bool reservedPad(int combo, std::string* who) {
     return false;
 }
 bool captureLonePad() { return g_capturing && g_capLone; }
+bool padCombosClash(int a, int b) {  // the same combo, or one button on its own that's part of the other
+    if (a <= 0 || b <= 0) return false;
+    return a == b || ((a & b) && (bitCount(a) == 1 || bitCount(b) == 1));
+}
 bool padComboHeld(int combo) { return validCombo(combo) && (WORD(g_padNow & ~g_padSwallow) & combo) == combo; }
 bool padComboPressed(int combo) { return !textInputActive() && !g_capturing && comboPressed(combo); }
 // A hotkey's key, or its pad combo, went down this frame. A combo with a button the open menu moves with (the d-pad, A,
@@ -2441,7 +2454,8 @@ static void captureTick(double now) {
             g_captured = kPadCaptured | g_capFirst | lowest(WORD(fresh & ~g_capFirst));
         } else if (g_capFirst && !(live & g_capFirst)) {
             if (g_capFirst == 0x2000 && !live) g_captured = 0;  // B alone: cancel
-            else g_capLone = true;
+            else if (!live && validCombo(g_capFirst)) g_captured = kPadCaptured | g_capFirst;  // 0.13.1: one button alone
+            else g_capLone = true;  // A or Menu alone: hold it and press another
             g_capFirst = 0;
         }
     }
@@ -2622,6 +2636,10 @@ void padGuard(bool reading, double now) {
             for (int i = 0; i < n; ++i) {
                 if (!(combos[i] & bit)) continue;
                 const WORD other = WORD(combos[i] & ~bit);
+                if (!other) {  // 0.13.1: a hotkey on this one button: it's the hotkey's, never handed to the game
+                    chord = true;
+                    continue;
+                }
                 int y = 0;
                 while (y < 15 && !(other & (1u << y))) ++y;
                 const bool otherNew = (fresh & other) != 0;
