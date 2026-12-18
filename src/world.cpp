@@ -292,6 +292,7 @@ void reset() {
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
     if (std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); }
     weather::reset();
+    restricted::off();
 }
 
 // 0.11.0: World holds Time & Weather (on the main menu before), and its own rows are grouped: Clear Area with its
@@ -358,6 +359,8 @@ int buildWorld(int timeM) {
                 "open as if unlocked. Stand by the vault door first. Game build 1.0.2.1 only.",
                 [] { vault::openNearest(); })
         .markNew("0.13.2");
+                [] { revealMap(); });
+    restricted::addItems(id);
     return id;
 }
 

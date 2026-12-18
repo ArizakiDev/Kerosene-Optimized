@@ -616,6 +616,29 @@ marked **N/A**, and say what to use instead.
   look from Wear Their Look holds them (then they are kept with the look). Not yet checked in game.
 - Wearing Now (0.13.1): pieces the game builds into the body show as Not removable and can't be taken off; the head, eyes,
   teeth, skin and body layers are counted, never listed.
+- No Restricted Areas (EXP, World > Restricted Areas): 1.0.2.1 only. Tried in game around a story house, its rooms and
+  stairs; clubs, shops and other venues not yet (a venue's own script may still take your gun away). While Use
+  Weapons is on, every limit of the player's area-lock words is lifted, not only the combat ones; while Attack Anyone is on, peds can be hurt by anyone, not only by you (their immunity checks don't say who the attacker is). A ped you
+  aim at or shoot loses its protections for good (the game may set them again later), even after the option is off.
+  Spare Story Characters spares the other lead and your group, not every mission ally. Throwing can start slowly in a
+  room, and a tenant can take more shots than a passer-by (150 health, and some hits do little near the end). Another
+  mod that hooks the same routines (bbc-mods' Free Combat) changes their first bytes: those checks are skipped and
+  ViceHook.log names them.
+  A tenant or story character you hurt or kill is muted (its lines were written for a friendly scene): the line it is
+  saying is cut, and so is any line it starts while muted; street peds aren't. Each cut comes up to a tenth of a second
+  late, so the start of a line can still be heard. Whether this also silences a hurt ped's pain sounds isn't known yet.
+  Fighting them: the IsFriendly call that gives melee its target is also asked a few times a second outside melee,
+  and what else it decides isn't known. Tried with fists, grapples and a knife on two tenants. Locking on still gives
+  the game's social options (taunt, defuse) rather than a fight: attack without locking on, as with any ped that
+  isn't hostile. With Spare Story Characters off, Jason or Lucia (whoever you aren't) can be shot and hit by a thrown
+  knife (the game takes relationship points for it), and punched and fought too, except while with you through the
+  game's meet-up: then the game never makes the other lead your melee target while alive, even once hurt (not his
+  flags, nor the friendly, group or lead checks, nor his protection; tried in the lab). Tried with Jason. Once hurt he
+  is muted like a tenant until the option goes off (or Attack Anyone does).
+  Its parts' switches (Use Weapons, Attack Anyone, Steal Cars) are split by what each check was seen
+  doing in the lab: each one alone isn't tried in game yet. With Use Weapons off and Attack Anyone on, guns may stay
+  put away in the rooms (only the melee inputs are kept from the game's disables); with Attack Anyone off, a street ped in the neighbourhood may stay
+  out of reach of your gun as well.
 - Fix Game Weather's lag (0.13.1, #255): fixed in code, not yet seen in game. If it still lags, ViceHook.log has
   "weather fix: a pass took X ms" for any pass over 3 ms.
 - Fix Game Weather (0.13.0, EXP): 1.0.2.1 only (later builds have Rockstar's own fix; it says so and stays off), and
