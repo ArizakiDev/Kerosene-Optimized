@@ -359,7 +359,6 @@ int buildWorld(int timeM) {
                 "open as if unlocked. Stand by the vault door first. Game build 1.0.2.1 only.",
                 [] { vault::openNearest(); })
         .markNew("0.13.2");
-                [] { revealMap(); });
     restricted::addItems(id);
     return id;
 }
