@@ -7298,6 +7298,14 @@ int main() {
             CHECK(alive2 == 2 && alive3 == 1, "Placed lists them; Delete removes the one selected (%zu -> %zu)", alive2, alive3);
             tap(VK_ESCAPE); frames(3);
             CHECK(!spooner::browserShown() && spooner::active(), "Esc closes the browser, Spooner Mode stays on");
+            tap('V'); frames(60);  // spawn another frozen cone, selected outside the browser
+            const int wakes = countCalls("ACTIVATE_PHYSICS");
+            tap('F'); frames(5);
+            CHECK(countCalls("ACTIVATE_PHYSICS") > wakes, "F wakes a placed object without another drag");
+            const int afterRelease = countCalls("ACTIVATE_PHYSICS");
+            tap('F'); frames(5);
+            CHECK(countCalls("ACTIVATE_PHYSICS") == afterRelease, "freezing the object leaves physics asleep");
+            tap(VK_DELETE); frames(10);
             hold('W', 0.5);
             CHECK(std::hypot(g_camPos[0] - camX, g_camPos[1] - camY) > 1.f, "closed: W flies again");
             tap(VK_F6); frames(10);
