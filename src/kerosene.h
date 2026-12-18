@@ -843,6 +843,9 @@ void becomeInLook(uint64_t model, int index);     // worker fiber: you become `m
 void becomeCopyOf(const Ped p);                            // worker fiber: you become a copy of p (its model and outfit); p stays
 int testPedLastLook(const Ped& p);          // the look Kerosene last put on it (-1 none since)
 std::string testStoryOutfit();                         // what Save Current As Outfit saves for Jason / Lucia
+void testClothesOnly(bool on);                          // Clothes Only switched (simulator), kept in outfits.ini as the row does
+bool testClothesOnlyRead();                             // Clothes Only read again from outfits.ini, as at the next start
+void clothesOnlyRow(ui::Menu& m);                       // the Clothes Only row (Saved NPCs): one switch for every outfit list
 void testApplyStoryList(const std::string& list);      // Wear Outfit with that list (posts the job)
 void testRestoreStoryOutfit();                         // Restore Story Outfit (posts the job)
 // The restore failsafe's side (failsafe.cpp, 0.12.0).
