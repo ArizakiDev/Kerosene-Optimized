@@ -163,6 +163,11 @@ void trainingTest(int phase, void (*frames)(int)) {
         lucia[2] = 0;  // the game moves it: the row follows
         frames(60);
         assert(*item("Weight Tier").i == 1);
+        // Lock Current Weight: holds tier 1 (index 0) when the game moves it, body type kept with it.
+        flip("Lock Current Weight");
+        lucia[2] = 2;
+        frames(100);
+        assert(lucia[2] == 0 && lucia[1] == 16 && *item("Weight Tier").i == 1);
         frames(40);  // the readout is read at most twice a second
         assert(value(page, "Max Health") == std::to_string(health + 20));
         assert(value(page, "Max Stamina") == std::to_string(stamina - 10));
@@ -230,6 +235,8 @@ void trainingTest(int phase, void (*frames)(int)) {
         assert(value(root, "Jason") == "4 / 4 / 4" && value(root, "Lucia") == "5 / 4 / 4");
     } else {
         assert(*item("Lock Current Cardio").b && *item("Lock Current Focus").b && !*item("Lock Current Strength").b);
+        // The weight lock from session 1 is kept in training.ini and puts her tier 1 back on the fresh record.
+        assert(*item("Lock Current Weight").b && lucia[2] == 0 && *item("Weight Tier").i == 1);
         // Max Out in session 1 moved the locked cardio to level 4 with no progress; focus was already at 4 and kept its 87.
         assert(lucia[8] == 3 && lucia[9] == 0 && lucia[10] == 0 && lucia[11] == 3 && lucia[12] == 87);
         flip("Lock Current Cardio");
