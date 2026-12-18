@@ -834,6 +834,7 @@ void recoverStuckFall(const Ped& p, double now) {
 }  // namespace
 
 State& state() { return S; }
+bool isRidingBike(const Ped& p) { return ridingBike(p); }
 
 // Super Jump (Player; 0.11.0, from Gamen0ut's pull request #67). No super-jump native in this build (only IS_PED_JUMPING, TASK_JUMP), so the jump is the game's own
 // and Kerosene shapes it (all of it found in game on 1.0.2.1 under larp, 2026-12-10, from per-frame logs):

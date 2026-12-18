@@ -275,7 +275,10 @@ std::string modelDesc(const models::Model& m) {
 constexpr uint64_t kGetModelDimensions = 0x2FAB58182347222Aull;
 constexpr float kGap = 1.2f;  // clear space kept between two vehicles' boxes
 
-struct Footprint { float halfLen = 2.6f, halfWid = 1.15f, bottom = 1.0f; };  // bottom: origin height above the model's lowest point
+struct Footprint {
+    float halfLen = 2.6f, halfWid = 1.15f, bottom = 1.0f;
+    Vector3 lo{-1.15f, -2.6f, -1.f}, hi{1.15f, 2.6f, 1.5f};
+};
 struct Box { float x, y, z, heading, halfLen, halfWid; };
 struct Spot { Vector3 pos; float heading = 0.f; float ground = 0.f; bool level = false; };
 
@@ -298,6 +301,8 @@ Footprint footprint(uint64_t key) {
         f.halfWid = std::max(std::fabs(mn[0]), std::fabs(mx[0]));
         f.halfLen = std::max(std::fabs(mn[1]), std::fabs(mx[1]));
         f.bottom = -mn[2];
+        f.lo = game::vec(mn[0], mn[1], mn[2]);
+        f.hi = game::vec(mx[0], mx[1], mx[2]);
     }
     if (reported < 3) {  // enough to see in ViceHook.log whether the game answers
         ++reported;
@@ -877,6 +882,12 @@ std::string placementProbe(const std::string& model) {
 }
 
 float baseHeight(const Entity& v) { return footprint(game::modelOf(v)).bottom; }
+
+void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi) {
+    const Footprint f = footprint(game::modelOf(v));
+    lo = f.lo;
+    hi = f.hi;
+}
 
 int buildSpawner() {
     int id = ui::create("Vehicle Spawner", "vehicle_spawner");
