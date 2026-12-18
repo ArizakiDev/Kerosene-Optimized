@@ -206,6 +206,7 @@ void uiMain() {
     }
     started = true;
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
+    player::initIndoorSprint(g_module);
     srand(GetTickCount());
     settingsm::load();
     {

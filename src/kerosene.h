@@ -214,8 +214,10 @@ struct State {
     float jumpHeight = 5.0f;                      // metres a super jump reaches
     bool explosiveLanding = false;                // a super jump lands with a blast, bigger the higher it's set (0.12.1, #138)
     float runSpeed = 1.0f;
+    bool indoorSprint = false;
     int wanted = 0;
 };
+void initIndoorSprint(HMODULE module);
 void runBoost(const Ped& p, float mult, float dt);  // Run Speed, every frame (dt: seconds since the last call)
 State& state();
 void applyOffs(const State& before);  // switch off, once, what was on in `before` but is off now
