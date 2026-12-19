@@ -267,6 +267,7 @@ void uiMain() {
                 spooner::recoverAfterReload();
                 spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
+                wardrobe::recoverAfterReload();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
@@ -341,6 +342,7 @@ void uiMain() {
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
+            PERF("wardrobe::drawHud", wardrobe::drawHud());
             PERF("visuals::draw", visuals::draw());
             PERF("mapesp::draw", mapesp::draw());
             PERF("aimassist::draw", aimassist::draw());

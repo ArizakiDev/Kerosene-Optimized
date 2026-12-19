@@ -362,6 +362,7 @@ int currentRow();         // the row the cursor is on in the current page (-1: n
 // come from your keyboard layout (ViceHook's keyToText: Shift, AltGr), else the plain US keys. While it's open no key
 // reaches the game, Kerosene's hotkeys and bindings, or another mod reading the game window's key messages, and keys
 // held when it closes (the Enter or Esc that closed it) stay kept until they're let go.
+int currentRow();         // the row the cursor is on in the current page (-1: no page); the Wardrobe preview
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();
 // 0.13.0: a text box typed into in place (Search All): the page stays in view and works while you type. onChange

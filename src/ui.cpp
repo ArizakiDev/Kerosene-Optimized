@@ -1383,6 +1383,7 @@ static void refreshThemeLists(const std::vector<std::string>& names) {
 int currentMenu() { return g_nav.empty() ? -1 : g_nav.back().menu; }
 int currentRow() { return g_nav.empty() ? -1 : g_nav.back().sel; }
 std::function<bool(int menu, int row)> rowMarked;
+int currentRow() { return g_nav.empty() ? -1 : g_nav.back().sel; }
 std::string pageName(int id) {
     if (id < 0 || id >= int(g_menus.size())) return std::string();
     const Menu& m = g_menus[size_t(id)];
