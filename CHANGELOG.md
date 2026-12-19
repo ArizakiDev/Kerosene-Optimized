@@ -6,15 +6,17 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
 
-## 0.14.13-alpha (2026-12-18)
+## 0.14.13-alpha (2026-12-19)
 
-**Up to date with Kerosene 0.13.5-alpha.**
+**Up to date with Kerosene 0.14.0-alpha, with the open pull requests merged on top.**
 
 Added
 - **Polish** translation brought up to date (An0th3r, #22).
 - **Everything in upstream 0.12.0 to 0.13.5:** the Workshop, Theme Studio, HUD widgets and addon API 1.3, Search All and Favorites, Spawn by Hash, Item Spawner, Spooner and Sandbox, Customize Weapons, Aim Assist, Training Levels, Body Layers, Wear by Hash and more (see the entries below).
 - **Unlimited Bag add-on** for Vodka, an optional example in `examples/unlimited-bag-addon` (An0th3r, #24). Off by default.
 - **More community pull requests from the original repository**, merged with the fork's features: Sprint Indoors (#296), Open Nearest Vault (#226), No Restricted Areas (#290), Auto Drive follows the GPS route (#229), vehicle doors (#243), Armour parts for any vehicle (#262), Fill and Infinite Consumables (#236), Wardrobe Add All (#223) and Anywhere (#206), Step Ahead/Up/Down (#201), Boost Speed and Throw (#175), Clothes Only outfits (#313), Lock Current Weight (#311), electric KERS boost (#284), pad hotkeys on a single button (#283), mod exports (#239), selected_arrow theme colour (#228), Italian (#204), Turkish (#199) and Chinese (#259) translations.
+- **Every other open pull request from the original repository**, merged: Body Shape Body Volume and garment auto-fit (#190), ScooterBros vehicle previews (#257), Vehicle & Transportation (#330), Never Hungry (#328), LED lights and underglow (#324), Private Parts wardrobe page (#323), traffic and engine-power fixes (#320, #321), Clothes Only outfits (#313), Surface Grip (#302), Stream Deck (#170), Install Update (#198), Max Out Training (#264), Noclip speed keys (#171), Speedometer analog dial (#167), Wardrobe preview and Keep In Save (#159), native picture previews (#151), plus the translation pull requests (#164).
+
 
 Fixed
 - **Game Workouts on Vodka** found no character on some sessions; it now follows the story character map (An0th3r, #23).
@@ -25,7 +27,6 @@ Changed
 - **Upstream's versions** of Aim Assist, Training Levels, Spooner, BuckMe and the Wardrobe replace ours, which came from the same pull requests.
 
 Removed
-- **Wardrobe previews, Keep In Save, saved clothing pieces and the in-place Wearing Now** (#159, #74, #83): the Wardrobe is now upstream's, which does not have them yet.
 - **Spooner scenes** and our own Aimbot: upstream's Spooner and Aim Assist replace them.
 
 ## 0.14.12-alpha (2026-12-13)
