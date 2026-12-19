@@ -1007,6 +1007,8 @@ bool counts(const Ped& p, std::unordered_map<uint32_t, int>* out, int* nodes = n
 // Vehicle pictures (vpreview.cpp, 0.13.0): the game's own picture of the selected vehicle, in a card beside the menu.
 namespace vpreview {
 void init();        // registers the picture cards
+void drawPhone(double now);
+void init();        // registers the card for vehicle rows
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
 }

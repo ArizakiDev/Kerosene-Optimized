@@ -15,6 +15,8 @@
 #include "kerosene.h"
 #include "picture_keys.h"
 #include "extra_picture_keys.h"
+#include "scooter_focus.h"
+#include "scooter_records.h"
 #if __has_include("ttpf.h")
 #include "ttpf.h"
 #else  // (while ttpf.cpp is being written: no pictures)
@@ -36,6 +38,7 @@ inline bool decode(uint64_t, Picture*, int, std::string*) { return false; }
 #include <cwctype>
 #include <condition_variable>
 #include <deque>
+#include <cstring>
 #include <map>
 #include <mutex>
 #include <thread>
@@ -420,11 +423,8 @@ bool picture(uint64_t key, ui::Card* c, bool icon, bool vehicle = false) {
 }
 
 // The card for a vehicle row (ui::cardFor "vehicle": "<model key>|<setup>").
-bool fill(const std::string& id, ui::Card* c) {
-    const size_t bar = id.find('|');
-    const uint64_t key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
-    const models::Model* m = models::find(models::VEHICLES, key);
-    if (!m || !ui::settings.pictures) return false;
+bool fillVehicle(const models::Model* m, ui::Card* c) {
+    if (!m) return false;
     // the name is the row's (a version's own name too); tags: its category, then its spawn code
     if (!picture(ttpf::name64(textureName(m->name)), c, false, true)) return false;
     if (!m->category.empty()) c->tags.push_back(i18n::name("category", m->category, m->category));
@@ -444,7 +444,106 @@ auto mapped(const picture_keys::Binding (&rows)[N], size_t digits, bool icon) {
         return picture(key, c, icon);
     };
 }
+
+bool fill(const std::string& id, ui::Card* c) {
+    if (!ui::settings.pictures) return false;
+    const size_t bar = id.find('|');
+    const uint64_t key = strtoull(id.substr(0, bar).c_str(), nullptr, 16);
+    const models::Model* m = models::find(models::VEHICLES, key);
+    return fillVehicle(m, c);
+}
+
+#ifdef _WIN32
+bool readStory(uintptr_t p, void* dest, size_t size) {
+    SIZE_T got = 0;
+    return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<const void*>(p), dest, size, &got) && got == size;
+}
+scooter::Arena storyArena() {
+    const uintptr_t image = reinterpret_cast<uintptr_t>(getGameBase());
+    scooter::Arena a{};
+    if (!image || !readStory(image + 0xabce178, &a.base, sizeof(a.base)) ||
+        !readStory(image + 0xabce1b0, &a.size, sizeof(a.size)) || !a.valid()) return {};
+    for (uintptr_t p = a.base; p < a.base + a.size;) {
+        MEMORY_BASIC_INFORMATION r{};
+        if (!VirtualQuery(reinterpret_cast<const void*>(p), &r, sizeof(r)) || r.State != MEM_COMMIT ||
+            (r.Type != MEM_PRIVATE && r.Type != MEM_MAPPED) ||
+            (r.Protect != PAGE_READWRITE && r.Protect != PAGE_WRITECOPY)) return {};
+        const uintptr_t next = uintptr_t(r.BaseAddress) + r.RegionSize;
+        if (next <= p) return {};
+        p = next;
+    }
+    return a;
+}
+#if defined(_MSC_VER)
+#include "scooter_render.inl"
+#endif
+#endif
 }  // namespace
+
+
+// A new card on every frame: scrolling can never reuse the previous vehicle's
+// texture while the background worker decodes the next one.
+void drawPhoneVehicle(uint64_t key) {
+    if (!key || ui::hidden() || ui::isOpen() || !ui::settings.scooterPreview) return;
+    const auto* model = models::find(models::VEHICLES, key);
+    ui::Card card;
+    if (!fillVehicle(model, &card)) return;
+    card.title = models::vehicleName(*model);
+    ui::drawPhoneCard(card);
+}
+
+void drawPhone(double now) {
+#ifdef _WIN32
+    static scooter::Focus focus;
+    static double wake = 0;
+    static uint64_t previous = 0;
+    if (now < wake) return;
+    if (!ui::settings.scooterPreview || ui::hidden() || ui::isOpen() || getGameVersion() != KEROSENE_GAME_BUILD ||
+        !game::me().valid() || STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) {
+        focus.reset();
+#if defined(_MSC_VER)
+        owned::cancel();
+#endif
+        previous = 0;
+        wake = now + .10;
+        return;
+    }
+    const bool up = !focus.bound() && PED::IS_PED_RUNNING_MOBILE_PHONE_TASK(game::me(), FALSE);
+    const uint64_t key = focus.poll(storyArena(), readStory, now, up);
+    wake = now + ((up || focus.bound()) ? 0 : .055);
+    if (key != previous) {
+        const auto* m = key ? models::find(models::VEHICLES, key) : nullptr;
+        util::log("ScooterBros: %s", m ? m->name.c_str() : (key ? "unknown model" : "hidden"));
+        previous = key;
+    }
+#if defined(_MSC_VER)
+    if (key && ui::settings.scooterImage == 1 && start()) {
+        const auto* model = models::find(models::VEHICLES, key);
+        if (model) {
+            const int tex = owned::lookup(focus.identity(), model->name, now);
+            if (tex >= 0) {
+                ui::Card card;
+                card.tex = tex;
+                card.aspect = 2.f;
+                card.title = models::vehicleName(*model);
+                if (!model->category.empty())
+                    card.tags.push_back(i18n::name("category", model->category, model->category));
+                card.tags.push_back(model->name);
+                ui::drawPhoneCard(card);
+                return;
+            }
+            if (owned::awaitingTile(now))
+                return;
+        } else
+            owned::cancel();
+    } else
+        owned::cancel();
+#endif
+    drawPhoneVehicle(key);
+#else
+    (void)now;
+#endif
+}
 
 bool* enabled() { return &ui::settings.pictures; }  // Settings > Appearance > Picture Previews (saved there)
 void init() {
@@ -513,5 +612,8 @@ void shutdown() {
         g_stop = true;
     }
     g_cv.notify_all();
+#if defined(_WIN32) && defined(_MSC_VER)
+    owned::changed.notify_all();
+#endif
 }
 }  // namespace vpreview

@@ -1,3 +1,4 @@
+#include <fstream>
 #include <thread>
 #include <mutex>
 #include <sstream>
@@ -2716,16 +2717,90 @@ static int simCreatePx(const uint32_t* px, int w, int h) {
     return int(g_texPaths.size() - 1);
 }
 static BOOL simSetPx(int, const uint32_t*, int, int) { return TRUE; }
+namespace vpreview { void drawPhoneVehicle(uint64_t); bool* enabled(); }
+namespace settingsm { void load(); }
 static int vpicRun() {
     const char* store = getenv("KEROSENE_SIM_TTPF");
     if (!store || !fopen(store, "rb")) { printf("vehicle pictures: no store (KEROSENE_SIM_TTPF): skipped\n0 passed, 0 failed\n"); return 0; }
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
-    for (const char* m : {"banshee", "lazer", "baletrailer", "comet7"}) g_vehKeys.insert(mkey(m));
+    for (const char* m : {"banshee", "lazer", "baletrailer", "comet7", "tempesta", "emerus", "elegy", "growler", "thrax", "schafters"}) g_vehKeys.insert(mkey(m));
     simVhExports()["createTextureFromPixels"] = reinterpret_cast<FARPROC>(&simCreatePx);
     simVhExports()["setTexturePixels"] = reinterpret_cast<FARPROC>(&simSetPx);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
+    if (getenv("KEROSENE_SIM_SCOOTER")) {
+        CHECK(!ui::isOpen(), "phone card with the trainer closed");
+        CHECK(mkey("tempesta") == 0xc5dfeb180225a12aULL, "focus key matches Tempesta");
+        auto phoneImage = [](uint64_t id) {
+            g_drawOut = tmpfile();
+            vpreview::drawPhoneVehicle(id);
+            rewind(g_drawOut);
+            char line[512]; bool left = false;
+            while (fgets(line, sizeof line, g_drawOut)) {
+                float x, y, w, h, opacity;
+                if (sscanf(line, "I mem:512x256 %f %f %f %f %f", &x, &y, &w, &h, &opacity) == 5)
+                    left = std::fabs(x - 31.f / 1920.f) < .001f && x + w < .31f &&
+                           std::fabs(w - .25875f) < .001f && std::fabs(h - .23f) < .001f &&
+                           std::fabs(y + h * .5f - .43f) < .001f && opacity > .95f;
+            }
+            fclose(g_drawOut);
+            g_drawOut = nullptr;
+            return left;
+        };
+        for (auto name : {"tempesta", "emerus", "growler", "elegy", "thrax", "schafters"}) {
+            const size_t before = g_pxSizes.size();
+            bool visible = false;
+            for (int i = 0; i < 250 && !visible; ++i) {
+                visible = phoneImage(mkey(name));
+                if (!visible) { frames(1); std::this_thread::sleep_for(std::chrono::milliseconds(2)); }
+            }
+            CHECK(visible && g_pxSizes.size() > before, "phone: new 512x256 picture on left for %s", name);
+        }
+        CHECK(!phoneImage(0) && !phoneImage(0xFFFFFFull), "no stale image for a closed app or unknown model");
+        CHECK(phoneImage(mkey("tempesta")), "Tempesta instantly available when scrolling back");
+        CHECK(!phoneImage(mkey("baletrailer")), "no stale image for a trailer");
+        const auto tempesta = mkey("tempesta");
+        CHECK(phoneImage(tempesta), "ScooterBros defaults to on without a settings entry");
+        tap(VK_F7); frames(12);
+        CHECK(open("Settings") && open("Appearance") && selectRow("Picture Previews", 40), "find spawner pictures");
+        tap(VK_DOWN); frames(3);
+        CHECK(ui::testSelectedLabel()=="ScooterBros Preview", "phone toggle immediately below Picture Previews");
+        tap(VK_RETURN); frames(3);
+        tap(VK_F7); frames(16);
+        CHECK(!ui::isOpen() && !phoneImage(tempesta) && *vpreview::enabled(), "phone off leaves spawner pictures enabled");
+        auto written = [](const char* entry) {
+            std::ifstream f(g_root + "mods/Kerosene/settings.ini");
+            std::string line;
+            while (std::getline(f,line)) if (line==entry || line==std::string(entry)+"\r") return true;
+            return false;
+        };
+        CHECK(written("scooterbros_preview=0"), "disabled state saved");
+        CHECK(written("scooterbros_own_image=0"), "fresh settings default to Example Pictures");
+        tap(VK_F7); frames(12);
+        for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
+        CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Preview", 40), "find phone toggle again");
+        tap(VK_RETURN); frames(3);
+        tap(VK_F7); frames(16);
+        CHECK(written("scooterbros_preview=1") && phoneImage(tempesta), "enabled state saved and picture restored");
+        tap(VK_F7); frames(12);
+        for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
+        CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Images", 40), "find phone image source");
+        tap(VK_RIGHT); frames(3);
+        CHECK(written("scooterbros_own_image=1") && written("scooterbros_preview=1") && *vpreview::enabled(),
+              "selecting My Vehicles leaves both switches alone");
+        tap(VK_F7); frames(16);
+        *vpreview::enabled()=false;
+        CHECK(phoneImage(tempesta), "phone preview independent of spawner pictures");
+        settingsm::load();
+        CHECK(*vpreview::enabled() && phoneImage(tempesta), "reload saved choices");
+        tap(VK_F7); frames(12);
+        for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
+        CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Images", 40), "image source after reload");
+        tap(VK_LEFT); frames(3);
+        CHECK(written("scooterbros_own_image=0") && *vpreview::enabled(), "return to examples independently");
+        tap(VK_F7); frames(16);
+    }
     tap(VK_F7); frames(10);
     printf("== 0.13.0 Vehicle Pictures\n");
     auto pictureFor = [](const char* search, const char* row) {

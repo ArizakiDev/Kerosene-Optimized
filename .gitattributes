@@ -9,3 +9,4 @@ Makefile text eol=lf
 *.mp4 binary
 *.ttf binary
 *.otf binary
+data/ScooterRender/catalog.json text eol=lf linguist-generated=true

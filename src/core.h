@@ -397,6 +397,7 @@ int selected();                   // the selected row of the current page, -1 if
 // loading true: the picture is on its way (the card draws a loading shimmer). From kipavy's side card
 // (pull request #221).
 struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; };  // title "": the row's name
+void drawPhoneCard(const Card& c);
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
 // Shared by the standard menu and Spooner's free-camera browser.
 void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
@@ -489,6 +490,8 @@ struct Settings {
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
     bool warnings = false;      // 0.13.1: warning and error notifications on screen (off: in ViceHook.log only)
+    int scooterImage = 0; // 0: Example Pictures, 1: My Vehicles (optional local renderer)
+    bool scooterPreview = true; // phone vehicle list and request page, independent of the menu cards
     bool pictures = true;       // picture previews beside the menu (0.13.0: the vehicles' own pictures)
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload

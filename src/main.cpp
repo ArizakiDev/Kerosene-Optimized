@@ -357,6 +357,8 @@ void uiMain() {
             bool tachometer = false;  // #211: Drivetrain & Sound's tachometer takes the speedometer's place while it shows
             PERF("drive::draw", tachometer = drive::draw());
             if (!tachometer) PERF("speedometer::draw", speedometer::draw());
+            PERF("speedometer::draw", speedometer::draw());
+            PERF("vpreview::drawPhone", vpreview::drawPhone(now));
             wine::frame(now, ui::takeDrew());  // Gamescope: the overlay's last picture cleared (#38)
             PERF("mapesp::draw", mapesp::draw());      // Map ESP markers and their edge hints
             PERF("speedometer::draw", speedometer::draw());
