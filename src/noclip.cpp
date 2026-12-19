@@ -233,8 +233,6 @@ void off() {
 void toggleRow(ui::Menu& m) {
     loadPrefs();
     m.toggle("Noclip", &g_want,
-             "Fly through anything, on foot or in a vehicle. WASD moves where you look, Space / Ctrl up and down, "
-             "Shift fast. Turn it off to drop where you are.",
              "Fly through anything, on foot or in a vehicle (the vehicle comes with you). You and your vehicle turn "
              "see-through; switch it off and you're released right where you are. WASD move (where the camera looks), "
              "Space/E up, Ctrl/Q down, Shift fast, Alt slow, Num +/- speed. Pad: left stick, triggers. Hotkey: "

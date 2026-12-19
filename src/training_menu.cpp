@@ -440,8 +440,6 @@ int buildMenu() {
                                 "Keep this weight tier between sessions. Changing the tier here updates what's kept.",
                                 [who] { toggleWeight(who); });
                 }
-                m.action("Max Out Training", "Strength, cardio and focus to level 4, the highest workouts give. Max "
-                         "health and stamina rise with them.", [who] { maxOut(who); });
                 m.link("Max Out Training", maxPage, "Pick the skills and the level, up or down, for this character or "
                        "both; Reset to Base Level and Undo Last Change.", [who] { maxWho = who; });
             } else {

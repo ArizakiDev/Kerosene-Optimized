@@ -5648,8 +5648,6 @@ int buildMenu() {
                "saved this session: head, body and every piece. Works even when they're invisible.").markNew("0.12.0");
         m.toggle("Wardrobe Items Only", &g_ownedOnly, "On: list what the character owns. Off: the whole catalog. Selecting a piece adds it if needed, then puts it on or takes it off.",
                  [] {});
-        m.toggle("Both Genders", &g_allGenders, "Also list the other gender's pieces (they may not fit). Each tagged "
-                 "piece then shows (Men's) or (Women's).", [] { ui::refresh(); });
         m.toggle("Both Genders", &g_allGenders, "Also list men's and women's pieces for the other character (they may not fit). While it's on, "
                  "every tagged piece says (Men's) or (Women's) after its name.", [] { ui::refresh(); });
         m.toggle("Keep In Save", &g_keepLook, "A moment after Kerosene changes Jason's or Lucia's look, the look they show is kept as the "
@@ -5815,10 +5813,7 @@ m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own,
                 const CatItem* c = catalog(item);
                 const std::string l = ln.label;
                 m.action(l, util::fmt("%s. Select to take it off. Item 0x%08X.", catTitle(c->cat, g_male == 1).c_str(), item), [item, l] { wearingOff(item, 0, l, 0); })
-                if (!c) continue;
-                const std::string l = label(*c);
-                m.action(l, util::fmt("%s. Select to take it off. Item 0x%08X.", catTitle(c->cat, g_male == 1).c_str(), item), [item, l] { setPiece(item, l, false); }).picture("wardrobe", item)
-                    .val([c] { return catTitle(c->cat, g_male == 1); });
+                    .val([c] { return catTitle(c->cat, g_male == 1); }).picture("wardrobe", item);
             } else if (r.kind == 3) {
                 m.info(pieceName(item, cat), util::fmt(i18n::tr("%s. On them, but the game builds it into the body, so it can't be taken off. Item 0x%08X.").c_str(),
                                                        metaped::name(cat).c_str(), item),
@@ -5828,8 +5823,7 @@ m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own,
                 m.action(l, util::fmt(i18n::tr(r.kind == 1 ? "Put on by Kerosene, not in the wardrobe (the game wouldn't add it). Select to take it off. Item 0x%08X."
                                                            : "On them now (their own, a look's, or put on by the game). Select to take it off. Item 0x%08X.").c_str(), item),
                          [item, cat, l] { wearingOff(item, cat, l, 1); })
-                         [item, cat, l] { storyLiveOff(item, cat, l); }).picture("wardrobe", item)
-                    .val([k = r.kind] { return i18n::tr(k == 1 ? "Put On" : "Own"); });
+                    .val([k = r.kind] { return i18n::tr(k == 1 ? "Put On" : "Own"); }).picture("wardrobe", item);
             }
         }
         if (body > 0)
@@ -6635,14 +6629,14 @@ std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text,
 // Checked in game (2026-12-13, Lucia): after keeping the look, a save and a reload, a hairstyle the mirror doesn't offer and
 // three live-look pieces were still on, and the game itself had put the hair item back into the wardrobe's hair slot.
 // Also after a start without Kerosene. Not checked yet: what the two fill natives leave out, Jason, mission outfits.
-struct LookSave {
+struct KeepSave {
     uint32_t character = 0;
     uint32_t name = 0;
     int look1 = 0, look2 = 0, fill1 = -2, fill2 = -2, keep1 = -2, keep2 = -2;
     int step = 0;
     bool fault = false;
 };
-static void guardedLookSave(const Ped* ped, LookSave* s) {
+static void keepGuardedSave(const Ped* ped, KeepSave* s) {
     __try {
         s->name = uint32_t(vh::invoke<int>(0x191BF9A5317725A0ull, s->character, FALSE));
         s->step = 1;
@@ -6683,9 +6677,9 @@ void keepLook(bool manual) {
         if (manual) util::notify(i18n::tr("Save Look Now: %s").c_str(), i18n::tr(why).c_str());
         return;
     }
-    LookSave s;
+    KeepSave s;
     s.character = charHash();
-    guardedLookSave(&sp, &s);
+    keepGuardedSave(&sp, &s);
     const bool ok = !s.fault && s.keep1 == 1 && s.keep2 == 1;
     util::log("wardrobe: look kept in the save for %s: outfit %08X, filled %d / %d, kept %d / %d, last step %d%s", whoName(), s.name, s.fill1, s.fill2, s.keep1,
               s.keep2, s.step, s.fault ? ", FAULT" : ok ? "" : ", NOT kept");
