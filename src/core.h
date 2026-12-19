@@ -268,10 +268,8 @@ struct Item {
     std::function<void()> onLeft, onRight;  // optional actions on a single Left or Right press
     std::string leftHint, rightHint;        // labels for the controls in the footer
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
-    std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
-    std::string key;                     // the row's name in settings.ini (Remember Options, Favorites): its English label (saveAs())
     std::function<void()> enter;         // Int/List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
-    std::string key;                     // the row's name in settings.ini (Remember Options): its English label (saveAs())
+    std::string key;                     // the row's name in settings.ini (Remember Options, Favorites): its English label (saveAs())
     bool remember = true;                // Remember Options keeps this row's value between sessions (noSave(): it doesn't)
     bool quiet = false;                  // Remember Options sets the value back without running fn (quietRestore())
     bool rawOpts = false;                // a List's options are shown as written, not translated (keyNames(): key names)

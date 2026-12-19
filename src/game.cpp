@@ -1428,30 +1428,6 @@ Entity aimedEntity() {
     if (!PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(player(), reinterpret_cast<Any>(&target))) return Entity{};
     return target;
 }
-}  // namespace
-
-Entity aimedEntity(int* how) {
-    AimInfo info;
-    Entity e;
-    if (nativeOk(id::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT)) {
-        info.free = PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(player(), reinterpret_cast<Any>(&e));
-        if (info.free && aimPedOk(e)) info.freePed = e;
-    }
-    e = Entity{};
-    if (nativeOk(id::GET_PLAYER_TARGET_ENTITY)) {
-        info.lock = PLAYER::GET_PLAYER_TARGET_ENTITY(player(), reinterpret_cast<Any>(&e));
-        if (info.lock && aimPedOk(e)) info.lockPed = e;
-    }
-    coneAim(&info);
-    if (info.freePed.valid()) { info.ped = info.freePed; info.how = 1; }
-    else if (info.lockPed.valid()) { info.ped = info.lockPed; info.how = 2; }
-    else if (info.conePed.valid()) { info.ped = info.conePed; info.how = 3; }
-    if (how) *how = info.how;
-    g_lastAim = info;
-    return info.ped;
-}
-Entity aimedEntity() { return aimedEntity(nullptr); }
-const AimInfo& lastAim() { return g_lastAim; }
 
 Entity aimedPed(int* how, bool cone) {
     AimInfo info;

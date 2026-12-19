@@ -383,42 +383,6 @@ void resistKnockdown(H p) {
 void giveWeaponSet(H p, int index) { game::giveWeaponSet(E(p), index); }
 const char* const* weaponSetNames() { return game::kWeaponSetNames; }
 int weaponSetCount() { return game::kWeaponSetCount; }
-namespace {
-constexpr uint64_t kHasWeapon = 0x770BD74372134FD0ull, kHeldWeapon = 0xA8FED2547BDA3A0Full,
-                   kSetCurrentWeapon = 0xAB6883F352096D4Dull, kCombatAbility = 0xC94D0257389DD3F2ull,
-                   kCombatRange = 0x4DC1B684C39F98B8ull;
-}  // namespace
-bool hasWeapon(H p, uint32_t hash) {
-    if (!game::nativeOk(kHasWeapon)) return false;
-    __try { return vh::invoke<BOOL>(kHasWeapon, E(p), hash, 0, FALSE) != FALSE; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-}
-uint32_t heldWeapon(H p) {
-    if (!game::nativeOk(kHeldWeapon)) return 0;
-    __try { return uint32_t(vh::invoke<Hash>(kHeldWeapon, E(p))); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
-}
-bool setCurrentWeapon(H p, uint32_t hash) {
-    if (!game::nativeOk(kSetCurrentWeapon)) return false;
-    __try { vh::invoke<void>(kSetCurrentWeapon, E(p), hash, TRUE, 0, FALSE, FALSE, 0); return true; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-}
-void setCombatAbility(H p, int ability) {
-    if (!game::nativeOk(kCombatAbility)) return;
-    __try { vh::invoke<void>(kCombatAbility, E(p), ability); }
-    __except (EXCEPTION_EXECUTE_HANDLER) {}
-}
-void setCombatRange(H p, int range) {
-    if (!game::nativeOk(kCombatRange)) return;
-    __try { vh::invoke<void>(kCombatRange, E(p), range); }
-    __except (EXCEPTION_EXECUTE_HANDLER) {}
-}
-bool giveWeaponItem(H p, uint32_t hash) {
-    std::string why;
-    const bool ok = vspawn::giveItem(toEntity(p), hash, 1, &why);
-    if (!ok) util::log("bodyguards: give item %08X failed: %s", hash, why.c_str());
-    return ok;
-}
 
 void clearTasks(H p, bool immediately) {
     if (immediately) TASK::CLEAR_PED_TASKS_IMMEDIATELY(E(p), FALSE, FALSE);
@@ -579,33 +543,33 @@ namespace {
 bool g_addOff = false, g_existsOff = false, g_removeOff = false, g_scaleOff = false;
 // __try can't sit in a function with C++ objects that unwind, so each guard is a small plain wrapper.
 bool tryAdd(Vec3 at, uint32_t style, int* out) {
-    __try {
+    KEROSENE_TRY {
         *out = addAt(at, style);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool tryExists(int blip, bool* out) {
-    __try {
+    KEROSENE_TRY {
         *out = exists(blip);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool tryRemove(int& blip) {
-    __try {
+    KEROSENE_TRY {
         remove(blip);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool tryScale(int blip, float scale) {
-    __try {
+    KEROSENE_TRY {
         return setScale(blip, scale);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }

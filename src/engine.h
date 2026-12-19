@@ -162,12 +162,6 @@ void resistKnockdown(Handle p);                     // bullet hits and bumps don
 void giveWeaponSet(Handle p, int index);            // the game's loadouts, see weaponSetNames()
 const char* const* weaponSetNames();
 int weaponSetCount();
-bool hasWeapon(Handle p, uint32_t hash);            // guarded HAS_PED_GOT_WEAPON
-uint32_t heldWeapon(Handle p);                      // guarded _GET_PED_CURRENT_HELD_WEAPON; 0 if it faults
-bool setCurrentWeapon(Handle p, uint32_t hash);     // guarded SET_CURRENT_PED_WEAPON
-void setCombatAbility(Handle p, int ability);       // guarded SET_PED_COMBAT_ABILITY
-void setCombatRange(Handle p, int range);           // guarded SET_PED_COMBAT_RANGE
-bool giveWeaponItem(Handle p, uint32_t hash);       // worker fiber only: item-async give with ammo, may wait
 
 // Tasks
 void clearTasks(Handle p, bool immediately);
