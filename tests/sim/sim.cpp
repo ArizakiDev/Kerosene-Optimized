@@ -23,6 +23,7 @@
 #include <array>
 #include "windows.h"
 #include "main.h"
+#include "surface_grip.h"
 #include "native_db.inc"
 
 double g_simTime = 100.0;
@@ -4085,7 +4086,40 @@ static int quickRun(int phase) {
 }
 
 // ------------------------------------------------------------------ Grip (0.11.0, from #71)
+// Isolate the per-contact decision from the Windows listener. Place the
+// three profiles in a different order than the menu and use two owners.
+static void surfaceGripTest() {
+    namespace sg = surfaceGrip;
+    alignas(16) unsigned char car[0xa0]{}, wheel[0x1168]{}, mgr[0x3c8]{}, profiles[3*sg::stride]{};
+    auto put = [](unsigned char* dest, auto value) { std::memcpy(dest, &value, sizeof(value)); };
+    put(wheel + 0x1160, uintptr_t(car));
+    put(car + 0x9c, uint32_t(88));
+    put(mgr + 0x3bc, uint32_t(3));
+    put(mgr + 0x3c0, uintptr_t(profiles));
+    for (int i=0; i<3; ++i) {
+        const auto& p = sg::profiles[3-i];
+        auto out = profiles + i*sg::stride;
+        put(out, p.hash);
+        out[0x58] = p.road;
+        out[0x59] = p.offroad;
+    }
+    const auto grass = uintptr_t(profiles), asphalt = grass + 2*sg::stride;
+    auto choose = [&](uint32_t id, uintptr_t from, int mode) {
+        return sg::select(id, uintptr_t(wheel), uintptr_t(mgr), from, mode).profile;
+    };
+    CHECK(!choose(88, asphalt, 0) && !choose(89, asphalt, 3), "Original and other vehicles pass through");
+    CHECK(choose(88, grass, 1) == asphalt && choose(88, asphalt, 1) == asphalt, "one choice across mixed contacts");
+    CHECK(choose(88, asphalt, 2) == grass + sg::stride && choose(88, asphalt, 3) == grass, "Dirt Track and Grass");
+    CHECK(!choose(88, grass+4, 1) && !choose(88, grass, 4), "bad profile address or mode ignored");
+    put(mgr + 0x3bc, uint32_t(2));
+    CHECK(!choose(88, grass, 1), "missing requested profile leaves the contact alone");
+    auto key = sg::stamp(88, 123, 1);
+    CHECK(sg::ownerOf(key, 123) == 88 && !sg::ownerOf(key, 304) &&
+          !sg::sameTarget(key, sg::stamp(88, 124, 3)), "discard old requests on timeout or a change of mode");
+}
+
 static int gripRun() {
+    surfaceGripTest();
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
     g_pedOk.insert(PLAYER_KEY);
     for (const char* m : {"banshee", "dinghy", "maverick", "lazer", "crake", "dodo", "freighttrailer", "bati"}) g_vehKeys.insert(mkey(m));
@@ -4093,6 +4127,13 @@ static int gripRun() {
     printf("== 0.11.0 Grip\n");
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
+    CHECK(surfaceGrip::mode == 0, "Surface Grip starts on Original");
+    surfaceGrip::mode = 3;
+    tap(VK_F7); frames(10);
+    CHECK(open("Settings") && selectRow("Turn Everything Off", 80), "Settings > Turn Everything Off");
+    tap(VK_RETURN); frames(5);
+    CHECK(surfaceGrip::mode == 0, "Surface Grip resets to Original");
+    tap(VK_BACK); frames(3); tap(VK_BACK); frames(3);
     // The pushes since t: how many, and the speed they add up to (m/s, along the car's own down axis).
     struct Push { int n = 0; float dv = 0.f; bool local = true, massRel = true, down = true; };
     auto pushes = [](double t) {

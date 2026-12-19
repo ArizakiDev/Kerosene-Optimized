@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include "drivetrain.h"
+#include "surface_grip.h"
 
 extern bool g_unloaded;  // main.cpp
 
@@ -588,6 +589,7 @@ int buildMenu() {
             vautodrive::reset();
             vdoors::reset();
             aimassist::off();
+            surfaceGrip::off();
             bodyshape::off();
             addons::shutdown();
             studio::flush();
@@ -660,6 +662,7 @@ int buildMenu() {
             vdoors::reset();
             aimassist::off();
             speedometer::reset();
+            surfaceGrip::off();
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })

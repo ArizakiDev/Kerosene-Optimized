@@ -8,6 +8,7 @@
 // pull request #15).
 #include "kerosene.h"
 #include "drivetrain.h"
+#include "surface_grip.h"
 
 #include <algorithm>
 #include <cmath>
@@ -1248,6 +1249,8 @@ int buildOptions() {
             const models::Model* m = models::find(models::VEHICLES, game::modelOf(v));
             deleteVehicleJob(v, m ? models::vehicleName(*m) : i18n::tr("the vehicle"));
         });
+    std::vector<std::string> gripOptions;
+    for (const auto& profile : surfaceGrip::profiles) gripOptions.emplace_back(profile.label);
     ui::get(perfM)
         .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.")
         .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
@@ -1259,6 +1262,11 @@ int buildOptions() {
         .real("Grip", &g_grip, 1.0f, 5.0f, 0.5f, "%.1fx", "Presses the vehicle you drive onto the road for more grip "
               "and less rolling over, growing with speed. 1x is stock, 3x works well. Not on boats or aircraft.")
         .markNew("0.11.0")
+        .list("Surface Grip", &surfaceGrip::mode, gripOptions,
+              "One grip setting for every surface, only for the vehicle you drive. Original lets each wheel use the ground beneath it.",
+              [] { surfaceGrip::cancel(); });
+    if (!surfaceGrip::available) ui::get(perfM).na();
+    ui::get(perfM)
         .action("Max Performance", "Engine x5, +40% top speed, indestructible, repaired.", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
@@ -1412,6 +1420,9 @@ void tick(double now) {
         g_hidden = Vehicle{};
     }
     if (!v.valid()) { g_gripMs = g_brakeMs = -1; g_flipVotes = 0; return; }
+    if (surfaceGrip::active(surfaceGrip::mode) && v.valid() && !roadVehicle(game::modelOf(v))) surfaceGrip::cancel();
+    else surfaceGrip::tick(v);
+    if (!v.valid()) { g_gripMs = g_brakeMs = -1; return; }
     if (g_power > 0) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kPower[g_power]);
     if (g_noCrashSlow) {  // every frame (upstream #144)
         CAM::DISABLE_CINEMATIC_SLOW_MO_THIS_UPDATE(v);
