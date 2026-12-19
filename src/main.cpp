@@ -271,10 +271,8 @@ void uiMain() {
                 noclip::recoverAfterReload();
                 vdoors::recoverAfterReload();
                 spooner::recoverAfterReload();
-                spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
                 wardrobe::recoverAfterReload();
-                vdoors::recoverAfterReload();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)

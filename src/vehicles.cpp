@@ -1156,7 +1156,6 @@ int buildOptions() {
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
     const int autoDrive = vautodrive::buildMenu();
-    const int doors = vdoors::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
@@ -1232,7 +1231,6 @@ int buildOptions() {
         .link("Performance", perfM, "Engine power, top speed, grip, Max Performance, a speed boost and a dead stop.")
         .link("Vehicle Modifications", mods, "Custom paint in any colour, the game's presets for the car (police and taxi "
               "versions too), the tracker, a police siren, nitrous.")
-        .link("Doors", doors, "Open or close each door, the hood and the trunk separately. Slots vary by model.")
         .link("Performance", perfM, "Engine power, top speed, Grip (a downforce), Max Performance, a speed boost and a dead stop.")
         .link("Vehicle Jump", jumpM, "The vehicle you drive hops 1-10 m on a key you pick, the same height on a bike or a truck.")
         .link("Protection & Repair", protM, "Indestructible, kept repaired and clean, flipped back on its wheels, engine always on, "
@@ -1385,7 +1383,6 @@ void tick(double now) {
     vnokey::tick(now);
     vfuel::tick(now);
     vautodrive::tick(now);
-    vdoors::tick(now);
     vcustom::tick(now);
     vshop::tick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
