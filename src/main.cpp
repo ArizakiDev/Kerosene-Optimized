@@ -165,6 +165,7 @@ void buildMenus() {
             .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, Vehicle Modifications (paint, presets, a police siren, nitrous), performance, "
                   "Grip, Vehicle Jump, fuel and keys, the speedometer.")
             .link("Radio", radioM, "Play music from Kerosene\\music, Spotify, Apple Music or your browser, in vehicles or everywhere.")
+            .link("Radio", radioM, "Play music from Kerosene\\music, Spotify or your browser, in vehicles or everywhere.")
             .link("Teleport", teleportM, "The waypoint, Undo Last Teleport, 1,400+ named places, your saved locations, coordinates.")
             .link("Spawner", spawnerM, "Vehicles, peds and bodyguards, and anything by its hash.")
             .link("Extras", extrasM, "Chaos, fun, scenes, races, profiles, radio and ways into buildings.")
