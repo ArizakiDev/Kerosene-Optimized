@@ -7,6 +7,8 @@
 // carries on from there. You stay invincible until you land after switching it off, so a high exit can't kill you.
 #include "kerosene.h"
 
+#include <cmath>
+
 namespace noclip {
 namespace {
 bool g_want = false;          // the toggle / hotkey
@@ -23,7 +25,39 @@ bool g_logged = false;
 Entity g_landEnt;
 Ped g_landPed;
 double g_landUntil = 0;
+double g_saveAt = 0;          // Num + / Num - changed the speed: saved once it settles
 const wchar_t* kStateFile = L"state.ini";
+
+// Num + / Num - change the speed while flying: 0.1x steps up to 1x, then 0.5x steps up to 10x; held, it repeats.
+// (The mouse wheel can't be used: under larp the layer reads the mouse itself and hands the game a pad, so neither a
+// mouse hook, WM_INPUT nor the layer's GameInput mouse reading sees the wheel, tested 2026-12-13.) Noclip keeps the
+// keyboard from the game, and while it's on these two keys aren't hotkeys (ui::hotkeyPressed).
+double g_stepNext = 0;      // held: the next repeat
+int g_stepKey = 0;          // the key held for it
+
+void stepSpeed(int dir, double now) {
+    if (dir > 0) g_speed += g_speed < 0.999f ? 0.1f : 0.5f;
+    else g_speed -= g_speed > 1.001f ? 0.5f : 0.1f;
+    g_speed = std::max(0.1f, std::min(10.f, std::round(g_speed * 20.f) / 20.f));
+    g_saveAt = now + 1.0;
+}
+
+void speedKeys(double now) {
+    if (ui::textInputActive()) return;
+    const int keys[2] = {VK_ADD, VK_SUBTRACT};
+    for (int i = 0; i < 2; ++i) {
+        const int vk = keys[i], dir = i == 0 ? 1 : -1;
+        if (ui::keyPressed(vk)) {
+            stepSpeed(dir, now);
+            g_stepKey = vk;
+            g_stepNext = now + 0.4;
+        } else if (g_stepKey == vk && ui::keyDown(vk) && now >= g_stepNext) {
+            stepSpeed(dir, now);
+            g_stepNext = now + 0.1;
+        }
+    }
+    if (g_stepKey && !ui::keyDown(g_stepKey)) g_stepKey = 0;
+}
 
 float stick(SHORT v) {
     float f = float(v) / 32767.f;
@@ -201,9 +235,13 @@ void toggleRow(ui::Menu& m) {
     m.toggle("Noclip", &g_want,
              "Fly through anything, on foot or in a vehicle. WASD moves where you look, Space / Ctrl up and down, "
              "Shift fast. Turn it off to drop where you are.",
+             "Fly through anything, on foot or in a vehicle (the vehicle comes with you). You and your vehicle turn "
+             "see-through; switch it off and you're released right where you are. WASD move (where the camera looks), "
+             "Space/E up, Ctrl/Q down, Shift fast, Alt slow, Num +/- speed. Pad: left stick, triggers. Hotkey: "
+             "Settings > Hotkeys.",
              [] { setActive(g_want); })
         .noSave()  // never switched on by itself at a game start (Remember Options)
-        .real("Noclip Speed", &g_speed, 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Shift x4, Alt x0.25.", [] { savePrefs(); })
+        .real("Noclip Speed", &g_speed, 0.1f, 10.0f, 0.1f, "%.1fx", "Base speed 10 m/s times this. Shift x4, Alt x0.25. Num + / Num - change it while flying.", [] { savePrefs(); })
         .integer("Noclip Transparency", &g_transp, 0, 100, 10, "%d%%", "How see-through you and your vehicle are while flying. 0: solid.", [] {
             savePrefs();
             if (g_on) g_nextAlpha = 0;
@@ -221,6 +259,10 @@ void tick(double now, float dt) {
         util::notify("Noclip off: the freecam is on");
     }
     endLanding(now);
+    if (g_saveAt && now >= g_saveAt) {
+        g_saveAt = 0;
+        savePrefs();
+    }
     if (g_want && !g_on) start();
     if (!g_want && g_on) stop();
     if (!g_on) return;
@@ -236,6 +278,7 @@ void tick(double now, float dt) {
         if (v.valid()) grab(v, me);
         else grab(me, Ped{});
     }
+    speedKeys(now);
     pads::block(VH_BLOCK_KEYBOARD | (ui::isOpen() ? VH_BLOCK_PAD_NAV : 0));  // WASD must not walk or drive
     pads::keepCameraPad(false);  // 0.12.0: nor the left stick and triggers; the right stick still turns the game's camera
     fly(now, dt);
@@ -243,7 +286,7 @@ void tick(double now, float dt) {
 
 void drawHud() {
     if (!g_on || ui::hidden() || ui::isOpen()) return;
-    std::string s = util::fmt("NOCLIP   speed %.1fx   |   WASD move  Space/Ctrl up/down  Shift fast  Alt slow  %s exit",
+    std::string s = util::fmt("NOCLIP   speed %.1fx   |   WASD move  Space/Ctrl up/down  Num +/- speed  Shift fast  Alt slow  %s exit",
                               g_speed, ui::keyName(ui::hotkey(ui::Hotkey::Noclip)).c_str());
     float w = float(util::utf8Len(s)) * 0.0125f * 0.56f / ui::winAspect() + ui::PX(24);
     ui::rect(0.5f - w * 0.5f, 0.955f, w, ui::PY(24), 0x0A0713B0);

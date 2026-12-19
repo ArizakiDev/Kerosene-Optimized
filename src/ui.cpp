@@ -2367,6 +2367,10 @@ bool hotkeyPressed(Hotkey h) {
         // larp-more-better's Ctrl+F12 (its bug bundle) is its own, not an F12 for a hotkey (0.13.1)
         if (!(hotkey(h) == VK_F12 && (keyMods(VK_F12) & kModCtrl) && underLarpMoreBetter())) return true;
     }
+    // While flying with noclip, Num + / Num - change its speed: a hotkey on one of them waits (its pad combo doesn't).
+    const int k = hotkey(h);
+    const bool noclipKey = h != Hotkey::Noclip && (k == VK_ADD || k == VK_SUBTRACT) && noclip::active();
+    if (h != Hotkey::ReloadPlugins && !noclipKey && keyPressed(k)) return true;  // ViceHook runs its own reload key
     const int c = padCombo(h);
     if (!c || (isOpen() && (c & kPadNav))) return false;
     return comboPressed(c);
