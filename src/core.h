@@ -334,7 +334,6 @@ struct Menu {
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
     Menu& left(std::function<void()> fn, std::string hint = "Action");
-    Menu& right(std::function<void()> fn, std::string hint = "Action");
     Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
     Menu& withInputPreset(Item::InputPreset kind = Item::InputPreset::Text);
     Menu& usingPreset(const char* selector);
