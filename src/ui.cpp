@@ -6219,6 +6219,7 @@ void hideFromCapture(bool on) {
     g_capNext = 0;
     displayCaptureTick(util::now());
 }
+bool captureRequested() { return g_capWant; }
 int captureState() { return g_capState; }
 
 // 0.13.1: worldsmith (worldsmithh's trainer, which SHADDER ships switched on in engine\mods) opens its menu on RB + d-pad

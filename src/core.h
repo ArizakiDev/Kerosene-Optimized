@@ -422,6 +422,7 @@ bool hidden();                    // clean recording mode: draw nothing
 // capture (OBS display capture, screenshots, screen sharing) while you still see it. Windows 10 2004 or later.
 // Re-applied every 2 s, as ViceHook can recreate the window.
 void hideFromCapture(bool on);
+bool captureRequested();         // also before the first ViceHook overlay exists
 int captureState();               // 1: hidden from capture, 0: off (or no overlay yet), -1: Windows refused (logged)
 
 // Drawing helpers for HUD elements (fade-free, pixel-snapped).
@@ -671,7 +672,10 @@ namespace freecam { bool active(); }
 namespace noclip { bool active(); }
 namespace spooner { bool active(); }
 // Speedometer: the speed of the vehicle you're in, on screen (speedometer.cpp).
+namespace settingsm { void save(); }
 namespace speedometer {
+void writeSettings(util::Ini& ini);
+void reset();
 void load();       // settings.ini: speedo_on, speedo_units, speedo_pos
 int buildMenu();   // linked from Vehicle
 void tick(double now);
