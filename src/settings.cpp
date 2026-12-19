@@ -544,6 +544,15 @@ int buildMenu() {
             util::notify("Checking for updates...");
         })
         .val([] { return updates::status(); })
+        .action("Install Update", "When a newer release is out: downloads it from GitHub, checks it against the release's "
+                "SHA-256 list and installs it while you play, then Kerosene reloads itself. Your settings, outfits and "
+                "bookmarks stay; the files it replaces are kept in mods\\Kerosene-backup. A release that changes ViceHook too "
+                "is installed by its update.bat as soon as you close the game.", [] {
+            std::string why;
+            if (updates::install(&why)) util::notify(i18n::tr("Downloading Kerosene %s...").c_str(), updates::latestText().c_str());
+            else util::notify(i18n::tr("Can't install the update: %s").c_str(), i18n::tr(why).c_str());
+        })
+        .val([] { return updates::installStatus(); })
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Workshop", workshop::settingsMenu(), "Themes and addons from kerosene.gg: on or off, automatic updates, "
               "the picture cache.")

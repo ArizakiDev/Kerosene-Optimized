@@ -11,10 +11,7 @@
 // downloads nothing else and sends nothing about you. With Auto Update on and a newer release out, it starts update.bat
 // (queueInstall below), which installs after the game closes. Settings > Advanced: Check for Updates, Auto Update.
 //
-// The thread never touches the game or the menu: it leaves its answer in an atomic, and tick() (UI fiber) reads it. It
-// holds a reference to Kerosene's own module while it runs, so a ViceHook reload can't unmap the code under it, and
-// gives it back with FreeLibraryAndExitThread. Every network step has a timeout (4 s to connect, 6 s for the answer),
-// so it ends within about half a minute at worst; the game never waits for it.
+// Install Update (Settings > Advanced, only when you press it) lives in selfupdate.cpp: it downloads the release.
 #include "kerosene.h"
 
 #include <atomic>
@@ -246,6 +243,8 @@ void finish() {
             util::notify(wine::scripts(i18n::tr("Kerosene %s is out (you have v%s): run update.bat in the Kerosene folder")).c_str(),
                          latestText().c_str(), KEROSENE_VERSION_STRING);
         }
+        util::notify(i18n::tr("Kerosene %s is out (you have v%s): Settings > Advanced > Install Update, or kerosene.gg/download").c_str(),
+                     latestText().c_str(), KEROSENE_VERSION_STRING);
     }
 }
 }  // namespace
@@ -284,6 +283,7 @@ void tick(double now) {
         finish();
     }
     ui::settings.versionState = g_enabled ? int(g_state) : 0;
+    installTick(now);
 }
 
 void checkNow() {

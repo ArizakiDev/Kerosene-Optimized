@@ -796,6 +796,12 @@ std::string latestText();     // "v0.12.0-alpha", or "" before an answer
 std::string status();         // the row's value: "v0.10.2-alpha (up to date)", "checking...", "couldn't check"
 bool newer(const std::string& a, const std::string& b);  // version a after b (tests)
 bool valid(const std::string& tag);
+// Install Update (selfupdate.cpp, Settings > Advanced): the newer release downloaded from GitHub, checked against its
+// SHA-256 list and installed while the game runs, then Kerosene reloads itself. When the release changes ViceHook too
+// (locked while the game runs), the release's own update.bat does it once the game closes instead. false: why.
+bool install(std::string* why);
+std::string installStatus();  // the row's value: "", "downloading...", "installed", "after the game closes"...
+void installTick(double now); // UI fiber (from tick): reports what the download did, reloads
 }  // namespace updates
 namespace remember {
 bool& enabled();          // Settings > Remember Options
