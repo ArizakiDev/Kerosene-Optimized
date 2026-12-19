@@ -2261,9 +2261,42 @@ static int shopRun() {
     CHECK(ini.find("count=20") != std::string::npos, "20 slots now");
     back();
 
-    printf("== 0.11.1 Brake Power\n");
+    printf("== Engine Power and Top Speed Boost\n");
     if (made) { g_playerVeh = made; }
-    CHECK(open("Performance") && selectRow("Brake Power", 40), "Vehicle > Performance > Brake Power");
+    CHECK(open("Performance") && selectRow("Engine Power", 40), "Vehicle > Performance > Engine Power");
+    {
+        const char* power = "SET_VEHICLE_CHEAT_POWER_INCREASE";
+        const char* speed = "MODIFY_VEHICLE_TOP_SPEED";
+        auto sent = [](const char* name, uint64_t vehicle, float value) {
+            for (auto it = g_calls.rbegin(); it != g_calls.rend(); ++it)
+                if (it->name == name && it->cells.size() == 3 && it->cells[0] == vehicle)
+                    return fcell(it->cells[2]) == value;
+            return false;
+        };
+        tap(VK_RIGHT);
+        CHECK(sent(power, made, 0.5f), "x1.5 sends an increase of 0.5");
+        tap(VK_LEFT);
+        CHECK(sent(power, made, 0.f), "x1 restores stock power");
+        tap(VK_RIGHT);
+        CHECK(selectRow("Top Speed Boost", 40), "Top Speed Boost");
+        tap(VK_RIGHT); frames(3);
+        CHECK(sent(speed, made, 5.f), "boost requested on the first car");
+        const auto other = newEnt(1, mkey("buffalo"), 110.f, 200.f, 30.f, 0.f);
+        g_playerVeh = other; frames(35);
+        CHECK(sent(speed, made, 0.f) && sent(power, made, 0.f), "switching cars clears both overrides on the previous car");
+        CHECK(sent(speed, other, 5.f) && sent(power, other, 0.5f), "the new car gets both settings");
+        g_playerVeh = 0; frames(3);
+        CHECK(sent(speed, other, 0.f) && sent(power, other, 0.f), "getting out clears the second car");
+        tap(VK_LEFT);  // boost off on foot
+        CHECK(selectRow("Engine Power", 40), "Engine Power on foot");
+        tap(VK_LEFT);
+        const int calls = countCalls(power) + countCalls(speed);
+        g_playerVeh = made; frames(35);
+        CHECK(countCalls(power) + countCalls(speed) == calls, "stock settings leave the car alone on re-entry");
+    }
+
+    printf("== 0.11.1 Brake Power\n");
+    CHECK(selectRow("Brake Power", 40), "Vehicle > Performance > Brake Power");
     tap(VK_RIGHT); tap(VK_RIGHT); tap(VK_RIGHT); frames(3);  // Stock -> 2x -> 3x -> 5x
     tap(VK_F7); frames(5);  // the menu closed: braking keys are the game's
     g_simCarMove = true; W[g_playerVeh].h = 0.f; g_simCarVx = 0.f; g_simCarVy = 20.f;

@@ -110,6 +110,40 @@ void boostThrowTick(double now) {
 }
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
+
+// Only clear the two overrides we actually applied to this vehicle. Handle
+// changes made by profiles and bindings just like changing the menu rows.
+struct PerformanceOverrides {
+    Vehicle vehicle{};
+    bool power = false;
+    int speed = 0;
+
+    void clear() {
+        if ((power || speed) && game::exists(vehicle)) {
+            if (power) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(vehicle, 0.f);
+            if (speed) VEHICLE::MODIFY_VEHICLE_TOP_SPEED(vehicle, 0.f);
+        }
+        *this = {};
+    }
+
+    void update(const Vehicle& v) {
+        if (vehicle != v) clear();
+        if (!v.valid()) return;
+        vehicle = v;
+        // The game adds the cheat value to 1. Stock means no addition.
+        const bool active = g_power > 0 && g_power < int(std::size(kPower));
+        if (active || power)
+            VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, active ? kPower[g_power] - 1.f : 0.f);
+        power = active;
+        const int requested = std::clamp(g_topSpeed, 0, 100);
+        if (speed != requested) {
+            VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(requested));
+            speed = requested;
+        }
+    }
+};
+PerformanceOverrides performance;
+
 float g_grip = 1.0f;   // Grip (0.11.0): 1 = stock
 int g_brake = 0;       // Brake Power (0.11.1): index into kBrakeNames
 const char* const kBrakeNames[] = {"Stock", "2x", "3x", "5x", "10x", "Instant"};
@@ -1084,6 +1118,11 @@ int buildSpawner() {
 // #211: Drivetrain & Sound drives a car's gearbox only in road vehicles (not boats, aircraft or trains).
 bool drivetrainSupported(uint64_t model) { return roadVehicle(model); }
 
+void resetPerformance() {
+    g_power = g_topSpeed = 0;
+    performance.clear();
+}
+
 int buildOptions() {
     // 0.11.0: Vehicle (was Vehicle Options). The two things reached for in a hurry on top, then a page per kind of
     // thing: Auto Drive, what a mod shop changes (Vehicle Modifications: paint, presets, the tracker, nitrous), how it
@@ -1180,15 +1219,9 @@ int buildOptions() {
             deleteVehicleJob(v, m ? models::vehicleName(*m) : i18n::tr("the vehicle"));
         });
     ui::get(perfM)
-        .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.", [] {
-            Vehicle v = game::vehicle();
-            if (g_power == 0 && v.valid()) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, 1.0f);
-        })
+        .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.")
         .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
-                 "Raises top speed by this percentage in every vehicle you drive.", [] {
-            Vehicle v = game::vehicle();
-            if (v.valid()) VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(g_topSpeed));
-        })
+                 "Raises top speed by this percentage in every vehicle you drive.")
         .list("Brake Power", &g_brake, std::vector<std::string>(std::begin(kBrakeNames), std::end(kBrakeNames)),
               "Stronger brakes for the vehicle you drive: 2x to 10x, or Instant (a dead stop). Reversing isn't "
               "affected. Not on boats, aircraft or trailers.")
@@ -1203,7 +1236,6 @@ int buildOptions() {
             g_topSpeed = 40;
             g_god = true;
             repair(v);
-            VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, 40.f);
             util::notify("Max performance");
         })
         .action("Speed Boost", "Adds Boost Speed in the direction you're facing (and throws what's ahead, if Throw What's "
@@ -1356,6 +1388,8 @@ void tick(double now) {
         static const auto keep = reinterpret_cast<Keep>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "keepNoCrashSlowMo"));
         if (keep) keep(v.a, v.b, 1000);
     }
+    performance.update(v);
+    if (!v.valid()) { g_gripMs = g_brakeMs = -1; return; }
     downforce(v);
     brakes(v);
     if (now < g_nextSlow) return;

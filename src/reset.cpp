@@ -71,6 +71,7 @@ void effectsOff() {
     visuals::reset();
     npc::reset();
     drive::off();
+    vehicles::resetPerformance();
     vautodrive::reset();
     vdoors::reset();
     aimassist::off();

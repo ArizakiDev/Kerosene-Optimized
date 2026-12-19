@@ -471,6 +471,7 @@ void tick(double now);
 void reset();
 }  // namespace vdoors
 namespace vehicles {
+void resetPerformance();
 int buildSpawner();
 int buildOptions();
 void tick(double now);
