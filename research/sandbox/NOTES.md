@@ -17,10 +17,12 @@ always left out. Everything Sandbox makes (launched and rained vehicles and peds
 
 ## Per feature
 
-- **Super Punch**: a standing ped's hit reaction can override the first velocity write. For a living, unseated
-  bystander the punch now requests the same brief knockdown used below, preserving post-hit health if the task
-  changes it to 10. The throw begins on contact and holds velocity for 0.2 s. No knockdown task is started on
-  another player or a story mission's ped. A grab, tackle or takedown should stay with the game's animation.
+- **Super Punch** (0.14.0, codeApe-7's #227): a standing ped's hit reaction can override the first velocity write.
+  For a living, unseated bystander the punch requests the same brief knockdown used below, preserving post-hit health
+  if the task changes it to 10. The throw begins on contact and holds velocity for 0.2 s. No knockdown task is started
+  on another player or a mission's or scene's ped: that is the population type (outside 1-5, not Kerosene's), because
+  `IS_ENTITY_A_MISSION_ENTITY` is true for every ambient ped in GTA VI. Such a ped is kicked off its feet by force,
+  then thrown, as before 0.14.0. The port works in game (2026-12-18). A grab, tackle or takedown should stay with the game's animation.
   The first player damage flag on a close, targeted light strike can precede an HP change or arrive without one.
   Vehicle strikes require damage attributed to the player. Check reach against the model-space box, including
   the front and rear. While touching a vehicle on foot, require a melee signal to exclude incidental bumps.

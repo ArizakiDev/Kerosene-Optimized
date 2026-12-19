@@ -4,6 +4,7 @@
 #include "kerosene.h"
 #include <filesystem>
 #include <fstream>
+#include "drivetrain.h"
 
 extern bool g_unloaded;  // main.cpp
 
@@ -571,6 +572,7 @@ int buildMenu() {
             visuals::reset();
             mapesp::reset();
             npc::reset();
+            drive::off();
             vautodrive::reset();
             vdoors::reset();
             aimassist::off();
@@ -637,6 +639,7 @@ int buildMenu() {
             sandbox::reset();
             visuals::reset();
             npc::reset();
+            drive::off();
             vautodrive::reset();
             vdoors::reset();
             aimassist::off();

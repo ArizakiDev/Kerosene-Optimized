@@ -210,14 +210,10 @@ void tick(const Ped& p, double now) {
 }
 } // namespace indoorSprint
 
-void initIndoorSprint(HMODULE module) {
+// Only with an unload handler: the movement flag and the speed curve go back before a reload unloads Kerosene, so a
+// reload never leaves you sprinting indoors (util::onPluginUnload).
+void initIndoorSprint(HMODULE) {
     if (getGameVersion() != KEROSENE_GAME_BUILD || !game::nativeOk(0x376D4AEC811ACEE7ull) ||
         !game::nativeOk(0x40BE3B9CE6EC01B3ull) || !game::nativeOk(0xA89B909E4BE89767ull)) return;
-    const auto vh = GetModuleHandleW(L"ViceHook.dll");
-    if (!vh) return;
-    using Register = void (*)(HMODULE, void (*)());
-    const auto add = reinterpret_cast<Register>(reinterpret_cast<void*>(GetProcAddress(vh, "unloadHandlerRegister")));
-    if (!add) return;
-    add(module, indoorSprint::release);
-    indoorSprint::supported = true;
+    indoorSprint::supported = util::onPluginUnload(indoorSprint::release);
 }

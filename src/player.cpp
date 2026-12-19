@@ -1356,7 +1356,8 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
         .toggle("Sprint Indoors", &S.indoorSprint,
                 "Use normal outdoor movement indoors. Keep your sprint binding and stick sensitivity. Scripted actions can still restrict movement.",
-                changed(&State::indoorSprint));
+                changed(&State::indoorSprint))
+        .markNew("0.14.0");  // Daniel210191's #296
     if (!indoorSprint::supported) ui::get(movementM).na();
     ui::get(movementM)
         .toggle("Super Jump", &S.superJump, "Jump to the height set below and keep your run. You can't be hurt by "

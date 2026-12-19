@@ -2,6 +2,7 @@
 // waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
+#include "drivetrain.h"
 
 #include <chrono>
 
@@ -224,6 +225,7 @@ void uiMain() {
     keybinds::load();
     remember::load();
     speedometer::load();
+    drive::load();
     visuals::load();
     mapesp::load();
     models::load();
@@ -310,6 +312,7 @@ void uiMain() {
             PERF("radio::tick", radio::tick(now));
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
+            PERF("drive::tick", drive::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
             PERF("mapesp::tick", mapesp::tick(now));
@@ -340,7 +343,9 @@ void uiMain() {
             PERF("visuals::draw", visuals::draw());
             PERF("mapesp::draw", mapesp::draw());
             PERF("aimassist::draw", aimassist::draw());
-            PERF("speedometer::draw", speedometer::draw());
+            bool tachometer = false;  // #211: Drivetrain & Sound's tachometer takes the speedometer's place while it shows
+            PERF("drive::draw", tachometer = drive::draw());
+            if (!tachometer) PERF("speedometer::draw", speedometer::draw());
             wine::frame(now, ui::takeDrew());  // Gamescope: the overlay's last picture cleared (#38)
             perf::frameEnd(now);
         }
@@ -364,6 +369,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
+        if (!reserved) drive::detach();  // #211: the gearbox back to its own values, the exhaust hooks off (no natives)
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)

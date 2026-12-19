@@ -49,7 +49,8 @@ Handle player();                                    // the ped you control
 Handle playerVehicle();                             // the vehicle you're using, or none
 int wantedLevel();
 bool playerShooting();
-Handle aimedEntity();                               // what you're aiming at right now (free aim, lock-on, cone)
+Handle aimedEntity();                               // what you're free-aiming at right now (any entity)
+Handle aimedPed();                                  // the ped you aim at now: free aim, else lock-on / aim assist
 Handle recentAimedPed(double maxAgeSeconds);        // the ped you aim at, or aimed at within that time
 void aimDiagnostics(int* free, int* lock, int* cone, int* how);  // flags from the last aim probe
 std::vector<Handle> nearbyPeds(float radius, int max);  // not you, not other players; nearest first
@@ -203,6 +204,15 @@ void setGroupTeleport(Handle p, Handle group, bool allowed);  // the game's "pop
 namespace weapon {
 uint32_t held(Handle p);                            // the weapon in its hands (the unarmed hash with none)
 bool isGun(uint32_t weapon);                        // fires bullets: not unarmed, melee, a throwable or a tool
+bool isMelee(uint32_t weapon);                      // a blade, bat or club (the game's melee group), not fists
+bool isLongGun(uint32_t weapon);                    // carried as a long gun, not a handgun (Kerosene's weapon list)
+bool carries(Handle p, uint32_t weapon);            // on its body (what its weapon wheel would show)
+std::vector<uint32_t> carried(Handle p);            // every weapon on its body, from Kerosene's weapon list
+// Worker fiber only (these wait): one weapon, as the Weapons page gives it (with ammo); one it carries into its hands,
+// waiting until it's there (false: it isn't); and every gun taken off.
+bool equip(Handle p, uint32_t weapon);
+bool clearGuns(Handle p);                           // every gun on its body taken off, nothing dropped; false: some stayed
+bool give(Handle p, uint32_t weapon);
 void fireBullet(Vec3 from, Vec3 to, int damage, uint32_t weapon, Handle owner);  // one bullet of it, owner's shot
 }  // namespace weapon
 
