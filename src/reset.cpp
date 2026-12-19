@@ -64,6 +64,7 @@ void effectsOff() {
     freecam::setActive(false);
     noclip::off();
     trailers::reset();
+    vehicleTools::reset();
     spooner::off();
     firstperson::off();
     player::reset();

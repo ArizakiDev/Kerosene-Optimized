@@ -15,7 +15,8 @@
 
 namespace vmods {
 
-#if defined(_WIN32) && defined(_MSC_VER)
+// Carriage and trailer kits need the same guarded reader in Clang Windows x64 builds.
+#if defined(_WIN32) && (defined(_MSC_VER) || (defined(__clang__) && defined(__SEH__) && defined(__x86_64__)))
 namespace {
 constexpr uint32_t kImageSize = 0x0B06D000u;
 constexpr uint64_t kEntityResolveRva = 0x007BA630;  // entity* (const guid16*)
