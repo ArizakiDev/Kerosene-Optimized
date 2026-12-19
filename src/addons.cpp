@@ -493,7 +493,7 @@ void rebuild(Addon* a, int mi, ui::Menu& m) {
                     markDirty(*a, int((h >> 25) - 1));
                     guarded(a, "text", [&] { if (r->onString) r->onString(r->user, r->text.c_str()); });
                 });
-            }).val([p] { return p->text.empty() ? i18n::tr("(empty)") : p->text; });
+            }).withInputPreset().val([p] { return p->text.empty() ? i18n::tr("(empty)") : p->text; });
             break;
         }
         case Kind::Hotkey: {  // (API 1.3) its key and combo, changed as on Settings > Hotkeys > Addon Hotkeys

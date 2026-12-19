@@ -17,6 +17,8 @@
 #include <cctype>
 #include <cstring>
 #include <cwchar>
+#include <charconv>
+#include <limits>
 #include <initializer_list>
 #include <iterator>
 #include <sstream>
@@ -1425,6 +1427,7 @@ Menu& Menu::list(std::string l, int* idx, std::vector<std::string> o, std::strin
 }
 Menu& Menu::link(std::string l, int target, std::string d, std::function<void()> before) {
     Item& it = addItem(*this, Type::Link, std::move(l), std::move(d));
+    if (before && target >= 0 && target < menuCount()) get(target).needsLinkContext = true;
     it.target = target; it.fn = std::move(before);
     return *this;
 }
@@ -1439,6 +1442,14 @@ Menu& Menu::preview(uint64_t key, bool weapon) {
 }
 Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
+Menu& Menu::withInputPreset(Item::InputPreset kind) {
+    if (!items.empty() && items.back().type == Type::Action) items.back().inputPreset = kind;
+    return *this;
+}
+Menu& Menu::usingPreset(const char* selector) {
+    if (!items.empty()) items.back().presetSource = selector;
+    return *this;
+}
 Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *this; }
 Menu& Menu::onEnter(std::function<void()> fn) { if (!items.empty()) items.back().enter = std::move(fn); return *this; }
 Menu& Menu::left(std::function<void()> fn, std::string hint) {
@@ -4596,6 +4607,147 @@ void goTo(int menu, const std::string& label) {
 // highest), a link opens the menu on its page. Info rows can't be run. Something the row starts that needs the menu (a
 // name to type, a key to press, a page it opens) opens the menu.
 bool runnable(const Item& it) { return it.type != Type::Info; }
+namespace {
+const Item* presetItem(const Menu& page, const Item& row) {
+    if (!row.presetSource) return &row;
+    const Item* selector = nullptr;
+    for (const auto& item : page.items) {
+        if (item.key != row.presetSource) continue;
+        // A temporary selector must have stable backing storage and no change handler.
+        if (selector || item.fn || item.enter || (item.type != Type::List && item.type != Type::Int && item.type != Type::Float)) return nullptr;
+        selector = &item;
+    }
+    return selector;
+}
+
+std::string decimal(float value) {
+    char buf[64];
+    auto result = std::to_chars(buf, buf + sizeof buf, value, std::chars_format::general);
+    return result.ec == std::errc{} ? std::string(buf, result.ptr) : std::string();
+}
+}  // namespace
+
+std::vector<std::string> presetSpec(const Menu& page, const Item& row) {
+    if (row.inputPreset == Item::InputPreset::Text) return {"text", "40"};
+    if (row.inputPreset == Item::InputPreset::WholeNumber) return {"int", "0", std::to_string(std::numeric_limits<int>::max()), "1"};
+    const Item* item = presetItem(page, row);
+    if (!item || (item->enter && (item->type != Type::List || item->fn))) return {};
+    if (item->type == Type::Toggle && item->b) return {"toggle"};
+    if (item->type == Type::Int && item->i && item->istep > 0 && item->imax > item->imin)
+        return {"int", std::to_string(item->imin), std::to_string(item->imax), std::to_string(item->istep)};
+    if (item->type == Type::Float && item->f && item->fstep > 0 && item->fmax > item->fmin)
+        return {"real", decimal(item->fmin), decimal(item->fmax), decimal(item->fstep)};
+    if (item->type != Type::List || !item->i || item->opts.empty() || item->opts.size() > 256) return {};
+    std::vector<std::string> spec{"list"};
+    std::unordered_set<std::string> seen;
+    size_t bytes = 0;
+    for (const auto& opt : item->opts) {
+        bytes += opt.size() + 1;
+        if (opt.empty() || opt.size() >= 800 || bytes > 32000 ||
+            opt.find_first_of("\t\r\n") != opt.npos || !seen.insert(opt).second) return {};
+        spec.push_back(opt);
+    }
+    return spec;
+}
+
+template<class T> struct ScopedSelector {
+    T* pointer;
+    T previous;
+    ScopedSelector(T* p, T value) : pointer(p), previous(*p) { *p = value; }
+    ~ScopedSelector() { *pointer = previous; }
+};
+
+// A callback may rebuild its page or change the value again. Read from
+// the matching row afterwards, never from a saved item pointer.
+static void reportValue(int menu, int index, const std::string& key, const std::string& label) {
+    if (menu < 0 || menu >= menuCount()) return;
+    const auto& items = get(menu).items;
+    if (index < 0 || index >= int(items.size()) || items[index].key != key) return;
+    const auto& row = items[index];
+    const auto text = row.type == Type::Toggle && row.b ? i18n::tr(*row.b ? "on" : "off") : valueText(row);
+    if (!text.empty()) util::notify("%s: %s", label.c_str(), text.c_str());
+}
+
+bool runPreset(int menu, int index, const std::string& kind, const std::string& value) {
+    if (menu < 0 || menu >= menuCount()) return false;
+    auto& page = get(menu);
+    if (index < 0 || index >= int(page.items.size())) return false;
+    auto& row = page.items[index];
+    const auto spec = presetSpec(page, row);
+    if (spec.empty() || spec.front() != kind || !gateExperimental(row)) return false;
+    if (row.inputPreset != Item::InputPreset::None) {
+        const auto text = util::trim(value);
+        if (text.empty() || value.size() > 40 || value.find_first_of("\t\r\n") != value.npos || textInputActive()) return false;
+        if (row.inputPreset == Item::InputPreset::WholeNumber) {
+            int number;
+            auto [end, error] = std::from_chars(text.data(), text.data()+text.size(), number);
+            if (error != std::errc{} || end != text.data()+text.size() || number < 0) return false;
+        }
+        // Opt-in actions open one text prompt synchronously. Run its normal validation and completion callback.
+        activate(row);
+        if (!textInputActive()) return false;
+        g_text.active = false;
+        auto confirm = std::move(g_text.done);
+        if (!confirm) return false;
+        confirm(text);
+        return true;
+    }
+    const Item& item = *presetItem(page, row);
+    if (&item != &row && !gateExperimental(item)) return false;
+    bool changed = false;
+    int integer = 0;
+    if (kind == "toggle") {
+        if (value != "on" && value != "off") return false;
+        changed = *item.b != (value == "on");
+        *item.b = value == "on";
+    } else if (kind == "real") {
+        double n = 0;
+        auto read = std::from_chars(value.data(), value.data()+value.size(), n);
+        if (read.ec != std::errc{} || read.ptr != value.data()+value.size() || !std::isfinite(n)) return false;
+        const float target = static_cast<float>(n);
+        if (target < item.fmin || target > item.fmax) return false;
+        const double steps = (n - item.fmin) / item.fstep;
+        if (target != item.fmax && std::abs(steps - std::round(steps)) > 0.001) return false;
+        if (&item != &row) {
+            ScopedSelector<float> selector(item.f, target);
+            return runRow(menu, index);
+        }
+        changed = *item.f != target;
+        *item.f = target;
+    } else {
+        if (kind == "list") {
+            auto pos = std::find(item.opts.begin(), item.opts.end(), value);
+            if (pos == item.opts.end()) return false;
+            integer = int(pos - item.opts.begin());
+        } else {
+            auto read = std::from_chars(value.data(), value.data()+value.size(), integer);
+            if (read.ec != std::errc{} || read.ptr != value.data()+value.size() ||
+                integer < item.imin || integer > item.imax ||
+                (integer != item.imax && (int64_t(integer)-item.imin) % item.istep)) return false;
+        }
+        if (&item != &row) {
+            // The action reads or captures its selector before returning; do not persist a button's override.
+            ScopedSelector<int> selector(item.i, integer);
+            return runRow(menu, index);
+        }
+        changed = *item.i != integer;
+        *item.i = integer;
+        if (row.enter) return runRow(menu, index);  // Select the value and confirm, as in the trainer menu.
+    }
+    const std::string label = row.label, key = row.key;
+    if (changed) {
+        usedNew(row);
+        const bool rememberValue = row.remember;
+        auto onChange = row.fn;  // The callback may rebuild the menu.
+        if (onChange) onChange();
+        if (rememberValue) remember::changed();
+    }
+    // A fixed-value key also confirms an already selected value. Do not
+    // invoke the change callback twice to make this happen.
+    reportValue(menu, index, key, label);
+    return true;
+}
+
 bool runRow(int menu, int index) {
     if (menu < 0 || menu >= menuCount()) return false;
     std::vector<Item>& items = get(menu).items;
@@ -4604,18 +4756,7 @@ bool runRow(int menu, int index) {
     if (!runnable(it)) return false;
     const std::string label = it.label, key = it.key;
     const size_t navBefore = g_nav.size();
-    // The value after a change, read from the row as it is then (a change can rebuild its page).
-    auto valueNow = [&]() -> std::string {
-        std::vector<Item>& now = get(menu).items;
-        if (index >= int(now.size()) || now[size_t(index)].key != key) return std::string();
-        const Item& r = now[size_t(index)];
-        if (r.type == Type::Toggle) return i18n::tr(*r.b ? "on" : "off");
-        return valueText(r);
-    };
-    auto say = [&] {
-        const std::string v = valueNow();
-        if (!v.empty()) util::notify("%s: %s", label.c_str(), v.c_str());
-    };
+    auto say = [&] { reportValue(menu, index, key, label); };
     switch (it.type) {
     case Type::Action: activate(it); break;
     case Type::Toggle:

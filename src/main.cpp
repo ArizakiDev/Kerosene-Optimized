@@ -3,6 +3,7 @@
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
 #include "drivetrain.h"
+#include "streamdeck.h"
 
 #include <chrono>
 
@@ -292,6 +293,7 @@ void uiMain() {
             PERF("keybinds::tick", keybinds::tick(now));  // Key Bindings (0.11.0): after the menu, which had this frame's keys first
             PERF("search::tick", search::tick(now));        // Search All and Favorites' hotkeys (0.13.0)
             PERF("favorites::tick", favorites::tick(now));
+            PERF("streamdeck::tick", streamdeck::tick());
             PERF("bookmarks::tickHotkeys", bookmarks::tickHotkeys());
             PERF("models::validateSome", models::validateSome(40));
             PERF("game::learnRotationUnits", game::learnRotationUnits());

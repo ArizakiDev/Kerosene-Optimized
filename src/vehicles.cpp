@@ -1101,7 +1101,7 @@ int buildSpawner() {
                     bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
                     spawn(hex ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s), s);  // label: exactly as typed
                 });
-            })
+            }).withInputPreset()
             .action(i18n::tr("Add Current Vehicle to List"), i18n::tr("Sit in any vehicle (a police car, a mission "
                     "car...) and press this: its model and version are saved under Captured with your name, so you "
                     "can spawn it any time."), [] { captureCurrent(); });
@@ -1286,7 +1286,7 @@ int buildOptions() {
                 "second, from the ground. Set Vehicle Jump Key to use it while driving.", [] {
             std::string why;
             if (vehicleJump(util::now(), &why) == VJumpNo::Other) util::notify("%s", why.c_str());
-        })
+        }).usingPreset("Vehicle Jump Height")
         .markNew("0.11.0")
         .real("Vehicle Jump Height", &g_vjumpHeight, 1.0f, 10.0f, 0.5f, "%.1f m", "How high Vehicle Jump lifts the vehicle, in "
               "metres (3 m clears a car).")

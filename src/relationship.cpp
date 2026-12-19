@@ -194,7 +194,7 @@ int buildMenu() {
         m.action("Set Relationship", "Sets the relationship to the value above, even outside the story's range. The "
                  "game changes it again as you play unless it's locked.", [] {
             if (apply(g_target, false) && g_lock) g_locked = g_target;
-        });
+        }).usingPreset("Relationship");
         if (ok) m.exp(); else m.na();
         m.toggle("Lock Relationship", &g_lock, "Keeps the relationship at the value last set: the game's changes are "
                  "undone within a couple of seconds.", [] {

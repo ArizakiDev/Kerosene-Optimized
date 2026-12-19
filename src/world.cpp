@@ -338,7 +338,7 @@ int buildWorld(int timeM) {
         .action("Clear Area",
                 "Removes nearby peds and vehicles, including ones you spawned. Keeps you, your guards, passengers "
                 "and your vehicles. Set densities to None to keep it empty.",
-                [] { clearNow(); })
+                [] { clearNow(); }).usingPreset("Clear Radius")
         .list("Clear Radius", &g_clearR, names(kClearNames), "How far around you Clear Area and Keep Area Clear reach.")
         .list("Clear What", &g_clearWhat, names(kClearWhatNames),
               "Everything: peds and vehicles (with Experimental Options, fires and debris too). Peds: people only. "

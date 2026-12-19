@@ -164,6 +164,11 @@ language; anything not translated yet (0.13.0's, 0.13.1's and 0.13.5's new rows,
 Spooner's controls, are in the [docs](https://kerosene.gg/docs/#hotkeys). Xbox, PlayStation and Switch Pro pads work
 over USB or Bluetooth with nothing to install, and WASD still drives while the menu is open.
 
+**Elgato Stream Deck.** Use the [companion plugin](https://github.com/Daniel210191/Kerosene-Stream-Deck/releases/latest)
+to search the trainer menu and assign actions to keys. Set a fixed value, cycle through selected options or put several
+actions on one key. Switch keys show their live state. The saved or bundled catalog also works with the game closed.
+Keys work while the menu is open or another window has focus. Finish text entry or key binding first.
+
 ## Workshop, themes and addons
 
 - **Workshop:** Main Menu > Workshop installs and updates themes and addons from

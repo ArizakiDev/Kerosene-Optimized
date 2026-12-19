@@ -922,7 +922,7 @@ int buildMenu() {
                             bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
                             spawnBeside(hex ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s), s);
                         });
-                    });
+                    }).withInputPreset();
         fillCategories(m, true);
     };
 

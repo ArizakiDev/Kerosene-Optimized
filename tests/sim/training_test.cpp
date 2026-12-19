@@ -322,6 +322,17 @@ void trainingTest(int phase, void (*frames)(int)) {
         trainingMenu::reset();
         frames(400);
         assert(training::testScannedBytes() == idle);
+        // An explicitly requested device page also finds the record without opening the trainer.
+        // Reading a cached page or an LED state merely rebuilds it and must leave the search idle.
+        ui::rebuildMenu(page);
+        frames(60);
+        assert(training::testScannedBytes() == idle);
+        ui::get(page).prepareBinding();
+        frames(90);
+        ui::rebuildMenu(page);
+        assert(ui::runPreset(page, row(page, "Focus Points"), "int", "63"));
+        assert(lucia[12] == 63);
+        trainingMenu::reset();
         // ...then a page opens: searched for, found, and the rows are back.
         child(root, "Jason");
         frames(90);

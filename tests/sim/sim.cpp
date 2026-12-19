@@ -5163,6 +5163,7 @@ static int padKeysRun(int phase) {
 }
 
 // ------------------------------------------------------------------ the whole menu tree, for a review (KEROSENE_SIM_DUMP)
+int deckPresetTest();
 void menuDump();  // dump_test.cpp
 void menuExportJson(const char* path);
 static int dumpRun() {
@@ -5199,6 +5200,7 @@ static int dumpRun() {
         menuExportJson(out && *out ? out : "menu.json");
         return 0;
     }
+    if (std::string(getenv("KEROSENE_SIM_DUMP")) == "streamdeck-presets") return deckPresetTest();
     menuDump();
     if (const char* d = getenv("KEROSENE_SIM_DUMP"); d && std::string(d) == "shots") {  // pictures of the main pages (render.py)
         tap(VK_F7); frames(20);
