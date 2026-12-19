@@ -775,7 +775,11 @@ void buildLoadoutMenus() {
             std::vector<std::string> opts{i18n::tr("Keep")};
             for (uint32_t h : g_choices[kSlotKind[s]]) opts.push_back(shownName(h));
             m.list(kSlotName[s], &g_slot[s], opts,
-                   "Keep leaves whatever you carry there. Weapons sort into slots the way the game carries them.");
+                   "Keep leaves whatever you carry there. Weapons sort into slots the way the game carries them.")
+                .picture([s] {
+                    const uint32_t h = slotHash(s);
+                    return h ? ui::PictureRef{"weapon", h, shownName(h)} : ui::PictureRef{};
+                });
         }
         m.action("Equip This Loadout", "Puts these weapons on your body with full ammo. What they replace is removed, not dropped.",
                  [] { apply(builderLoadout(), true); });
@@ -846,7 +850,7 @@ void buildLoadoutMenus() {
             for (const wmods::Kit& k : lo.kits)
                 if (k.weapon == h) what = wmods::kitText(k);
             if (h == lo.hand) what += " " + i18n::tr("(in hand)");
-            m.info(shownName(h), "", [what] { return what; });
+            m.info(shownName(h), "", [what] { return what; }).picture("base_icon", h);
         }
     };
 }
@@ -1097,6 +1101,11 @@ void variantRow(ui::Menu& m, const CatVariant& v) {
 }
 }  // namespace
 
+uint32_t variantPictureBase(uint32_t id) {
+    const auto* row = findVariant(id);
+    return row ? row->base : 0;
+}
+
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");
     // Favorites (0.13.0): = on a weapon or a unique variant anywhere puts it on Favorites > Weapons / Unique Variants.
@@ -1214,7 +1223,7 @@ int buildMenu() {
             std::string names;
             for (const CatVariant* v : g_variants)
                 if (v->base == g) names += std::string(n++ ? ", " : "") + i18n::nameHash("weapon", v->mod, v->name);
-            m.link(shownName(g), g_varGunPage, names, [g] { g_varGun = g; }).val([n] { return util::fmt("%d", n); });
+            m.link(shownName(g), g_varGunPage, names, [g] { g_varGun = g; }).picture("weapon", g).val([n] { return util::fmt("%d", n); });
         }
         if (g_variants.empty()) m.info("Unique Variants", "None of their guns are weapons in this build.", [] { return std::string("0"); });
     };

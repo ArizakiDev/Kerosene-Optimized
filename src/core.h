@@ -251,6 +251,13 @@ struct Thing {
     std::string id;    // the module's own id for it (a model key, a hash, a location's id)
 };
 
+// A row can show a picture without changing its action or Favorites identity.
+struct PictureRef {
+    const char* kind = nullptr;
+    uint64_t key = 0;
+    std::string title;
+};
+
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
@@ -282,6 +289,7 @@ struct Item {
     std::shared_ptr<const RowRef> ref;
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
+    std::function<PictureRef()> preview;  // evaluated only while selected
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -303,6 +311,9 @@ struct Menu {
     std::function<bool(int from, int to)> reorder;
     bool copies = false;
     bool noSearch = false;  // 0.13.1: Search All doesn't index this page's rows (About: credits and versions, not options)
+    PictureRef pagePicture;  // fallback on detail pages, reset on rebuild
+    Menu& picture(const char* kind, uint64_t key, std::string title = {});
+    Menu& picture(std::function<PictureRef()> getPicture);
 
     Menu& action(std::string label, std::string desc, std::function<void()> fn);
     Menu& toggle(std::string label, bool* v, std::string desc, std::function<void()> onChange = {});
@@ -377,10 +388,12 @@ void textInputStop();             // ends any text box without running its callb
 int selected();                   // the selected row of the current page, -1 if none
 // 0.13.0: a picture card beside the menu for the selected row when it stands for a thing (Item::thing) of a kind
 // with a card: the module's code fills it each frame it's drawn (true: show it). tex -1: no picture (note says why);
-// loading true: the picture is on its way (the card keeps its last one a moment, no flicker). From kipavy's side card
+// loading true: the picture is on its way (the card draws a loading shimmer). From kipavy's side card
 // (pull request #221).
-struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; };  // title "": the row's name
+struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; };  // title "": the row's name
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
+// Shared by the standard menu and Spooner's free-camera browser.
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
 void select(int index);           // selects that row of the current page (scrolled into view)
 bool currentRef(RowRef* out);     // where the selected row is (a copy: where its original is); false if nothing is selected
 bool currentPageRef(RowRef* out); // the page shown, as the link that opens it; false on the Main Menu or when not known

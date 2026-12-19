@@ -861,6 +861,7 @@ bool valid(uint32_t weapon);                        // IS_WEAPON_VALID (never Un
 std::string label(uint32_t weapon);                 // its name, "" when Kerosene's list doesn't have it
 void giveMe(uint32_t weapon);                       // into your hands, as the Weapons page gives (posts the job)
 std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& text, size_t most);  // by name: every word
+uint32_t variantPictureBase(uint32_t id);           // local catalog lookup for the shared inventory icon
 int variantsMenu();                                 // Give Weapons > Unique Variants (the Item Spawner links to it, 0.13.0)
 int variantsOf(uint32_t gun, int* count);           // one gun's unique variants page, set to that gun (*count: how many)
 }
@@ -900,7 +901,7 @@ bool counts(const Ped& p, std::unordered_map<uint32_t, int>* out, int* nodes = n
 }  // namespace inv
 // Vehicle pictures (vpreview.cpp, 0.13.0): the game's own picture of the selected vehicle, in a card beside the menu.
 namespace vpreview {
-void init();        // registers the card for vehicle rows
+void init();        // registers the picture cards
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
 }

@@ -1034,6 +1034,7 @@ int buildSpawner() {
         const std::string title = models::vehicleName(g_versionsKey).empty() ? models::vehicleName(*mm) : models::vehicleName(g_versionsKey);
         m.title = title;
         const uint64_t key = g_versionsKey;
+        m.pagePicture = {"base_vehicle", key, title};
         const std::string modelName = mm->name;
         m.action(util::fmt(i18n::tr("%s (as the game makes it)").c_str(), title.c_str()), "The plain vehicle: the game picks its "
                  "paint and trim.", [key, title] { spawn(key, title); });

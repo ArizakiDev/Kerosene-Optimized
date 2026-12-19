@@ -304,7 +304,8 @@ void buildCategory(ui::Menu& m) {
         if (!t.shown) continue;
         if (t.total == 1) { itemRow(m, it); continue; }
         const std::string v = util::fmt("%d / %d", t.mine, t.total);
-        m.link(groupName(g), g_groupPage, names, [g] { g_group = g; }).val([v] { return v; });
+        m.link(groupName(g), g_groupPage, names, [g] { g_group = g; }).val([v] { return v; })
+            .picture("item", it.hash);
         if (expCat(g_cat)) m.exp();
     }
     if (m.items.empty()) m.info("Nothing Missing", g_missingOnly ? "You have everything here (Missing Only is on)." : "");

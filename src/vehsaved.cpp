@@ -253,7 +253,8 @@ void buildPage(ui::Menu& m) {
         ++n;
         const Saved s = decode(v);
         m.action(util::fmt("%d. %s", i, s.name.c_str()), describe(s), [i] { spawnSlot(i); })
-            .right([i] { putOnCurrent(i); }, "Put On This Vehicle");
+            .right([i] { putOnCurrent(i); }, "Put On This Vehicle")
+            .picture("base_vehicle", s.key);
     }
     if (!n) m.info("No Saved Vehicles", "Sit in a vehicle and press Save Current Vehicle: everything on it is saved 1:1.");
     m.link("Rename a Slot...", g_rename, "Gives a saved vehicle a new name.")
@@ -300,6 +301,7 @@ void buildPicker(ui::Menu& m, int kind) {
                 util::notify("Deleted %s from slot %d", s.name.c_str(), i);
                 ui::refresh();
             });
+        if (!s.empty()) m.picture("base_vehicle", s.key);
     }
     if (kind != 0 && m.items.empty()) m.info("No Saved Vehicles", "");
 }

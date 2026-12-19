@@ -327,6 +327,13 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
     }
     std::vector<std::string> presets;
     for (const Preset& p : kPresets) presets.emplace_back(p.name);
+    const auto swatch = [](int first) {
+        return [first] {
+            const auto channel = [](int i) { return uint32_t(std::clamp(g_rgb[i], 0, 255)); };
+            const uint32_t rgb = (channel(first) << 16) | (channel(first+1) << 8) | channel(first+2);
+            return ui::PictureRef{"paint_rgb", rgb, {}};
+        };
+    };
     ui::get(paintM)
         .list("Paint Colour", &g_preset, presets,
               "Paints your vehicle with the game's closest paint to this color, at once. Also sets the Primary "
@@ -335,21 +342,25 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
             g_rgb[0] = p.r, g_rgb[1] = p.g, g_rgb[2] = p.b;
             paint(true, false, false);
         })
+        .picture([] {
+            const auto& p = kPresets[size_t(g_preset) % std::size(kPresets)];
+            return ui::PictureRef{"paint_rgb", uint32_t((p.r << 16) | (p.g << 8) | p.b), i18n::tr(p.name)};
+        })
         .quietRestore()  // the colours come back, but nothing is painted by itself at a start (Remember Options)
         .toggle("Live Paint", &g_live, "On: color changes below go on the car at once. Off: pick colors, then Apply "
                 "Paint.")
         .integer("Primary Red", &g_rgb[0], 0, 255, 5, "%d", "The primary colour's red.", [] { live(true); })
-        .quietRestore()
+        .picture(swatch(0)).quietRestore()
         .integer("Primary Green", &g_rgb[1], 0, 255, 5, "%d", "The primary colour's green.", [] { live(true); })
-        .quietRestore()
+        .picture(swatch(0)).quietRestore()
         .integer("Primary Blue", &g_rgb[2], 0, 255, 5, "%d", "The primary colour's blue.", [] { live(true); })
-        .quietRestore()
+        .picture(swatch(0)).quietRestore()
         .integer("Secondary Red", &g_rgb[3], 0, 255, 5, "%d", "The secondary colour's red.", [] { live(false); })
-        .quietRestore()
+        .picture(swatch(3)).quietRestore()
         .integer("Secondary Green", &g_rgb[4], 0, 255, 5, "%d", "The secondary colour's green.", [] { live(false); })
-        .quietRestore()
+        .picture(swatch(3)).quietRestore()
         .integer("Secondary Blue", &g_rgb[5], 0, 255, 5, "%d", "The secondary colour's blue.", [] { live(false); })
-        .quietRestore()
+        .picture(swatch(3)).quietRestore()
         .action("Apply Paint", "Puts both colors on your vehicle, each matched to the closest of the game's ~4,000 "
                 "paints, as the mod shop would.", [] { paint(true, true, true); })
         .action("Secondary Same As Primary", "Copies the primary colour to the secondary, and paints it.", [] {

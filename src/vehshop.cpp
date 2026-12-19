@@ -485,12 +485,21 @@ bool g_bulletproof = false;
 std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
 
 int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
+// The shop already resolves the RGB value when building a paint label.
+void previewPart(ui::Menu& m, uint32_t item, const std::string& title = {}) {
+    if (!item) return;
+    const auto rgb = colourOf(item);
+    if (rgb >= 0) m.picture("paint_rgb", uint32_t(rgb), title);
+    else m.picture("vehicle_part", item, title);
+}
+
 void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
          const Vehicle v = needCar();
          if (v.valid()) fit(v, slot, item, anyPart);
      })
         .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+    previewPart(m, item);
 }
 
 void buildSlot(ui::Menu& m) {
@@ -508,6 +517,7 @@ void buildSlot(ui::Menu& m) {
                 const Vehicle v = needCar();
                 if (v.valid()) fit(v, g_slot, own, true);
             });
+            previewPart(m, own);
         }
     m.action("Remove", "Takes the part in this slot off. Some slots (body, rims) need a part, so the game may put "
              "one back.", [] {
@@ -627,6 +637,7 @@ void slotLinks(ui::Menu& m, std::vector<uint32_t> slots) {
                                                  "showing.");
         m.link(slotName(s), g_slotPage, desc, [s] { g_slot = s; })
             .val([cur] { return cur > 0 ? itemName(uint32_t(cur)) : cur == 0 ? i18n::tr("None") : std::string(); });
+        if (cur > 0 && cur < 0xffffffffLL) previewPart(m, uint32_t(cur), itemName(uint32_t(cur)));
         if (!hasSlot(s)) m.exp();
     }
 }
@@ -706,6 +717,7 @@ void buildRoot(ui::Menu& m) {
                "Kerosene.asi). Without it the Mod Shop can't name or group parts.");
     m.info(carName(), c.readable ? util::fmt(i18n::tr("%zu slots read from the game.").c_str(), c.slots.size())
                                  : i18n::tr("The parts list is read from the game: build 1.0.2.1 only."));
+    m.picture("base_vehicle", c.model);
     m.action("Full Upgrade", "The best engine, brakes, gearbox, suspension and intake the game lists for this "
              "vehicle. Its looks stay the same.", [] { fullUpgrade(); })
         .action("Back to Stock", "Puts back every part Kerosene changed on this vehicle (the last six vehicles you changed).",

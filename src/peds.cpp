@@ -423,10 +423,12 @@ void buildSavedNpcs() {
             return;
         }
         for (int i = 1, most = wardrobe::savedNpcSlots(); i <= most; ++i) {
-            if (!wardrobe::savedNpcModel(i)) continue;
+            const uint64_t model = wardrobe::savedNpcModel(i);
+            if (!model) continue;
             m.link(wardrobe::savedNpcLabel(i), g_npcPage, wardrobe::savedNpcSummary(i) +
                    i18n::tr(". Select: spawn them, become them, replace or delete. Right: spawn them now."), [i] { g_npcOpen = i; })
                 .right([i] { spawnSavedNpc(i); }, "Spawn")
+                .picture("ped", model)
                 .val([i] { return util::fmt("Slot %d", i); });
         }
         m.info("Slots Used", "Saved NPCs are kept between game sessions (Kerosene\\saved_npcs.ini).",
@@ -437,11 +439,13 @@ void buildSavedNpcs() {
     };
     ui::get(g_npcPage).rebuild = [](ui::Menu& m) {
         const int slot = g_npcOpen;
-        if (!wardrobe::savedNpcModel(slot)) {
+        const uint64_t model = wardrobe::savedNpcModel(slot);
+        if (!model) {
             m.info("Slot", "This slot is empty now.", [slot] { return util::fmt("%d, empty", slot); });
             return;
         }
         const std::string who = wardrobe::savedNpcLabel(slot);  // read once per rebuild, not per frame
+        m.pagePicture = {"ped", model, who};
         m.info("Who", wardrobe::savedNpcSummary(slot) + ".", [who] { return who; });
         m.action("Spawn Them", "Spawn them 3 m in front of you, dressed as they were saved.", [slot] { spawnSavedNpc(slot); });
         m.action("Become Them", "Become them, in their outfit. Model Changer > Restore Original Character brings you "
@@ -516,7 +520,8 @@ void buildSavedLooks() {
             const std::string name = models::prettyName(nameOf(l.model));
             m.link(util::fmt("%s, Look %d", name.c_str(), l.index), g_lookPage,
                    "Select: spawn it, become it or take the star off. Right: spawn it now.", [l] { g_lookOpen = l; })
-                .right([l] { spawnInLook(l); }, "Spawn");
+                .right([l] { spawnInLook(l); }, "Spawn")
+                .picture("ped", l.model);
         }
         m.info("Saved", "Starred looks are kept between game sessions (Kerosene\\saved_character_looks.ini).",
                [] { return util::fmt("%zu / %d", g_savedLooks.size(), kMaxSavedLooks); });
@@ -528,6 +533,7 @@ void buildSavedLooks() {
             return;
         }
         const std::string name = models::prettyName(nameOf(l.model));
+        m.pagePicture = {"ped", l.model, name};
         m.info("Look", "The model and its look.", [name, l] { return util::fmt("%s, Look %d", name.c_str(), l.index); });
         m.action("Spawn in This Look", "Spawn this model 3 m in front of you, in this look.", [l] { spawnInLook(l); });
         m.action("Become This Look", "Wear Their Look: you stay Jason or Lucia in this look. Become Them: you become "

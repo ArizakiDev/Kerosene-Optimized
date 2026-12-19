@@ -1452,6 +1452,13 @@ Menu& Menu::saveAs(std::string key) { if (!items.empty()) items.back().key = std
 Menu& Menu::markNew(const char* version) { if (!items.empty()) items.back().newIn = version; return *this; }
 Menu& Menu::rememberUnder(const char* page) { if (!items.empty()) items.back().rememberAs = page; return *this; }
 Menu& Menu::swatch(std::function<uint32_t()> c) { if (!items.empty()) items.back().swatch = std::move(c); return *this; }
+Menu& Menu::picture(const char* kind, uint64_t key, std::string title) {
+    return picture([ref = PictureRef{kind, key, std::move(title)}] { return ref; });
+}
+Menu& Menu::picture(std::function<PictureRef()> getPicture) {
+    if (!items.empty()) items.back().preview = std::move(getPicture);
+    return *this;
+}
 Menu& Menu::thing(const char* kind, std::string id) {
     if (!items.empty()) items.back().thing = std::make_shared<const Thing>(Thing{kind, std::move(id)});
     return *this;
@@ -1680,6 +1687,7 @@ static void runRebuild(int id) {
     if (m.rebuild) {
         g_building.push_back(id);
         m.items.clear();
+        m.pagePicture = {};
         auto build = m.rebuild;  // a copy: a page may replace its own rebuild
         build(m);
         g_building.pop_back();
@@ -5485,19 +5493,21 @@ void textWithCaret(const std::string& v, size_t caret, bool all, bool caretOn, f
     }
 }
 
+}  // namespace
+
 // The picture card (0.13.0; from kipavy's side card, pull request #221): the picture is the card. Level with the
 // menu's title bar, to its right (left when the menu sits at the screen's right edge): the picture edge to edge, the
 // accent line across its top and bottom, small tags in its top left corner (the first in the accent colour), and the
 // name big along its bottom over a dark fade, in Pricedown like the page titles, with a short accent stroke under it.
 // A new picture rises into place and fades in; while one decodes, a shimmer runs across the card.
-void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
-    const Item* it = f.sel >= 0 && f.sel < int(m.items.size()) ? &m.items[size_t(f.sel)] : nullptr;
-    auto fill = it && it->thing ? g_cardFill.find(it->thing->kind) : g_cardFill.end();
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float titleTop) {
+    auto fill = thing ? g_cardFill.find(thing->kind) : g_cardFill.end();
     Card c;
-    if (fill == g_cardFill.end() || !fill->second(it->thing->id, &c)) { g_cardShown = CardShown{}; return; }
-    if (c.title.empty()) c.title = it->label;
-    const std::string key = it->thing->kind + "|" + it->thing->id;
-    if (c.loading && g_cardShown.key == key && g_cardShown.tex >= 0) c.tex = g_cardShown.tex;  // keep it while it reloads
+    if (fill == g_cardFill.end() || !fill->second(thing->id, &c)) { g_cardShown = CardShown{}; return; }
+    if (c.title.empty()) c.title = label;
+    // Do not restart the fade on every step of an RGB slider. Texture
+    // slots can be reused, so never replay a stale ID while reloading.
+    const std::string key = c.swatch >= 0 ? thing->kind : thing->kind + "|" + thing->id;
     if (key != g_cardShown.key) g_cardShown = CardShown{key, c.tex, util::now()};
     else if (c.tex != g_cardShown.tex) g_cardShown.tex = c.tex, g_cardShown.since = util::now();
     const float in = std::min(1.f, float(util::now() - g_cardShown.since) / 0.20f);
@@ -5512,7 +5522,7 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     if (cx + cw > 0.995f) cx = x - gap - cw;
     cx = SnapX(cx);
     const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
-    const float top = SnapY(menuTop + th::BannerH + PY(6.f * (1.f - ease)));
+    const float top = SnapY(titleTop + PY(6.f * (1.f - ease)));
     const float padX = PX(14), padY = PY(12);
     // glow (the theme's), then the picture or what stands in for it
     drawShadow(frame, cx, top, cw, ch);
@@ -5524,7 +5534,17 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
         masked = true;
     }
     rect(cx - PX(1), top - PY(1), cw + PX(2), ch + PY(2), WithA(0x000000FF, uint32_t(0x60 * g_alpha)));  // a soft edge
-    if (c.tex >= 0) {
+    if (c.swatch >= 0) {
+        rect(cx, top, cw, ch, (uint32_t(c.swatch) << 8) | 0xFFu);
+    } else if (c.tex >= 0 && c.iconAspect > 0.f) {
+        // Inventory art is transparent and can be square or wide. Fit it
+        // above the caption without stretching it to the vehicle card.
+        if (c.light) vgrad(cx, top, cw, ch, 0xDDDCE1FF, 0xAAAAB4FF);
+        else vgrad(cx, top, cw, ch, th::TitleBar, th::Panel);
+        const float h = std::min(ch * .67f, cw * .92f * (g_winW / g_winH) / c.iconAspect);
+        const float iw = h * c.iconAspect * (g_winH / g_winW);
+        drawImage(c.tex, cx + (cw - iw) * .5f, top + ch * .38f - h * .5f, iw, h, g_alpha);
+    } else if (c.tex >= 0) {
         drawImage(c.tex, cx, top, cw, ch, g_alpha);
     } else {
         vgrad(cx, top, cw, ch, th::TitleBar, th::Panel);
@@ -5609,6 +5629,7 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     g_alpha = menuAlpha;
 }
 
+namespace {
 void drawMenu() {
     if (g_nav.empty()) return;
     ensureTheme();
@@ -6153,7 +6174,18 @@ void drawMenu() {
     drawFrameBorder(sMenu, x, menuTop, w, y, y - menuTop);  // frame around the whole menu
 
     // 6b. The picture card (0.13.0): beside the menu, for the selected row's thing
-    if (!(g_text.active && !g_text.live)) drawCard(m, f, x, w, menuTop);
+    if (!(g_text.active && !g_text.live)) {
+        if (!cur || !settings.pictures) g_cardShown = CardShown{};
+        else if (cur->preview || m.pagePicture.kind) {
+            const auto ref = cur->preview ? cur->preview() : m.pagePicture;
+            if (!ref.kind) g_cardShown = CardShown{};
+            else {
+                const bool model = !std::strcmp(ref.kind, "ped") || !std::strcmp(ref.kind, "spooner");
+                const Thing target{ref.kind, util::fmt(model ? "%016llX" : "%08llX", (unsigned long long)ref.key)};
+                drawPictureCard(&target, ref.title.empty() ? cur->label : ref.title, x, w, menuTop + th::BannerH);
+            }
+        } else drawPictureCard(cur->thing.get(), cur->label, x, w, menuTop + th::BannerH);
+    }
 
     // 7. Text entry box over the list (a live one types into the page's search field instead)
     if (g_text.active && !g_text.live) {
