@@ -5601,7 +5601,8 @@ int main() {
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
         Ent player;
         player.model = PLAYER_KEY;
-        W[PLAYER] = player;
+        g_playerPed = 0x8888;  // Jason's persistent ped, so game::lead() agrees with VI_GET_PLAYER_CHARACTER_HASH
+        W[g_playerPed] = player;
         g_pedOk.insert(PLAYER_KEY);
         DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
         frames(60);

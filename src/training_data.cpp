@@ -224,6 +224,165 @@ bool replaceBytes(uintptr_t field, const void *before, const void *after, size_t
 }
 } // namespace
 
+// Never Hungry, Xbox 1.0.2.1. See research/training/NOTES.md.
+// This follows the actor's own simulation clock. No wall-clock arithmetic or
+// guessed stats, no direct HP changes and no writes to the HUD or sleep state.
+namespace {
+constexpr int kMealEvent = 9;
+constexpr int kHungerSeconds = 28 * 3600;
+constexpr int kMealRefresh = 12 * 3600;
+static_assert(kMealRefresh < kHungerSeconds);
+static_assert(offsetof(Record, weightPoints) == 0x0c && offsetof(Record, weightChange) == 0x10);
+
+struct MealEvent { int32_t time, kind; };
+struct EventList { uintptr_t type, array; uint32_t size; };
+struct EventArray {
+    uintptr_t type;
+    uint32_t capacity, unused, stride;
+    uint8_t rest[20];
+};
+static_assert(sizeof(MealEvent) == 8 && sizeof(EventArray) == 0x28 &&
+              offsetof(EventArray, stride) == 0x10 && offsetof(EventList, size) == 0x10);
+
+struct MealView {
+    uintptr_t owner = 0, record = 0, slot = 0;
+    int32_t clock = 0, meal = 0, pending = 0;
+    float balance = 0;
+};
+enum class MealState { Off, Waiting, Locating, Hold, Recheck, Ready };
+struct MealTrace {
+    MealState state = MealState::Off;
+    int lead = -1;
+    unsigned meals = 0, calories = 0, gains = 0;
+    double lastReport = -100;
+};
+MealTrace mealTrace;
+
+void noteMeal(MealState state, int who, double now) {
+    // A switch/load may invalidate the record briefly. Report status changes,
+    // but do not spam the log while the game is busy or an arena is ambiguous.
+    if (state == mealTrace.state && who == mealTrace.lead) return;
+    if (state != MealState::Off && state != MealState::Ready && now >= mealTrace.lastReport &&
+        now - mealTrace.lastReport < 3.0) return;
+    const char *labels[] = {"off", "waiting-for-story-lead", "locating", "simulation-paused",
+                            "waiting-for-valid-record", "active"};
+    util::log("never-hungry: %s lead=%s meals=%u surplus=%u pending=%u", labels[int(state)],
+              who == 0 ? "Jason" : who == 1 ? "Lucia" : "-", mealTrace.meals, mealTrace.calories, mealTrace.gains);
+    mealTrace.state = state;
+    mealTrace.lead = who;
+    mealTrace.lastReport = now;
+}
+
+bool activeLead(int who) {
+    if (who < 0 || who > 1 || getGameVersion() != KEROSENE_GAME_BUILD ||
+        STREAMING::IS_PLAYER_SWITCH_IN_PROGRESS() || CAM::IS_SCREEN_FADED_OUT()) return false;
+    const Ped p = game::me();
+    return p.valid() && game::exists(p) && !PED::IS_PED_DEAD_OR_DYING(p, TRUE) &&
+           game::lead() == 1 - who && playing(who);
+}
+
+// Validate every link. A new session, duplicate key, stale owner, partial list,
+// invalid clock or unrecognized physique must never be "repaired" by guessing.
+MealState mealView(int who, MealView &v) {
+    Record r{};
+    if (!resolve(bound[who], who, r, v.record, &v.owner)) return MealState::Recheck;
+    uint32_t hold = 0;
+    if (!loadAt(v.owner + 0x58, hold)) return MealState::Recheck;
+    if (hold != 0) return MealState::Hold;
+    if (!loadAt(v.owner + 0x60, v.clock) || v.clock <= 0 ||
+        !loadAt(v.owner + 0x7c, v.meal) || v.meal <= 0 ||
+        !(r.weightChange >= -50.f && r.weightChange <= 125.f) ||
+        r.weightPoints < -1 || r.weightPoints > 1) return MealState::Recheck;
+    v.pending = r.weightPoints;
+    v.balance = r.weightChange;
+
+    uintptr_t listPtr = 0;
+    EventList list{};
+    EventArray array{};
+    if (!loadAt(v.record - sizeof(uintptr_t) + 0x70, listPtr) ||
+        !loadAt(listPtr, list) || !list.type || !list.size ||
+        !loadAt(list.array, array) || !array.type || array.stride != sizeof(MealEvent) ||
+        array.capacity > 64 || list.size > array.capacity ||
+        !arena.contains(list.array, sizeof(array) + array.capacity * sizeof(MealEvent)))
+        return MealState::Recheck;
+    const uintptr_t first = list.array + sizeof(array);
+    MealEvent entries[64];
+    if (!copyBytes(first, entries, list.size * sizeof(MealEvent))) return MealState::Recheck;
+    for (uint32_t i = 0; i < list.size; ++i) {
+        const auto &e = entries[i];
+        if (e.kind != kMealEvent) continue;
+        if (v.slot || e.time != v.meal) return MealState::Recheck;
+        v.slot = first + sizeof(MealEvent) * i;
+    }
+    return v.slot ? MealState::Ready : MealState::Recheck;
+}
+
+// Write only to an existing entry owned by the currently controlled lead.
+// A normal meal updates this same time. Game Modes will recompute the status
+// bits and the recovery multiplier itself on the next simulation update.
+MealState settleMeal(int who, double now) {
+    if (!activeLead(who)) return MealState::Waiting;
+    MealView original{};
+    auto state = mealView(who, original);
+    if (state != MealState::Ready) return state;
+    const int64_t age = int64_t(original.clock) - original.meal;
+    const bool renew = age >= kMealRefresh;
+    const bool surplus = original.balance > 0.f;
+    const bool pendingGain = original.pending == 1;
+    if (!renew && !surplus && !pendingGain) return MealState::Ready;
+
+    // Re-resolve the full chain before changing anything. A new meal or
+    // reallocation during the read is picked up at the next poll instead.
+    const Arena live = currentArena();
+    MealView check{};
+    if (!arena.base || live.base != arena.base || live.size != arena.size || live.mapType != arena.mapType ||
+        !activeLead(who) || mealView(who, check) != MealState::Ready || check.owner != original.owner ||
+        check.record != original.record || check.slot != original.slot || check.meal != original.meal ||
+        check.clock != original.clock || check.pending != original.pending || check.balance != original.balance)
+        return MealState::Recheck;
+
+    // Event 2 and the food effects are left to the game. Zero is the neutral
+    // balance used by Game Modes. Leave deficits and pending losses alone.
+    const int32_t neutralStep = 0;
+    const float neutralBalance = 0.f;
+    if (surplus) {
+        if (!replaceBytes(check.record + offsetof(Record, weightChange), &check.balance, &neutralBalance,
+                          sizeof(neutralBalance))) return MealState::Recheck;
+        ++mealTrace.calories;
+    }
+    if (pendingGain) {
+        if (!replaceBytes(check.record + offsetof(Record, weightPoints), &check.pending, &neutralStep,
+                          sizeof(neutralStep))) return MealState::Recheck;
+        ++mealTrace.gains;
+    }
+    if (renew) {
+        MealEvent row{};
+        if (!loadAt(check.slot, row) || row.kind != kMealEvent || row.time != check.meal ||
+            !replaceBytes(check.slot, &row.time, &check.clock, sizeof(row.time))) return MealState::Recheck;
+        ++mealTrace.meals;
+    }
+    if (renew || (surplus && mealTrace.calories == 1) || (pendingGain && mealTrace.gains == 1) ||
+        now - mealTrace.lastReport >= 60.0) {
+        util::log("never-hungry: %s meal_age=%llds refreshed=%d balance=%.2f positive_step=%d totals=%u/%u/%u",
+                  who ? "Lucia" : "Jason", static_cast<long long>(age), int(renew), double(check.balance), int(pendingGain),
+                  mealTrace.meals, mealTrace.calories, mealTrace.gains);
+        mealTrace.lastReport = now;
+    }
+    return MealState::Ready;
+}
+} // namespace
+
+void maintainNutrition(double now, int who, unsigned mask) {
+    if (!player::state().neverHungry) {
+        noteMeal(MealState::Off, -1, now);
+        mealTrace = {};
+        return;
+    }
+    if (who < 0 || who > 1) { noteMeal(MealState::Waiting, -1, now); return; }
+    if (!(mask & (1u << who))) { noteMeal(MealState::Locating, who, now); return; }
+    noteMeal(settleMeal(who, now), who, now);
+}
+
 void forgetLocation() {
     arena = {};
     bound[0] = bound[1] = found[0] = found[1] = {};

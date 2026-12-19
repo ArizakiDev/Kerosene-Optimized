@@ -210,6 +210,7 @@ struct State {
     bool autoHeal = false;  // Auto Heal: health back to full whenever it falls under autoHealBelow percent
     int autoHealBelow = 50;
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
+    bool neverHungry = false;
     bool regen = false;  // Fast Health Regeneration (0.11.0)
     bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes topped back up after each use (#215)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)

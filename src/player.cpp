@@ -1337,6 +1337,9 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .markNew("0.12.1");
     if (!ejectionSupported()) ui::get(abilitiesM).na();
     ui::get(abilitiesM)
+        .toggle("Never Hungry", &S.neverHungry,
+                "Keep the current story character fed and prevent weight gain from excess calories. "
+                "You can still eat and get food bonuses. Exercise and sleep work as usual.")
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
         .toggle("Unlimited Focus", &S.focus, "The Focus (aim slow motion) meter never runs out. Works once the story "
                 "unlocks Focus for your character.")
