@@ -6,28 +6,19 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
 
-## 0.14.13-alpha (2026-12-19)
+## 0.14.14-alpha (2026-12-19)
 
-**Up to date with Kerosene 0.14.0-alpha, with the open pull requests merged on top.**
+**Up to date with Kerosene 0.14.0-alpha, with every open pull request merged.**
 
 Added
-- **Polish** translation brought up to date (An0th3r, #22).
-- **Everything in upstream 0.12.0 to 0.13.5:** the Workshop, Theme Studio, HUD widgets and addon API 1.3, Search All and Favorites, Spawn by Hash, Item Spawner, Spooner and Sandbox, Customize Weapons, Aim Assist, Training Levels, Body Layers, Wear by Hash and more (see the entries below).
-- **Unlimited Bag add-on** for Vodka, an optional example in `examples/unlimited-bag-addon` (An0th3r, #24). Off by default.
-- **More community pull requests from the original repository**, merged with the fork's features: Sprint Indoors (#296), Open Nearest Vault (#226), No Restricted Areas (#290), Auto Drive follows the GPS route (#229), vehicle doors (#243), Armour parts for any vehicle (#262), Fill and Infinite Consumables (#236), Wardrobe Add All (#223) and Anywhere (#206), Step Ahead/Up/Down (#201), Boost Speed and Throw (#175), Clothes Only outfits (#313), Lock Current Weight (#311), electric KERS boost (#284), pad hotkeys on a single button (#283), mod exports (#239), selected_arrow theme colour (#228), Italian (#204), Turkish (#199) and Chinese (#259) translations.
-- **Every other open pull request from the original repository**, merged: Body Shape Body Volume and garment auto-fit (#190), ScooterBros vehicle previews (#257), Vehicle & Transportation (#330), Never Hungry (#328), LED lights and underglow (#324), Private Parts wardrobe page (#323), traffic and engine-power fixes (#320, #321), Clothes Only outfits (#313), Surface Grip (#302), Stream Deck (#170), Install Update (#198), Max Out Training (#264), Noclip speed keys (#171), Speedometer analog dial (#167), Wardrobe preview and Keep In Save (#159), native picture previews (#151), plus the translation pull requests (#164).
-
+- **Upstream 0.14.0-alpha** (Drivetrain & Sound, Sprint Indoors, No Restricted Areas, Auto Drive on the GPS route and the rest of its changes), merged with the fork's features.
+- **Every open pull request from the original repository:** Body Shape Body Volume and garment auto-fit (#190), ScooterBros vehicle previews (#257), Vehicle & Transportation (#330), Never Hungry (#328), LED lights and underglow (#324), Private Parts wardrobe page (#323), Clothes Only outfits (#313), Surface Grip (#302), Stream Deck (#170), Install Update (#198), Max Out Training (#264), Noclip speed keys (#171), Speedometer analog dial (#167), Wardrobe preview and Keep In Save (#159), native picture previews (#151).
 
 Fixed
-- **Game Workouts on Vodka** found no character on some sessions; it now follows the story character map (An0th3r, #23).
-- **Smaller fixes from the same pull requests:** Indestructible keeps bumpers attached (#318), deleting a theme falls back to the default (#315), Spooner wakes physics after a drag (#294) and sees Vodka's cursor capture (#293), ScooterBros deliveries survive Traffic Density None (#292), outfit pieces outside the catalog register their kit first (#289), Auto Repair uses normalised health (#256), Super Punch timing (#227) and saved-location deletion (#205).
+- **Traffic and engine power:** road traffic comes back after Traffic Density is set to None (#321), and Stock no longer doubles engine power (#320).
 
 Changed
-- **ViceHook 0.17.0** in the zips, with our two additions (Game Workouts and the slow-motion call).
-- **Upstream's versions** of Aim Assist, Training Levels, Spooner, BuckMe and the Wardrobe replace ours, which came from the same pull requests.
-
-Removed
-- **Spooner scenes** and our own Aimbot: upstream's Spooner and Aim Assist replace them.
+- **One doors module:** the Vehicle & Transportation one replaces the older duplicate, which broke the build when both were present.
 
 ## 0.14.12-alpha (2026-12-13)
 
