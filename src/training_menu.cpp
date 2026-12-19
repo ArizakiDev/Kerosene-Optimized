@@ -7,10 +7,15 @@
 // the live health of the lead you're playing, and Max Out Training. Weight Tier: the record's weight grade, read from
 // the game like the levels, with the body type and weight attribute that go with it, and its own lock
 // (`<lead>.weight.tier` in training.ini) that puts the tier back when the game moves it.
+// the live health of the lead you're playing, and Max Out Training.
+// Max Out Training (0.13.1, its own page): the skills you check (strength, cardio, focus), for Jason, Lucia or both, set
+// to the level you pick, up or down, Reset to Base Level (level 1) and Undo Last Change, which puts back what the last
+// Apply or Reset replaced.
 // The record is searched for only while one of these pages is open or a lock is on (the search reads the story VM's
 // arena, up to 64 MiB, in 1 MiB steps). UI fiber (trainingMenu::tick from the main loop, menu callbacks).
 #include "kerosene.h"
 #include "training_data.h"
+#include <algorithm>
 #include <charconv>
 
 namespace trainingMenu {
@@ -26,7 +31,7 @@ constexpr const char *levelLabels[] = {"Strength Level", "Cardio Level", "Focus 
 constexpr const char *pointLabels[] = {"Strength Points", "Cardio Points", "Focus Points"};
 constexpr const char *lockLabels[] = {"Lock Current Strength", "Lock Current Cardio", "Lock Current Focus"};
 constexpr const char *names[] = {"Jason", "Lucia"};
-int root = -1, pages[] = {-1, -1};
+int root = -1, pages[] = {-1, -1}, maxPage = -1;
 unsigned located = 0;
 int weightTiers[2] = {1, 1};  // the Weight Tier rows (1..4), taken from the game whenever a page is built or shown
 struct WeightLock {
@@ -97,7 +102,7 @@ bool onPage() {
     if (!ui::isOpen())
         return false;
     const int id = ui::currentMenu();
-    return id == root || id == pages[0] || id == pages[1];
+    return id == root || id == pages[0] || id == pages[1] || id == maxPage;
 }
 bool anyLocked() {
     for (const auto &character : settings)
@@ -230,37 +235,164 @@ void healthRows(ui::Menu &m, int who) {
             return r.health >= 0 && r.maxHealth > 0 ? util::fmt("%d / %d", r.health, r.maxHealth) : std::string("-");
         });
 }
-// Max Out Training: every skill at its highest regular level (4 in the Fitness app), its progress at zero. A level
-// already above that (Lucia's special strength) stays.
-void maxOut(int who) {
-    int changed = 0;
-    bool failed = false;
-    for (auto skill : skills) {
-        training::Value v;
-        if (!training::read(who, skill, v)) {
-            failed = true;
-            break;
-        }
-        if (v.level >= training::kTopRegular)
+// Max Out Training's page: who, which skills, which level. Remember Options keeps the choices between sessions.
+enum { kJason, kLucia, kBoth };
+int maxWho = kBoth;
+bool maxSkill[3] = {true, true, true};      // strength, cardio, focus
+int maxLevel = training::kTopRegular;        // a list index: 0 is level 1 (base), 3 level 4, 4 Lucia's special 5
+// What the last Apply or Reset replaced, for Undo Last Change: the whole value of each skill it moved.
+struct Replaced {
+    bool held = false;
+    training::Value before{}, after{};
+} undo[2][3];
+bool anyUndo() {
+    for (const auto &character : undo)
+        for (const auto &u : character)
+            if (u.held)
+                return true;
+    return false;
+}
+// Writes v and keeps a lock on that skill holding it. False when the game's record can't be written.
+bool put(int who, training::Skill skill, training::Value v) {
+    if (!training::write(who, skill, v))
+        return false;
+    auto &s = settings[who][skill];
+    if (s.locked)
+        s.target = v;
+    return true;
+}
+// Every checked skill of the chosen lead(s) at `level` (a list index, so from 0), each clamped to the most that skill
+// has (Lucia's strength 5, everything else 4). Exact: a skill above the level comes down. A skill already at it keeps
+// its progress; one that moves starts its level with no points or workouts, as a level changed on the skill's own row.
+void setLevels(int level) {
+    if (!maxSkill[training::Strength] && !maxSkill[training::Cardio] && !maxSkill[training::Focus])
+        return util::notify("Check at least one skill.");
+    bool lockMoved = false;
+    for (int who = 0; who < 2; ++who) {
+        if (maxWho != kBoth && maxWho != who)
             continue;
-        v = {training::kTopRegular, 0, 0};
-        if (!training::write(who, skill, v)) {
-            failed = true;
-            break;
+        const char *name = names[who];
+        if (!(located & (1u << who))) {
+            util::notify("%s: training data is not ready.", i18n::tr(name).c_str());
+            continue;
         }
-        ++changed;
-        auto &s = settings[who][skill];
-        if (s.locked)
-            s.target = v;  // a lock holds what Max Out set
+        training::Value before[3];
+        bool readAll = true;
+        for (auto skill : skills)
+            readAll = readAll && training::read(who, skill, before[skill]);
+        if (!readAll) {
+            util::notify("%s: training data is not ready.", i18n::tr(name).c_str());
+            continue;
+        }
+        int changed = 0, shown = 0;
+        bool failed = false;
+        Replaced replaced[3];
+        for (auto skill : skills) {
+            if (!maxSkill[skill])
+                continue;
+            const int target = std::min(level, training::highest(who, skill));
+            shown = std::max(shown, target + 1);
+            if (before[skill].level == target)
+                continue;
+            const training::Value v{target, 0, 0};
+            if (!put(who, skill, v)) {
+                failed = true;
+                break;
+            }
+            replaced[skill] = {true, before[skill], v};
+            lockMoved = lockMoved || settings[who][skill].locked;
+            ++changed;
+        }
+        if (changed)  // a new change replaces what Undo held for this lead; the other lead's stays
+            for (auto skill : skills)
+                undo[who][skill] = replaced[skill];
+        readouts[who].at = -1;
+        if (failed)
+            util::notify("%s: training data is not ready.", i18n::tr(name).c_str());
+        else if (changed)
+            util::notify("%s: training set to level %d", i18n::tr(name).c_str(), shown);
+        else
+            util::notify("%s: training is already at level %d", i18n::tr(name).c_str(), shown);
     }
-    if (changed && anyLocked())
+    if (lockMoved)
         save();
-    readouts[who].at = -1;
-    if (failed)
-        return unavailable();
-    util::notify(changed ? "%s: strength, cardio and focus at level 4" : "%s: training is already at the top",
-                 i18n::tr(names[who]).c_str());
     ui::refresh();
+}
+// Puts back what the last Apply or Reset replaced, for the skills the game hasn't moved since (a skill it moved on its
+// own, a workout finished in play, keeps the game's value).
+void undoLast() {
+    if (!anyUndo())
+        return util::notify("Nothing to undo.");
+    bool lockMoved = false;
+    for (int who = 0; who < 2; ++who) {
+        int restored = 0, kept = 0;
+        bool held = false, failed = false;
+        for (auto skill : skills) {
+            auto &u = undo[who][skill];
+            if (!u.held)
+                continue;
+            held = true;
+            training::Value now;
+            if (!(located & (1u << who)) || !training::read(who, skill, now)) {
+                failed = true;
+                continue;  // kept for a later try, once the record is found again
+            }
+            if (!(now == u.after)) {
+                ++kept;
+                u.held = false;
+                continue;
+            }
+            if (!put(who, skill, u.before)) {
+                failed = true;
+                continue;
+            }
+            lockMoved = lockMoved || settings[who][skill].locked;
+            u.held = false;
+            ++restored;
+        }
+        if (!held)
+            continue;
+        readouts[who].at = -1;
+        const std::string name = i18n::tr(names[who]);
+        if (failed)
+            util::notify("%s: training data is not ready.", name.c_str());
+        else if (restored)
+            util::notify(kept ? "%s: training levels put back (the game moved some since)" : "%s: training levels put back",
+                         name.c_str());
+        else
+            util::notify("%s: the game changed these levels since; nothing put back", name.c_str());
+    }
+    if (lockMoved)
+        save();
+    ui::refresh();
+}
+void buildMaxPage() {
+    maxPage = ui::create("Max Out Training", "training_max");
+    auto &m = ui::get(maxPage);
+    m.newIn = "0.13.1";
+    m.list("Character", &maxWho, {"Jason", "Lucia", "Both"}, "Whose training Apply, Reset and Undo change.")
+        .markNew("0.13.1")
+        .toggle("Strength", &maxSkill[training::Strength],
+                "Change strength. Each level adds 10 max health and a stronger body (save and reload once to see it).")
+        .toggle("Cardio", &maxSkill[training::Cardio], "Change cardio, the character's endurance. Each level adds 10 max stamina.")
+        .toggle("Focus", &maxSkill[training::Focus], "Change focus.")
+        .list("Target Level", &maxLevel, {"1 (Base)", "2", "3", "4 (Max)", "5 (Lucia's special strength)"},
+              "The level Apply sets every checked skill to, up or down. 5 is Lucia's special strength body; every other "
+              "skill stops at 4.")
+        .noWrap()
+        .action("Apply", "Set every checked skill to the target level. A skill that moves starts its level at zero "
+                "progress; max health and stamina follow strength and cardio as in the game.",
+                [] { setLevels(maxLevel); })
+        .action("Reset to Base Level", "Every checked skill back to level 1, progress at zero. Max health and stamina "
+                "fall with strength and cardio.",
+                [] { setLevels(0); })
+        .action("Undo Last Change", "Put back the levels, points and workouts the last Apply or Reset replaced.", [] { undoLast(); })
+        .val([] { return anyUndo() ? std::string() : i18n::tr("Nothing to undo"); })
+        .info("Jason", "Strength / cardio / focus levels now.", [] { return levels(0); })
+        .info("Lucia", "Strength / cardio / focus levels now.", [] { return levels(1); });
+    for (auto &it : m.items)
+        if (it.type == ui::Type::Action || it.type == ui::Type::Info)
+            it.remember = false;
 }
 void addSkill(ui::Menu &m, int who, training::Skill skill, training::Value current) {
     auto &s = settings[who][skill];
@@ -286,6 +418,7 @@ void addSkill(ui::Menu &m, int who, training::Skill skill, training::Value curre
 int buildMenu() {
     load();
     root = ui::create("Training Levels", "training_levels");
+    buildMaxPage();
     for (int who = 0; who < 2; ++who) {
         pages[who] = ui::create(names[who], who ? "training_lucia" : "training_jason");
         auto &page = ui::get(pages[who]);
@@ -309,6 +442,8 @@ int buildMenu() {
                 }
                 m.action("Max Out Training", "Strength, cardio and focus to level 4, the highest workouts give. Max "
                          "health and stamina rise with them.", [who] { maxOut(who); });
+                m.link("Max Out Training", maxPage, "Pick the skills and the level, up or down, for this character or "
+                       "both; Reset to Base Level and Undo Last Change.", [who] { maxWho = who; });
             } else {
                 m.info("Training data is not ready.", getGameVersion() != KEROSENE_GAME_BUILD
                                                           ? "Training levels require GTA VI game build 1.0.2.1."
@@ -333,7 +468,10 @@ int buildMenu() {
         .link("Jason", pages[0], "Set this character's strength, cardio and focus, or hold the values they have now.")
         .val([] { return levels(0); })
         .link("Lucia", pages[1], "Set this character's strength, cardio and focus, or hold the values they have now.")
-        .val([] { return levels(1); });
+        .val([] { return levels(1); })
+        .link("Max Out Training", maxPage, "Pick the skills and the level, up or down, for this character or "
+              "both; Reset to Base Level and Undo Last Change.")
+        .markNew("0.13.1");
     return root;
 }
 void tick(double now) {
@@ -349,7 +487,7 @@ void tick(double now) {
     }
     unsigned wanted = 0;
     for (int who = 0; who < 2; ++who) {
-        if (onPage() && (ui::currentMenu() == root || ui::currentMenu() == pages[who]))
+        if (onPage() && (ui::currentMenu() == root || ui::currentMenu() == maxPage || ui::currentMenu() == pages[who]))
             wanted |= 1u << who;
         for (auto skill : skills)
             if (settings[who][skill].locked)
@@ -409,6 +547,9 @@ void reset() {
         lock.locked = false;
     if (hadLocks)
         save();
+    for (auto &character : undo)
+        for (auto &u : character)
+            u = {};
     located = 0;
     nextCheck = 0;
     training::forgetLocation();
