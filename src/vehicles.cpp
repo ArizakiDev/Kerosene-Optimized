@@ -1130,6 +1130,7 @@ int buildOptions() {
     // keep their rows' remembered values under vehicle_options.
     int id = ui::create("Vehicle", "vehicle_options");
     const int drivetrain = drive::buildMenu();
+    const int trailerMenu = trailers::buildMenu();
     const int speedo = speedometer::buildMenu();
     const int shop = vshop::buildMenu();
     const int wheels = vshop::wheelsMenu();
@@ -1187,6 +1188,8 @@ int buildOptions() {
         .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
               "Bulletproof Tires.")
         .markNew("0.11.1")
+        .link("Trailer Management", trailerMenu, "Customize the trailer hitched to the vehicle you are driving.", trailers::selectHitch)
+        .exp()
         .link("Saved Vehicles", saved, "Save the vehicle you're in exactly as it is (paint, parts, wheels...) and "
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })
@@ -1341,6 +1344,7 @@ int buildOptions() {
 
 void tick(double now) {
     boostThrowTick(now);
+    trailers::tick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
