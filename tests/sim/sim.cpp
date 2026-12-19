@@ -5985,7 +5985,12 @@ int main() {
         g_simDrivers[car] = driver;
         uint64_t far = newEnt(0, someKit, me0.x + 150.f, me0.y, me0.z, 0.f);
         auto toNone = [](const char* row) { if (!selectRow(row, 60)) return false; for (int i = 0; i < 4; ++i) { tap(VK_LEFT); frames(2); } return true; };  // Normal (4) to None (0)
-        auto toNormal = [](const char* row) { if (!selectRow(row, 60)) return false; for (int i = 0; i < 4; ++i) { tap(VK_RIGHT); frames(2); } return true; };
+        auto toNormal = [](const char* row, int from = 0) { if (!selectRow(row, 60)) return false; for (int i = from; i < 4; ++i) { tap(VK_RIGHT); frames(2); } return true; };
+        const char* range = "SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME";
+        auto restoredOnce = [&](int before) {
+            const Call* c = lastCall(range);
+            return countCalls(range) == before + 1 && c && fcell(c->cells[0]) == 1.f;
+        };
         double t = now0();
         CHECK(open("Traffic & Peds"), "World > Traffic & Peds");
         CHECK(toNone("Pedestrian Density"), "World > Traffic & Peds > Pedestrian Density: None");
@@ -6014,8 +6019,13 @@ int main() {
         frames(150);
         CHECK(alive(delivery) && !alive(parked), "Density None keeps the ScooterBros delivery but removes its parked twin");
         t = now0();
-        CHECK(toNormal("Traffic Density") && toNormal("Pedestrian Density"), "both back to Normal");
+        int before = countCalls(range);
+        tap(VK_RIGHT); frames(2);  // Traffic Density: None -> x0.25
+        CHECK(restoredOnce(before), "Leaving None restores the ambient vehicle range at x0.25");
+        const int afterQuarter = countCalls(range);
+        CHECK(toNormal("Traffic Density", 1) && toNormal("Pedestrian Density"), "both back to Normal");
         frames(10);
+        CHECK(countCalls(range) == afterQuarter, "Positive densities leave the restored range alone");
         { const Call* tr = lastCall("SET_RANDOM_TRAINS");
           CHECK(countCalls("SET_RANDOM_TRAINS", t) == 1 && tr && tr->cells[0] == 1, "#52: back to Normal: trains and boats on again, once"); }
         uint64_t walker3 = newEnt(0, someKit, me0.x + 20.f, me0.y, me0.z, 0.f);
@@ -6025,8 +6035,10 @@ int main() {
         CHECK(toNone("Traffic Density"), "Traffic Density: None again");
         frames(10);
         t = now0();
+        before = countCalls(range);
         world::reset();
         frames(10);
+        CHECK(restoredOnce(before), "Turning everything off from None restores the ambient vehicle range once");
         { const Call* tr = lastCall("SET_RANDOM_TRAINS");
           CHECK(countCalls("SET_RANDOM_TRAINS", t) == 1 && tr && tr->cells[0] == 1, "#52: Turn Everything Off / Unload Kerosene turns the trains back on"); }
         g_simDrivers.clear();

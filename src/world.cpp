@@ -22,7 +22,38 @@ constexpr int kClearAreaFlags = 0x0B5C0583;
 std::vector<Entity> g_frozen;
 std::vector<Ped> g_rioters;
 double g_nextFreeze = 0, g_nextRiot = 0, g_nextKeepClear = 0;
-bool g_noTrains = false;  // Traffic Density None switched the game's random trains and boats off (#52)
+
+// Insert can unload the trainer while None is active. Only reclaim a restriction
+// set by Kerosene in this same game process, even with Remember Options disabled.
+bool trafficSuppressedBeforeReload() {
+    const auto& session = util::gameSessionId();
+    util::Ini ini;
+    return !session.empty() && ini.load(util::dataDir() + L"state.ini") &&
+           ini.get("traffic_none_session") == session;
+}
+
+void saveTrafficSuppression(bool off) {
+    const auto& session = util::gameSessionId();
+    if (session.empty()) return;
+    const auto path = util::dataDir() + L"state.ini";
+    util::Ini ini;
+    ini.load(path);
+    ini.set("traffic_none_session", off ? session : "");
+    ini.save(path, "# Kerosene runtime state (used to recover after a hot reload)\n");
+}
+
+void suppressTraffic(bool off) {
+    static bool suppressed = trafficSuppressedBeforeReload();
+    // On 1.0.2.1 the per-frame density reset skips the ambient vehicle cap.
+    // Leaving it at zero can prevent new traffic even at a positive density.
+    if (off || suppressed)
+        VEHICLE::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME(off ? 0.f : 1.f);
+    if (off == suppressed) return;
+    VEHICLE::SET_RANDOM_TRAINS(off ? FALSE : TRUE);
+    VEHICLE::SET_RANDOM_BOATS(off ? FALSE : TRUE);
+    suppressed = off;
+    saveTrafficSuppression(off);
+}
 
 // ---- what is around you ----
 // GTA VI's nearby lists are short (yours holds about 16 entries), so a wide area is found the way Visuals finds it:
@@ -287,7 +318,7 @@ void reset() {
     stopRiot();
     g_freeze = g_riot = g_flee = g_keepClear = false;
     g_traffic = g_peds = 4;  // the density natives are per frame: not calling them hands density back to the game
-    if (g_noTrains) { VEHICLE::SET_RANDOM_TRAINS(TRUE); VEHICLE::SET_RANDOM_BOATS(TRUE); g_noTrains = false; }  // Unload too
+    suppressTraffic(false);  // Turn Everything Off, Reset and Unload
     if (g_noCops) { g_noCops = false; PED::SET_CREATE_RANDOM_COPS(TRUE); }
     if (g_gravity != 0) { g_gravity = 0; MISC::SET_GRAVITY_LEVEL(0); }
     if (std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); }
@@ -459,13 +490,7 @@ void tick(double now) {
     // the range ambient cars are made in, and every second removes the traffic or people that still appeared within 100 m
     // (never you, your cars, bodyguards, story-mission characters or anything Kerosene spawned). One sweep for both, and
     // none while Keep Area Clear does the same.
-    const bool noTraffic = g_traffic == 0;
-    if (noTraffic != g_noTrains) {
-        VEHICLE::SET_RANDOM_TRAINS(noTraffic ? FALSE : TRUE);
-        VEHICLE::SET_RANDOM_BOATS(noTraffic ? FALSE : TRUE);
-        g_noTrains = noTraffic;
-    }
-    if (noTraffic) VEHICLE::SET_AMBIENT_VEHICLE_RANGE_MULTIPLIER_THIS_FRAME(0.f);
+    suppressTraffic(g_traffic == 0);
     static double s_nextSweep = 0;
     if ((g_traffic == 0 || g_peds == 0) && !g_keepClear && now >= s_nextSweep) {
         s_nextSweep = now + 1.0;
