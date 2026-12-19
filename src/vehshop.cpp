@@ -140,7 +140,7 @@ void rememberStock(const Vehicle& v, uint32_t slot, int64_t cur) {
 }
 
 // Fits waiting for their check, and batches (Full Upgrade, a saved vehicle) that say how many took when all are checked.
-struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool added = false; int batch = 0; };
+struct Pending { Vehicle v; uint32_t slot = 0, item = 0; double at = 0; bool mayRetry = false; int batch = 0; };
 struct Batch { int id = 0; std::string what; int total = 0, done = 0, took = 0; };
 std::vector<Pending> g_pending;
 std::vector<Batch> g_batches;
@@ -485,12 +485,21 @@ bool g_bulletproof = false;
 std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
 
 int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
+// The shop already resolves the RGB value when building a paint label.
+void previewPart(ui::Menu& m, uint32_t item, const std::string& title = {}) {
+    if (!item) return;
+    const auto rgb = colourOf(item);
+    if (rgb >= 0) m.picture("paint_rgb", uint32_t(rgb), title);
+    else m.picture("vehicle_part", item, title);
+}
+
 void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
          const Vehicle v = needCar();
          if (v.valid()) fit(v, slot, item, anyPart);
      })
         .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+    previewPart(m, item);
 }
 
 void buildSlot(ui::Menu& m) {
@@ -508,6 +517,7 @@ void buildSlot(ui::Menu& m) {
                 const Vehicle v = needCar();
                 if (v.valid()) fit(v, g_slot, own, true);
             });
+            previewPart(m, own);
         }
     m.action("Remove", "Takes the part in this slot off. Some slots (body, rims) need a part, so the game may put "
              "one back.", [] {
@@ -627,6 +637,7 @@ void slotLinks(ui::Menu& m, std::vector<uint32_t> slots) {
                                                  "showing.");
         m.link(slotName(s), g_slotPage, desc, [s] { g_slot = s; })
             .val([cur] { return cur > 0 ? itemName(uint32_t(cur)) : cur == 0 ? i18n::tr("None") : std::string(); });
+        if (cur > 0 && cur < 0xffffffffLL) previewPart(m, uint32_t(cur), itemName(uint32_t(cur)));
         if (!hasSlot(s)) m.exp();
     }
 }
@@ -706,6 +717,7 @@ void buildRoot(ui::Menu& m) {
                "Kerosene.asi). Without it the Mod Shop can't name or group parts.");
     m.info(carName(), c.readable ? util::fmt(i18n::tr("%zu slots read from the game.").c_str(), c.slots.size())
                                  : i18n::tr("The parts list is read from the game: build 1.0.2.1 only."));
+    m.picture("base_vehicle", c.model);
     m.action("Full Upgrade", "The best engine, brakes, gearbox, suspension and intake the game lists for this "
              "vehicle. Its looks stay the same.", [] { fullUpgrade(); })
         .action("Back to Stock", "Puts back every part Kerosene changed on this vehicle (the last six vehicles you changed).",
@@ -734,6 +746,8 @@ void buildRoot(ui::Menu& m) {
 }  // namespace
 
 // ---- shared ---------------------------------------------------------------------------------------------------------
+std::string slotGroup(uint32_t slot) { return kGroups[groupOf(slot)]; }
+
 std::string slotName(uint32_t slot) {
     load();
     const auto it = g_slotIndex.find(slot);
@@ -813,7 +827,7 @@ void endBatch() {
     g_openBatch = 0;
 }
 
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry) {
     if (!game::exists(v)) return;
     const int64_t cur = readSlot(v, slot);
     if (cur == int64_t(item)) return;
@@ -826,7 +840,7 @@ void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart) {
     }
     util::log("mod shop: %s %s: %08llX -> %08X (%s)", slotName(slot).c_str(), item ? partName(item).c_str() : "off",
               (unsigned long long)(cur < 0 ? 0 : cur), item, added ? "the game's add" : item ? "fit native" : "removed");
-    g_pending.push_back({v, slot, item, util::now() + 0.4, added || !item, g_openBatch});
+    g_pending.push_back({v, slot, item, util::now() + 0.4, allowRetry && !added && item != 0, g_openBatch});
     for (Batch& b : g_batches) if (b.id == g_openBatch) ++b.total;
     if (g_cur.v == v && g_cur.slot == slot) g_cur.at = 0;  // the page reads it again
 }
@@ -880,10 +894,10 @@ void tick(double now) {
         }
         const int64_t got = readSlot(p.v, p.slot);
         const bool took = p.item ? got == int64_t(p.item) : got <= 0;
-        if (!took && p.item && !p.added && gameAdd(p.v, p.item)) {  // the native refused it: the game's add, once
+        if (!took && p.mayRetry && gameAdd(p.v, p.item)) {  // the native refused it: the game's add, once
             util::log("mod shop: %s: %08X wasn't taken by the fit native (the slot holds %08llX): the game's add instead",
                       slotName(p.slot).c_str(), p.item, (unsigned long long)got);
-            p.added = true;
+            p.mayRetry = false;
             p.at = now + 0.4;
             ++i;
             continue;

@@ -12,10 +12,13 @@
 // page (Search All), and kept from everything else while open (the game window's key messages too); rows named by where
 // they are (RowRef, each page's chain of links) for Favorites and Search All; / and = as the menu's keys.
 #include "kerosene.h"
+#include "vehicle_input.h"
 #include <atomic>
 #include <cctype>
 #include <cstring>
 #include <cwchar>
+#include <charconv>
+#include <limits>
 #include <initializer_list>
 #include <iterator>
 #include <sstream>
@@ -1424,6 +1427,7 @@ Menu& Menu::list(std::string l, int* idx, std::vector<std::string> o, std::strin
 }
 Menu& Menu::link(std::string l, int target, std::string d, std::function<void()> before) {
     Item& it = addItem(*this, Type::Link, std::move(l), std::move(d));
+    if (before && target >= 0 && target < menuCount()) get(target).needsLinkContext = true;
     it.target = target; it.fn = std::move(before);
     return *this;
 }
@@ -1438,6 +1442,14 @@ Menu& Menu::preview(uint64_t key, bool weapon) {
 }
 Menu& Menu::na() { if (!items.empty()) items.back().badge = Badge::NA; return *this; }
 Menu& Menu::val(std::function<std::string()> v) { if (!items.empty()) items.back().value = std::move(v); return *this; }
+Menu& Menu::withInputPreset(Item::InputPreset kind) {
+    if (!items.empty() && items.back().type == Type::Action) items.back().inputPreset = kind;
+    return *this;
+}
+Menu& Menu::usingPreset(const char* selector) {
+    if (!items.empty()) items.back().presetSource = selector;
+    return *this;
+}
 Menu& Menu::noWrap() { if (!items.empty()) items.back().wrap = false; return *this; }
 Menu& Menu::onEnter(std::function<void()> fn) { if (!items.empty()) items.back().enter = std::move(fn); return *this; }
 Menu& Menu::left(std::function<void()> fn, std::string hint) {
@@ -1451,6 +1463,13 @@ Menu& Menu::saveAs(std::string key) { if (!items.empty()) items.back().key = std
 Menu& Menu::markNew(const char* version) { if (!items.empty()) items.back().newIn = version; return *this; }
 Menu& Menu::rememberUnder(const char* page) { if (!items.empty()) items.back().rememberAs = page; return *this; }
 Menu& Menu::swatch(std::function<uint32_t()> c) { if (!items.empty()) items.back().swatch = std::move(c); return *this; }
+Menu& Menu::picture(const char* kind, uint64_t key, std::string title) {
+    return picture([ref = PictureRef{kind, key, std::move(title)}] { return ref; });
+}
+Menu& Menu::picture(std::function<PictureRef()> getPicture) {
+    if (!items.empty()) items.back().preview = std::move(getPicture);
+    return *this;
+}
 Menu& Menu::thing(const char* kind, std::string id) {
     if (!items.empty()) items.back().thing = std::make_shared<const Thing>(Thing{kind, std::move(id)});
     return *this;
@@ -1679,6 +1698,7 @@ static void runRebuild(int id) {
     if (m.rebuild) {
         g_building.push_back(id);
         m.items.clear();
+        m.pagePicture = {};
         auto build = m.rebuild;  // a copy: a page may replace its own rebuild
         build(m);
         g_building.pop_back();
@@ -2367,6 +2387,10 @@ bool hotkeyPressed(Hotkey h) {
         // larp-more-better's Ctrl+F12 (its bug bundle) is its own, not an F12 for a hotkey (0.13.1)
         if (!(hotkey(h) == VK_F12 && (keyMods(VK_F12) & kModCtrl) && underLarpMoreBetter())) return true;
     }
+    // While flying with noclip, Num + / Num - change its speed: a hotkey on one of them waits (its pad combo doesn't).
+    const int k = hotkey(h);
+    const bool noclipKey = h != Hotkey::Noclip && (k == VK_ADD || k == VK_SUBTRACT) && noclip::active();
+    if (h != Hotkey::ReloadPlugins && !noclipKey && keyPressed(k)) return true;  // ViceHook runs its own reload key
     const int c = padCombo(h);
     if (!c || (isOpen() && (c & kPadNav))) return false;
     return comboPressed(c);
@@ -2608,7 +2632,7 @@ void layerOnlyReset() {
     for (LayerBit& lb : g_layerOnly) lb = LayerBit{};
     g_layerPrev = 0;
 }
-void padGuard(bool reading, double now) {
+void padGuard(bool reading, double now, const util::Pad& pad) {
     g_comboFresh = 0;
     const double win = settings.padWindow / 1000.0;
     int combos[int(Hotkey::Count) + 128];
@@ -2675,15 +2699,12 @@ void padGuard(bool reading, double now) {
             if (freshAny & WORD(~(bit | partners))) gb.state = kGPassed;
         }
     }
-    if (win <= 0 || !reading || !all) {  // no guard: the game reads the buttons as it always did
-        if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
-        layerOnlyReset();
-        return;
-    }
-    layerOnly(all, down, now);
+    const bool combosEnabled = win > 0 && reading && all;
+    if (combosEnabled) layerOnly(all, down, now);
+    else layerOnlyReset();
     WORD pass = 0;
     double passFor = 0;
-    for (int x = 0; x < 16; ++x) {
+    for (int x = 0; combosEnabled && x < 16; ++x) {
         const GuardBit& gb = g_guard[x];
         const LayerBit& lb = g_layerOnly[x];
         if (gb.state == kGPassed || lb.passed) pass |= WORD(1u << x), passFor = std::max(passFor, 0.15);
@@ -2691,7 +2712,27 @@ void padGuard(bool reading, double now) {
         else if (lb.replayUntil > now) pass |= WORD(1u << x), passFor = std::max(passFor, lb.replayUntil - now);
     }
     if (isOpen()) pass &= WORD(~kPadNav);  // the open menu's own buttons stay the menu's
-    const WORD hide = WORD(all & ~(kPadLT | kPadRT));  // the triggers are analog to the game: never kept
+    WORD hide = combosEnabled ? WORD(all & ~(kPadLT | kPadRT)) : 0;
+    WORD blocked = g_padSwallow;
+    for (int i = 0; i < n; ++i)
+        if ((down & combos[i]) == combos[i]) blocked |= WORD(combos[i]);
+    const bool driving = reading && gameInFront() && !isOpen() && !g_capturing && !textInputActive() &&
+                         !spooner::active() && !freecam::active() && !noclip::active();
+    // Combine vehicle actions with the existing combo guard in a single pad update.
+    const bool pedals = vehicleInput::pressure(pad.leftTrigger) > 0 || vehicleInput::pressure(pad.rightTrigger) > 0;
+    const WORD railTap = vseats::roadPad(down, fresh, blocked, now, driving, pedals, hide, pass);
+    // A consumed door tap must not be replayed on the next frame as a solo game command.
+    if (railTap) for (int i = 0; i < 16; ++i) if (railTap & (1u << i)) {
+        g_guard[i].replayUntil = 0;
+        g_layerOnly[i].replayUntil = 0;
+    }
+    railway::triggers(driving && !(blocked & kPadLT) ? pad.leftTrigger : 0,
+                      driving && !(blocked & kPadRT) ? pad.rightTrigger : 0, now);
+    if (!hide && !pass) {
+        if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
+        return;
+    }
+    if (pass) passFor = std::max(passFor, .06);
     g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5)) || g_guardOn;
 }
 }  // namespace
@@ -2711,7 +2752,7 @@ static void pollPad() {
     g_padPrev = g_padNow;
     g_padNow = front ? padBits(pad, any) : 0;
     g_padSwallow &= g_padNow;  // a swallowed button counts again once it's been let go
-    padGuard(front && any, util::now());
+    padGuard(front && any, util::now(), pad);
     const WORD now = (any && !g_capturing) ? WORD(pad.buttons & ~g_padSwallow) : 0;
     for (const auto& m : kMap) {
         const bool was = (s_last & m.bit) != 0, is = (now & m.bit) != 0;
@@ -4418,6 +4459,7 @@ void activate(Item& it) {
         }
         break;
     case Type::Toggle: adjust(it, +1); break;
+    case Type::Int:
     case Type::List:
         if (it.enter && gateExperimental(it)) {
             auto action = it.enter;  // a copy, as for actions
@@ -4565,6 +4607,147 @@ void goTo(int menu, const std::string& label) {
 // highest), a link opens the menu on its page. Info rows can't be run. Something the row starts that needs the menu (a
 // name to type, a key to press, a page it opens) opens the menu.
 bool runnable(const Item& it) { return it.type != Type::Info; }
+namespace {
+const Item* presetItem(const Menu& page, const Item& row) {
+    if (!row.presetSource) return &row;
+    const Item* selector = nullptr;
+    for (const auto& item : page.items) {
+        if (item.key != row.presetSource) continue;
+        // A temporary selector must have stable backing storage and no change handler.
+        if (selector || item.fn || item.enter || (item.type != Type::List && item.type != Type::Int && item.type != Type::Float)) return nullptr;
+        selector = &item;
+    }
+    return selector;
+}
+
+std::string decimal(float value) {
+    char buf[64];
+    auto result = std::to_chars(buf, buf + sizeof buf, value, std::chars_format::general);
+    return result.ec == std::errc{} ? std::string(buf, result.ptr) : std::string();
+}
+}  // namespace
+
+std::vector<std::string> presetSpec(const Menu& page, const Item& row) {
+    if (row.inputPreset == Item::InputPreset::Text) return {"text", "40"};
+    if (row.inputPreset == Item::InputPreset::WholeNumber) return {"int", "0", std::to_string(std::numeric_limits<int>::max()), "1"};
+    const Item* item = presetItem(page, row);
+    if (!item || (item->enter && (item->type != Type::List || item->fn))) return {};
+    if (item->type == Type::Toggle && item->b) return {"toggle"};
+    if (item->type == Type::Int && item->i && item->istep > 0 && item->imax > item->imin)
+        return {"int", std::to_string(item->imin), std::to_string(item->imax), std::to_string(item->istep)};
+    if (item->type == Type::Float && item->f && item->fstep > 0 && item->fmax > item->fmin)
+        return {"real", decimal(item->fmin), decimal(item->fmax), decimal(item->fstep)};
+    if (item->type != Type::List || !item->i || item->opts.empty() || item->opts.size() > 256) return {};
+    std::vector<std::string> spec{"list"};
+    std::unordered_set<std::string> seen;
+    size_t bytes = 0;
+    for (const auto& opt : item->opts) {
+        bytes += opt.size() + 1;
+        if (opt.empty() || opt.size() >= 800 || bytes > 32000 ||
+            opt.find_first_of("\t\r\n") != opt.npos || !seen.insert(opt).second) return {};
+        spec.push_back(opt);
+    }
+    return spec;
+}
+
+template<class T> struct ScopedSelector {
+    T* pointer;
+    T previous;
+    ScopedSelector(T* p, T value) : pointer(p), previous(*p) { *p = value; }
+    ~ScopedSelector() { *pointer = previous; }
+};
+
+// A callback may rebuild its page or change the value again. Read from
+// the matching row afterwards, never from a saved item pointer.
+static void reportValue(int menu, int index, const std::string& key, const std::string& label) {
+    if (menu < 0 || menu >= menuCount()) return;
+    const auto& items = get(menu).items;
+    if (index < 0 || index >= int(items.size()) || items[index].key != key) return;
+    const auto& row = items[index];
+    const auto text = row.type == Type::Toggle && row.b ? i18n::tr(*row.b ? "on" : "off") : valueText(row);
+    if (!text.empty()) util::notify("%s: %s", label.c_str(), text.c_str());
+}
+
+bool runPreset(int menu, int index, const std::string& kind, const std::string& value) {
+    if (menu < 0 || menu >= menuCount()) return false;
+    auto& page = get(menu);
+    if (index < 0 || index >= int(page.items.size())) return false;
+    auto& row = page.items[index];
+    const auto spec = presetSpec(page, row);
+    if (spec.empty() || spec.front() != kind || !gateExperimental(row)) return false;
+    if (row.inputPreset != Item::InputPreset::None) {
+        const auto text = util::trim(value);
+        if (text.empty() || value.size() > 40 || value.find_first_of("\t\r\n") != value.npos || textInputActive()) return false;
+        if (row.inputPreset == Item::InputPreset::WholeNumber) {
+            int number;
+            auto [end, error] = std::from_chars(text.data(), text.data()+text.size(), number);
+            if (error != std::errc{} || end != text.data()+text.size() || number < 0) return false;
+        }
+        // Opt-in actions open one text prompt synchronously. Run its normal validation and completion callback.
+        activate(row);
+        if (!textInputActive()) return false;
+        g_text.active = false;
+        auto confirm = std::move(g_text.done);
+        if (!confirm) return false;
+        confirm(text);
+        return true;
+    }
+    const Item& item = *presetItem(page, row);
+    if (&item != &row && !gateExperimental(item)) return false;
+    bool changed = false;
+    int integer = 0;
+    if (kind == "toggle") {
+        if (value != "on" && value != "off") return false;
+        changed = *item.b != (value == "on");
+        *item.b = value == "on";
+    } else if (kind == "real") {
+        double n = 0;
+        auto read = std::from_chars(value.data(), value.data()+value.size(), n);
+        if (read.ec != std::errc{} || read.ptr != value.data()+value.size() || !std::isfinite(n)) return false;
+        const float target = static_cast<float>(n);
+        if (target < item.fmin || target > item.fmax) return false;
+        const double steps = (n - item.fmin) / item.fstep;
+        if (target != item.fmax && std::abs(steps - std::round(steps)) > 0.001) return false;
+        if (&item != &row) {
+            ScopedSelector<float> selector(item.f, target);
+            return runRow(menu, index);
+        }
+        changed = *item.f != target;
+        *item.f = target;
+    } else {
+        if (kind == "list") {
+            auto pos = std::find(item.opts.begin(), item.opts.end(), value);
+            if (pos == item.opts.end()) return false;
+            integer = int(pos - item.opts.begin());
+        } else {
+            auto read = std::from_chars(value.data(), value.data()+value.size(), integer);
+            if (read.ec != std::errc{} || read.ptr != value.data()+value.size() ||
+                integer < item.imin || integer > item.imax ||
+                (integer != item.imax && (int64_t(integer)-item.imin) % item.istep)) return false;
+        }
+        if (&item != &row) {
+            // The action reads or captures its selector before returning; do not persist a button's override.
+            ScopedSelector<int> selector(item.i, integer);
+            return runRow(menu, index);
+        }
+        changed = *item.i != integer;
+        *item.i = integer;
+        if (row.enter) return runRow(menu, index);  // Select the value and confirm, as in the trainer menu.
+    }
+    const std::string label = row.label, key = row.key;
+    if (changed) {
+        usedNew(row);
+        const bool rememberValue = row.remember;
+        auto onChange = row.fn;  // The callback may rebuild the menu.
+        if (onChange) onChange();
+        if (rememberValue) remember::changed();
+    }
+    // A fixed-value key also confirms an already selected value. Do not
+    // invoke the change callback twice to make this happen.
+    reportValue(menu, index, key, label);
+    return true;
+}
+
 bool runRow(int menu, int index) {
     if (menu < 0 || menu >= menuCount()) return false;
     std::vector<Item>& items = get(menu).items;
@@ -4573,18 +4756,7 @@ bool runRow(int menu, int index) {
     if (!runnable(it)) return false;
     const std::string label = it.label, key = it.key;
     const size_t navBefore = g_nav.size();
-    // The value after a change, read from the row as it is then (a change can rebuild its page).
-    auto valueNow = [&]() -> std::string {
-        std::vector<Item>& now = get(menu).items;
-        if (index >= int(now.size()) || now[size_t(index)].key != key) return std::string();
-        const Item& r = now[size_t(index)];
-        if (r.type == Type::Toggle) return i18n::tr(*r.b ? "on" : "off");
-        return valueText(r);
-    };
-    auto say = [&] {
-        const std::string v = valueNow();
-        if (!v.empty()) util::notify("%s: %s", label.c_str(), v.c_str());
-    };
+    auto say = [&] { reportValue(menu, index, key, label); };
     switch (it.type) {
     case Type::Action: activate(it); break;
     case Type::Toggle:
@@ -4602,6 +4774,7 @@ bool runRow(int menu, int index) {
         break;
     }
     case Type::Int: {
+        if (it.enter) { activate(it); break; }
         if (!gateExperimental(it)) break;
         const int step = std::max(1, it.istep);
         adjust(it, *it.i + step > it.imax ? -((it.imax - it.imin) / step + 1) : +1);
@@ -4981,11 +5154,19 @@ float drawValue(const Item& it, float right, float rowY, float cy, bool sel) {
         // slider_*: the track (and the value's text: slider_text); slider_fill: how far along; slider_knob: a knob at the
         // fill's end (none unless the theme gives it a colour, size or visible = 1). slider_size: the track's thickness.
         const Style &sl = S(PSlider), &sf = S(PSliderFill), &sk = S(PSliderKnob);
-        float bw = sl.width >= 0.f ? PX(px1080(sl.width)) : th::SliderBoxW, bx = right - bw, t = fraction(it);
+        // #211: a value in words (a gear, a mode, a pressure) widens the box to fit it, then shrinks the text if it must.
+        const std::string label = valueText(it);
+        float bw = sl.width >= 0.f ? PX(px1080(sl.width)) : th::SliderBoxW, font = th::TextRow;
+        if (it.type == Type::Int && it.value) {
+            const float width = estW(label, font);
+            bw = std::clamp(width + PX(32), bw, std::max(bw, th::ListBoxW + PX(32)));
+            if (width > bw - PX(28)) font *= (bw - PX(28)) / width;
+        }
+        float bx = right - bw, t = fraction(it);
         uint32_t chev = arrowColour(sel, acc);
         arrow(rtl ? ">" : "<", bx, cy, t <= 0.0001f ? WithA(chev, 0x40) : chev, 0);
         arrow(rtl ? "<" : ">", right, cy, t >= 0.9999f ? WithA(chev, 0x40) : chev, 2);
-        text(valueText(it), bx + bw * 0.5f, cy, th::TextRow, sl.has(QText) ? sl.text : sel ? th::TextSel : th::Text, 1);
+        text(label, bx + bw * 0.5f, cy, font, sl.has(QText) ? sl.text : sel ? th::TextSel : th::Text, 1);
         float barX = bx + PX(14), barW = bw - PX(28), barY = rowY + th::RowH - PY(5), barH = PY(2);
         if (sl.size >= 0.f) barH = PY(std::max(1.f, std::round(px1080(sl.size)))), barY = rowY + th::RowH - PY(3) - barH;
         if (sl.visible) {
@@ -5470,34 +5651,16 @@ void textWithCaret(const std::string& v, size_t caret, bool all, bool caretOn, f
     }
 }
 
+}  // namespace
+
 // The picture card (0.13.0; from kipavy's side card, pull request #221): the picture is the card. Level with the
 // menu's title bar, to its right (left when the menu sits at the screen's right edge): the picture edge to edge, the
 // accent line across its top and bottom, small tags in its top left corner (the first in the accent colour), and the
 // name big along its bottom over a dark fade, in Pricedown like the page titles, with a short accent stroke under it.
 // A new picture rises into place and fades in; while one decodes, a shimmer runs across the card.
-void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
-    const Item* it = f.sel >= 0 && f.sel < int(m.items.size()) ? &m.items[size_t(f.sel)] : nullptr;
-    auto fill = it && it->thing ? g_cardFill.find(it->thing->kind) : g_cardFill.end();
-    Card c;
-    if (fill == g_cardFill.end() || !fill->second(it->thing->id, &c)) { g_cardShown = CardShown{}; return; }
-    if (c.title.empty()) c.title = it->label;
-    const std::string key = it->thing->kind + "|" + it->thing->id;
-    if (c.loading && g_cardShown.key == key && g_cardShown.tex >= 0) c.tex = g_cardShown.tex;  // keep it while it reloads
-    if (key != g_cardShown.key) g_cardShown = CardShown{key, c.tex, util::now()};
-    else if (c.tex != g_cardShown.tex) g_cardShown.tex = c.tex, g_cardShown.since = util::now();
-    const float in = std::min(1.f, float(util::now() - g_cardShown.since) / 0.20f);
-    const float ease = 1.f - (1.f - in) * (1.f - in) * (1.f - in);  // ease-out cubic
-    const float menuAlpha = g_alpha;
-    g_alpha = menuAlpha * (0.25f + 0.75f * ease);
+void drawCardFace(const Card& c, float cx, float top, float cw, float ch, float ease) {
     const uint32_t acc = accent(), acc2 = accent2();
     const Style& frame = S(PMenu);  // the card wears the menu's frame: its glow, border and corners
-    const float frameBorder = frame.rawBorder ? frame.borderWidth : frame.borderWidth > 0.f ? std::max(1.f, std::round(px1080(frame.borderWidth))) : 0.f;
-    const float cw = w * 1.04f, gap = PX(14.f + frameBorder);
-    float cx = x + w + gap;
-    if (cx + cw > 0.995f) cx = x - gap - cw;
-    cx = SnapX(cx);
-    const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
-    const float top = SnapY(menuTop + th::BannerH + PY(6.f * (1.f - ease)));
     const float padX = PX(14), padY = PY(12);
     // glow (the theme's), then the picture or what stands in for it
     drawShadow(frame, cx, top, cw, ch);
@@ -5509,7 +5672,17 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
         masked = true;
     }
     rect(cx - PX(1), top - PY(1), cw + PX(2), ch + PY(2), WithA(0x000000FF, uint32_t(0x60 * g_alpha)));  // a soft edge
-    if (c.tex >= 0) {
+    if (c.swatch >= 0) {
+        rect(cx, top, cw, ch, (uint32_t(c.swatch) << 8) | 0xFFu);
+    } else if (c.tex >= 0 && c.iconAspect > 0.f) {
+        // Inventory art is transparent and can be square or wide. Fit it
+        // above the caption without stretching it to the vehicle card.
+        if (c.light) vgrad(cx, top, cw, ch, 0xDDDCE1FF, 0xAAAAB4FF);
+        else vgrad(cx, top, cw, ch, th::TitleBar, th::Panel);
+        const float h = std::min(ch * .67f, cw * .92f * (g_winW / g_winH) / c.iconAspect);
+        const float iw = h * c.iconAspect * (g_winH / g_winW);
+        drawImage(c.tex, cx + (cw - iw) * .5f, top + ch * .38f - h * .5f, iw, h, g_alpha);
+    } else if (c.tex >= 0) {
         drawImage(c.tex, cx, top, cw, ch, g_alpha);
     } else {
         vgrad(cx, top, cw, ch, th::TitleBar, th::Panel);
@@ -5591,9 +5764,35 @@ void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     }
     if (masked) g_sh.maskOff();
     drawFrameBorder(frame, cx, top, cw, top + ch, ch);
+}
+
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float titleTop) {
+    auto fill = thing ? g_cardFill.find(thing->kind) : g_cardFill.end();
+    Card c;
+    if (fill == g_cardFill.end() || !fill->second(thing->id, &c)) { g_cardShown = CardShown{}; return; }
+    if (c.title.empty()) c.title = label;
+    // Do not restart the fade on every step of an RGB slider. Texture
+    // slots can be reused, so never replay a stale ID while reloading.
+    const std::string key = c.swatch >= 0 ? thing->kind : thing->kind + "|" + thing->id;
+    if (key != g_cardShown.key) g_cardShown = CardShown{key, c.tex, util::now()};
+    else if (c.tex != g_cardShown.tex) g_cardShown.tex = c.tex, g_cardShown.since = util::now();
+    const float in = std::min(1.f, float(util::now() - g_cardShown.since) / 0.20f);
+    const float ease = 1.f - (1.f - in) * (1.f - in) * (1.f - in);  // ease-out cubic
+    const float menuAlpha = g_alpha;
+    g_alpha = menuAlpha * (0.25f + 0.75f * ease);
+    const Style& frame = S(PMenu);
+    const float frameBorder = frame.rawBorder ? frame.borderWidth : frame.borderWidth > 0.f ? std::max(1.f, std::round(px1080(frame.borderWidth))) : 0.f;
+    const float cw = w * 1.04f, gap = PX(14.f + frameBorder);
+    float cx = x + w + gap;
+    if (cx + cw > 0.995f) cx = x - gap - cw;
+    cx = SnapX(cx);
+    const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
+    const float top = SnapY(titleTop + PY(6.f * (1.f - ease)));
+    drawCardFace(c, cx, top, cw, ch, ease);
     g_alpha = menuAlpha;
 }
 
+namespace {
 void drawMenu() {
     if (g_nav.empty()) return;
     ensureTheme();
@@ -5632,44 +5831,90 @@ void drawMenu() {
     if (searchBar) yDesc += barH;
     else if (sCrumb.visible) yDesc += th::CrumbH;
     yDesc += listH;
-    // The description: every line of it, never cut with "..." (0.11.0): the box grows to the text. If it would run past
-    // the bottom of the screen (under the footer), the text gets a little smaller, down to 80%, and if even that is too
-    // tall it's all shown anyway. Wrapped once per text, width, size and room, not every frame.
+    // The description: every line of it, never cut with "..." (0.11.0). The box is as tall as the page's longest
+    // description (0.14.0), so it keeps one height while you scroll: the menu's height, a picture behind the whole menu, the
+    // description's own picture and the footer stay still instead of moving with each row's line count (a shorter text
+    // leaves room under it). If the longest would run past the bottom of the screen (under the footer), the page's text
+    // gets a little smaller, down to 80%, and if even that is too tall it's all shown anyway. Worked out once per page
+    // (its rows, width, size and room), and each row's text wrapped once per text, not every frame.
     const Item* cur = n > 0 ? &m.items[size_t(f.sel)] : nullptr;
-    std::string desc = cur ? cur->desc : i18n::tr("Nothing here yet.");
-    if (cur && tagsOn() && thisVersion(cur->newIn)) desc = util::fmt(i18n::tr("New in %s.").c_str(), cur->newIn) + " " + desc;
-    if (cur && cur->badge == Badge::Exp)
-        desc += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
+    auto rowDesc = [&](const Item* it) {  // a row's description as the box shows it (before the theme's case)
+        std::string d = it ? it->desc : i18n::tr("Nothing here yet.");
+        if (it && tagsOn() && thisVersion(it->newIn)) d = util::fmt(i18n::tr("New in %s.").c_str(), it->newIn) + " " + d;
+        if (it && it->badge == Badge::Exp)
+            d += settings.experimental ? "  [" + i18n::tr("EXP: built on natives not yet checked in game") + "]"
                                        : "  [" + i18n::tr("EXP: locked, see Settings") + "]";
+        return d;
+    };
+    std::string desc = rowDesc(cur);
     if (jobs::busy()) desc = i18n::tr("Working: ") + i18n::tr(jobs::current()) + "...   " + desc;
     desc = cased(desc, sDesc.textCase);
-    static std::string s_descKey;
-    static float s_descW = -1.f, s_descRoom = -1.f, s_descSize = 0.f, s_descBase = 0.f, s_descPad = 0.f;
-    static int s_descFont = 0;
-    static std::vector<std::string> s_lines;
     const float descPadX = sDesc.padX >= 0.f ? sDesc.padX : th::PadX, descPadY = sDesc.padY >= 0.f ? sDesc.padY : PY(6);
     const float descW = w - descPadX * 2.f - PX(6);
     const float footerH = settings.showHints && sFooter.visible ? th::FooterRowH * 2.f + PY(4) : 0.f;
     const float room = 1.f - PY(6) - footerH - yDesc;
-    if (desc != s_descKey || descW != s_descW || std::fabs(room - s_descRoom) > 0.002f || s_descBase != th::TextDesc || s_descPad != descPadY ||
-        s_descFont != sDesc.font) {
-        TextScope ts(sDesc);  // measured in the description's font
-        s_descFont = sDesc.font;
-        for (const float k : {1.f, 0.93f, 0.87f, 0.8f}) {
-            s_descSize = th::TextDesc * k;
-            s_lines = wrap(desc, descW, s_descSize, size_t(-1));
-            if (descPadY * 2.f + s_descSize * 1.38f * float(std::max<size_t>(s_lines.size(), 1)) <= room) break;
+    // The page: its text size and the most lines any of its rows' descriptions take. Its rows are hashed every frame (a
+    // page can rebuild with new text), and only a change wraps them again.
+    static size_t s_pageSig = 0, s_pageLines = 1;
+    static float s_pageW = -1.f, s_pageRoom = -1.f, s_pageBase = 0.f, s_pagePad = 0.f, s_pageSize = 0.f;
+    static int s_pageFont = 0;
+    {
+        auto mix = [](size_t h, size_t v) { return h ^ (v + size_t(0x9E3779B97F4A7C15ull) + (h << 6) + (h >> 2)); };
+        size_t sig = mix(mix(mix(std::hash<int>{}(f.menu), size_t(n)), size_t(tagsOn()) | size_t(settings.experimental) << 1),
+                         mix(size_t(sDesc.textCase), size_t(g_allSeenPatches)));
+        for (const Item& it : m.items)
+            sig = mix(sig, mix(std::hash<std::string>{}(it.desc), size_t(reinterpret_cast<uintptr_t>(it.newIn)) ^ size_t(it.badge)));
+        if (sig != s_pageSig || descW != s_pageW || std::fabs(room - s_pageRoom) > 0.002f || s_pageBase != th::TextDesc ||
+            s_pagePad != descPadY || s_pageFont != sDesc.font) {
+            TextScope ts(sDesc);  // measured in the description's font
+            std::vector<std::string> texts;  // each different text once
+            texts.reserve(m.items.size() + 1);
+            for (const Item& it : m.items) texts.push_back(cased(rowDesc(&it), sDesc.textCase));
+            if (texts.empty()) texts.push_back(cased(rowDesc(nullptr), sDesc.textCase));
+            std::sort(texts.begin(), texts.end());
+            texts.erase(std::unique(texts.begin(), texts.end()), texts.end());
+            // A long list (Search All, the catalogs): the widest 64 texts, which are the ones that take the most lines.
+            if (texts.size() > 64) {
+                std::vector<std::pair<float, size_t>> wide;
+                wide.reserve(texts.size());
+                for (size_t i = 0; i < texts.size(); ++i) wide.emplace_back(estW(texts[i], th::TextDesc), i);
+                std::partial_sort(wide.begin(), wide.begin() + 64, wide.end(), [](const auto& l, const auto& r) { return l.first > r.first; });
+                std::vector<std::string> top;
+                for (size_t i = 0; i < 64; ++i) top.push_back(std::move(texts[wide[i].second]));
+                texts.swap(top);
+            }
+            for (const float k : {1.f, 0.93f, 0.87f, 0.8f}) {
+                s_pageSize = th::TextDesc * k;
+                s_pageLines = 1;
+                for (const std::string& t : texts) s_pageLines = std::max(s_pageLines, wrap(t, descW, s_pageSize, size_t(-1)).size());
+                if (descPadY * 2.f + s_pageSize * 1.38f * float(s_pageLines) <= room) break;
+            }
+            s_pageSig = sig;
+            s_pageW = descW;
+            s_pageRoom = room;
+            s_pageBase = th::TextDesc;
+            s_pagePad = descPadY;
+            s_pageFont = sDesc.font;
         }
+    }
+    // The selected row's text, at the page's size.
+    static std::string s_descKey;
+    static float s_descW = -1.f, s_descSize = 0.f;
+    static int s_descFont = 0;
+    static std::vector<std::string> s_lines;
+    if (desc != s_descKey || descW != s_descW || s_descSize != s_pageSize || s_descFont != sDesc.font) {
+        TextScope ts(sDesc);
+        s_lines = wrap(desc, descW, s_pageSize, size_t(-1));
         s_descKey = desc;
         s_descW = descW;
-        s_descRoom = room;
-        s_descBase = th::TextDesc;
-        s_descPad = descPadY;
+        s_descSize = s_pageSize;
+        s_descFont = sDesc.font;
     }
     const std::vector<std::string>& lines = s_lines;
     const float descSize = s_descSize;
     const float lineH = descSize * 1.38f;
-    float descH = descPadY * 2.f + lineH * float(std::max<size_t>(lines.size(), 1));
+    // Never shorter than the page's longest (a "Working: ..." note or a text past the widest 64 can be longer).
+    float descH = descPadY * 2.f + lineH * float(std::max<size_t>(std::max<size_t>(lines.size(), 1), s_pageLines));
     if (sDesc.height >= 0.f) descH = std::max(descH, sDesc.height);
     float yEnd = yDesc;
     if (sDesc.visible) yEnd += descH;
@@ -6092,7 +6337,18 @@ void drawMenu() {
     drawFrameBorder(sMenu, x, menuTop, w, y, y - menuTop);  // frame around the whole menu
 
     // 6b. The picture card (0.13.0): beside the menu, for the selected row's thing
-    if (!(g_text.active && !g_text.live)) drawCard(m, f, x, w, menuTop);
+    if (!(g_text.active && !g_text.live)) {
+        if (!cur || !settings.pictures) g_cardShown = CardShown{};
+        else if (cur->preview || m.pagePicture.kind) {
+            const auto ref = cur->preview ? cur->preview() : m.pagePicture;
+            if (!ref.kind) g_cardShown = CardShown{};
+            else {
+                const bool model = !std::strcmp(ref.kind, "ped") || !std::strcmp(ref.kind, "spooner");
+                const Thing target{ref.kind, util::fmt(model ? "%016llX" : "%08llX", (unsigned long long)ref.key)};
+                drawPictureCard(&target, ref.title.empty() ? cur->label : ref.title, x, w, menuTop + th::BannerH);
+            }
+        } else drawPictureCard(cur->thing.get(), cur->label, x, w, menuTop + th::BannerH);
+    }
 
     // 7. Text entry box over the list (a live one types into the page's search field instead)
     if (g_text.active && !g_text.live) {
@@ -6115,6 +6371,19 @@ void drawMenu() {
 
 void setToggle(Item& it, bool on) {
     if (it.type == Type::Toggle && it.b && *it.b != on) adjust(it, +1);
+}
+
+// Same artwork and theme as the spawner, independent of the menu's selection,
+// visibility and last texture. Keep the lower left clear for the minimap.
+void drawPhoneCard(const Card& c) {
+    if (g_fade > .001f || hidden() || isOpen()) return;
+    ensureTheme();
+    const float aspect = winAspect();
+    if (!(aspect > .25f && aspect < 12.f)) return;
+    const float w = std::min(.29f, .46f / aspect), h = w * aspect / 2.f;
+    // Align the left edge with the default minimap inset (62 px at 3840 wide).
+    constexpr float left = 31.f / 1920.f;
+    drawCardFace(c, SnapX(left), SnapY(.43f - h * .5f), w, h, 1.f);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -6159,6 +6428,7 @@ void hideFromCapture(bool on) {
     g_capNext = 0;
     displayCaptureTick(util::now());
 }
+bool captureRequested() { return g_capWant; }
 int captureState() { return g_capState; }
 
 // 0.13.1: worldsmith (worldsmithh's trainer, which SHADDER ships switched on in engine\mods) opens its menu on RB + d-pad

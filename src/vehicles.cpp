@@ -7,6 +7,8 @@
 // Translations (0.10.0): vehicle, version and category names in the selected language, by xuanwoa (github.com/xuanwoa,
 // pull request #15).
 #include "kerosene.h"
+#include "drivetrain.h"
+#include "surface_grip.h"
 
 #include <algorithm>
 #include <cmath>
@@ -109,6 +111,40 @@ void boostThrowTick(double now) {
 }
 const float kPower[] = {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f, 25.0f, 50.0f};
 const char* const kPowerNames[] = {"x1 (stock)", "x1.5", "x2", "x3", "x5", "x10", "x25", "x50"};
+
+// Only clear the two overrides we actually applied to this vehicle. Handle
+// changes made by profiles and bindings just like changing the menu rows.
+struct PerformanceOverrides {
+    Vehicle vehicle{};
+    bool power = false;
+    int speed = 0;
+
+    void clear() {
+        if ((power || speed) && game::exists(vehicle)) {
+            if (power) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(vehicle, 0.f);
+            if (speed) VEHICLE::MODIFY_VEHICLE_TOP_SPEED(vehicle, 0.f);
+        }
+        *this = {};
+    }
+
+    void update(const Vehicle& v) {
+        if (vehicle != v) clear();
+        if (!v.valid()) return;
+        vehicle = v;
+        // The game adds the cheat value to 1. Stock means no addition.
+        const bool active = g_power > 0 && g_power < int(std::size(kPower));
+        if (active || power)
+            VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, active ? kPower[g_power] - 1.f : 0.f);
+        power = active;
+        const int requested = std::clamp(g_topSpeed, 0, 100);
+        if (speed != requested) {
+            VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(requested));
+            speed = requested;
+        }
+    }
+};
+PerformanceOverrides performance;
+
 float g_grip = 1.0f;   // Grip (0.11.0): 1 = stock
 int g_brake = 0;       // Brake Power (0.11.1): index into kBrakeNames
 const char* const kBrakeNames[] = {"Stock", "2x", "3x", "5x", "10x", "Instant"};
@@ -610,6 +646,11 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
     // deleted, so nothing is gone while it loads.
     const bool loaded = game::loadModel(key, 5000);
     util::log("spawn \"%s\": model loaded %d", label.c_str(), loaded);
+    // The game may only identify a model once streamed in.
+    if (railspawn::isRail(key)) {
+        game::releaseModel(key);
+        return util::notify("Rail vehicle. Use Spawner > Train Spawner");
+    }
     prune();
     const Footprint fp = footprint(key);
     const Vehicle cur = game::vehicle();
@@ -702,6 +743,13 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
 // label: what to show (the typed text for typed spawns, the pretty name for list entries).
 void spawn(uint64_t key, const std::string& label, const std::string& setup = std::string(),
            std::function<void(const Vehicle&)> then = {}) {
+    // Refuse before touching pending requests or Despawn Previous. This covers
+    // categories, typed names, hashes, versions, favorites and saved vehicles.
+    if (railspawn::isRail(key)) {
+        util::notify("Use Train Spawner for rail vehicles.");
+        if (ui::isOpen()) ui::push(railtrial::build());
+        return;
+    }
     if (g_despawnPrev) g_requests.clear();  // one at a time: the newest request replaces one still waiting
     if (g_requests.size() >= 8) return util::notify("Still spawning: wait for the vehicles already on their way");
     g_requests.push_back({key, label, setup, std::move(then)});
@@ -999,6 +1047,7 @@ int buildSpawner() {
         const std::string title = models::vehicleName(g_versionsKey).empty() ? models::vehicleName(*mm) : models::vehicleName(g_versionsKey);
         m.title = title;
         const uint64_t key = g_versionsKey;
+        m.pagePicture = {"base_vehicle", key, title};
         const std::string modelName = mm->name;
         m.action(util::fmt(i18n::tr("%s (as the game makes it)").c_str(), title.c_str()), "The plain vehicle: the game picks its "
                  "paint and trim.", [key, title] { spawn(key, title); });
@@ -1053,7 +1102,7 @@ int buildSpawner() {
                     bool hex = s.size() > 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
                     spawn(hex ? strtoull(s.c_str() + 2, nullptr, 16) : util::modelKey(s), s);  // label: exactly as typed
                 });
-            })
+            }).withInputPreset()
             .action(i18n::tr("Add Current Vehicle to List"), i18n::tr("Sit in any vehicle (a police car, a mission "
                     "car...) and press this: its model and version are saved under Captured with your name, so you "
                     "can spawn it any time."), [] { captureCurrent(); });
@@ -1080,18 +1129,33 @@ int buildSpawner() {
     return id;
 }
 
+// #211: Drivetrain & Sound drives a car's gearbox only in road vehicles (not boats, aircraft or trains).
+bool drivetrainSupported(uint64_t model) { return roadVehicle(model); }
+
+void resetPerformance() {
+    g_power = g_topSpeed = 0;
+    performance.clear();
+}
+
 int buildOptions() {
     // 0.11.0: Vehicle (was Vehicle Options). The two things reached for in a hurry on top, then a page per kind of
     // thing: Auto Drive, what a mod shop changes (Vehicle Modifications: paint, presets, the tracker, nitrous), how it
     // drives (Performance), Vehicle Jump, keeping it in one piece, fuel and keys, the Speedometer. The pages split off
     // keep their rows' remembered values under vehicle_options.
     int id = ui::create("Vehicle", "vehicle_options");
+    const int drivetrain = drive::buildMenu();
+    const int engineM = vengine::build();
+    const int seatsM = vseats::build();
+    const int doorsM = vdoors::build();
+    const int lightsM = vdoors::buildLights();
+    const int windowsM = vwindows::build();
+    const int trailerMenu = trailers::buildMenu();
+    const int railwayM = railway::build();
     const int speedo = speedometer::buildMenu();
     const int shop = vshop::buildMenu();
     const int wheels = vshop::wheelsMenu();
     const int saved = vsaved::buildMenu();
     const int autoDrive = vautodrive::buildMenu();
-    const int doors = vdoors::buildMenu();
     const int perfM = ui::create("Performance", "vehicle_performance");
     const int jumpM = ui::create("Vehicle Jump", "vehicle_jump");
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
@@ -1131,18 +1195,27 @@ int buildOptions() {
             Vehicle v = needVehicle();
             if (v.valid()) { repair(v); util::notify("Vehicle repaired"); }
         })
+        .link("Engine", engineM, "Start or stop the engine, repair it separately and manage ignition on exit.")
         .action("Flip Upright", "Puts the vehicle back on its wheels.", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
             Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
             ENTITY::SET_ENTITY_ROTATION(v, game::vec(0, 0, r.z), 2, TRUE);
         })
+        .link("Seats", seatsM, "Enter a targeted vehicle, switch seats or ask passengers to leave.")
+        .link("Doors", doorsM, "Control individual doors, the hood and cargo panels.")
+        .link("Headlights", lightsM, "Choose automatic, off, low beam or high beam while driving.")
+        .link("Windows", windowsM, "Roll individual windows or all four up and down.")
+        .link("Trailer Management", trailerMenu, "Manage a trailer and its cargo.", trailers::selectHitch)
+        .link("Trains & Railway", railwayM, "Drive trains, manage carriages and board the metro.")
         .link("Mod Shop", shop, "Every slot and part the game lists for the vehicle you're in: engine, brakes, body "
               "kit, rims, liveries, lights... Full Upgrade, Random Look and Back to Stock too.")
         .markNew("0.11.1")
         .link("Wheels & Tires", wheels, "Rims, tires, wheel size, width, camber, ride height, tire grip and more; "
               "Bulletproof Tires.")
         .markNew("0.11.1")
+        .link("Trailer Management", trailerMenu, "Customize the trailer hitched to the vehicle you are driving.", trailers::selectHitch)
+        .exp()
         .link("Saved Vehicles", saved, "Save the vehicle you're in exactly as it is (paint, parts, wheels...) and "
               "spawn it again any time. 10 slots, up to 200.")
         .val([] { return vsaved::usedText(); })
@@ -1152,34 +1225,34 @@ int buildOptions() {
         .val([] { return vautodrive::active() ? i18n::tr("Driving") : std::string(); })
         .link("Vehicle Modifications", mods, "Custom paint in any color, the game's presets (police and taxi "
               "versions too), the tracker, a police siren and nitrous.")
+        .link("Drivetrain & Sound", drivetrain, "Transmission, launch control, exhaust, controller bindings and tachometer.")
+        .val([] { return i18n::tr(!drive::settings.enabled ? "Off" : drive::settings.mode ? "Automatic" : "Manual"); })
+        .markNew("0.14.0")  // Daniel210191's #211
         .link("Performance", perfM, "Engine power, top speed, grip, Max Performance, a speed boost and a dead stop.")
         .link("Vehicle Modifications", mods, "Custom paint in any colour, the game's presets for the car (police and taxi "
               "versions too), the tracker, a police siren, nitrous.")
-        .link("Doors", doors, "Open or close each door, the hood and the trunk separately. Slots vary by model.")
         .link("Performance", perfM, "Engine power, top speed, Grip (a downforce), Max Performance, a speed boost and a dead stop.")
         .link("Vehicle Jump", jumpM, "The vehicle you drive hops 1-10 m on a key you pick, the same height on a bike or a truck.")
         .link("Protection & Repair", protM, "Indestructible, kept repaired and clean, flipped back on its wheels, engine always on, "
               "fixed tyres, stay on bikes, freeze and hide the vehicle.")
         .val([] { return g_god ? i18n::tr("Indestructible") : std::string(); })
         .link("Fuel & Keys", fuelM, "Refuel, Infinite Fuel, and starting any car without the Key Cloner.")
-        .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check.")
+        .link("Speedometer", speedo, "Your vehicle's speed on screen: units, position, peak speed and an accuracy check. Drivetrain & "
+              "Sound's tachometer takes its place while it shows.")
         .val([] { return i18n::tr(speedometer::enabled() ? "On" : "Off"); })
         .action("Delete Current Vehicle", "Removes the vehicle you're in (you're put on foot first).", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
+            if (railway::train(v)) return util::notify("Leave coupled trains intact");
             const models::Model* m = models::find(models::VEHICLES, game::modelOf(v));
             deleteVehicleJob(v, m ? models::vehicleName(*m) : i18n::tr("the vehicle"));
         });
+    std::vector<std::string> gripOptions;
+    for (const auto& profile : surfaceGrip::profiles) gripOptions.emplace_back(profile.label);
     ui::get(perfM)
-        .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.", [] {
-            Vehicle v = game::vehicle();
-            if (g_power == 0 && v.valid()) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, 1.0f);
-        })
+        .list("Engine Power", &g_power, powers, "Engine power multiplier, held every frame while you drive.")
         .integer("Top Speed Boost", &g_topSpeed, 0, 100, 5, "+%d%%",
-                 "Raises top speed by this percentage in every vehicle you drive.", [] {
-            Vehicle v = game::vehicle();
-            if (v.valid()) VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, float(g_topSpeed));
-        })
+                 "Raises top speed by this percentage in every vehicle you drive.")
         .list("Brake Power", &g_brake, std::vector<std::string>(std::begin(kBrakeNames), std::end(kBrakeNames)),
               "Stronger brakes for the vehicle you drive: 2x to 10x, or Instant (a dead stop). Reversing isn't "
               "affected. Not on boats, aircraft or trailers.")
@@ -1187,6 +1260,11 @@ int buildOptions() {
         .real("Grip", &g_grip, 1.0f, 5.0f, 0.5f, "%.1fx", "Presses the vehicle you drive onto the road for more grip "
               "and less rolling over, growing with speed. 1x is stock, 3x works well. Not on boats or aircraft.")
         .markNew("0.11.0")
+        .list("Surface Grip", &surfaceGrip::mode, gripOptions,
+              "One grip setting for every surface, only for the vehicle you drive. Original lets each wheel use the ground beneath it.",
+              [] { surfaceGrip::cancel(); });
+    if (!surfaceGrip::available) ui::get(perfM).na();
+    ui::get(perfM)
         .action("Max Performance", "Engine x5, +40% top speed, indestructible, repaired.", [] {
             Vehicle v = needVehicle();
             if (!v.valid()) return;
@@ -1194,7 +1272,6 @@ int buildOptions() {
             g_topSpeed = 40;
             g_god = true;
             repair(v);
-            VEHICLE::MODIFY_VEHICLE_TOP_SPEED(v, 40.f);
             util::notify("Max performance");
         })
         .action("Speed Boost", "Adds Boost Speed in the direction you're facing (and throws what's ahead, if Throw What's "
@@ -1215,7 +1292,7 @@ int buildOptions() {
                 "second, from the ground. Set Vehicle Jump Key to use it while driving.", [] {
             std::string why;
             if (vehicleJump(util::now(), &why) == VJumpNo::Other) util::notify("%s", why.c_str());
-        })
+        }).usingPreset("Vehicle Jump Height")
         .markNew("0.11.0")
         .real("Vehicle Jump Height", &g_vjumpHeight, 1.0f, 10.0f, 0.5f, "%.1f m", "How high Vehicle Jump lifts the vehicle, in "
               "metres (3 m clears a car).")
@@ -1300,11 +1377,12 @@ int buildOptions() {
 
 void tick(double now) {
     boostThrowTick(now);
+    trailers::tick(now);
+    vehicleTools::tick(now);
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);
     vautodrive::tick(now);
-    vdoors::tick(now);
     vcustom::tick(now);
     vshop::tick(now);
     // A vehicle that sinks through the ground in its first second is put back where it was made, once.
@@ -1339,6 +1417,9 @@ void tick(double now) {
         g_hidden = Vehicle{};
     }
     if (!v.valid()) { g_gripMs = g_brakeMs = -1; g_flipVotes = 0; return; }
+    if (surfaceGrip::active(surfaceGrip::mode) && v.valid() && !roadVehicle(game::modelOf(v))) surfaceGrip::cancel();
+    else surfaceGrip::tick(v);
+    if (!v.valid()) { g_gripMs = g_brakeMs = -1; return; }
     if (g_power > 0) VEHICLE::SET_VEHICLE_CHEAT_POWER_INCREASE(v, kPower[g_power]);
     if (g_noCrashSlow) {  // every frame (upstream #144)
         CAM::DISABLE_CINEMATIC_SLOW_MO_THIS_UPDATE(v);
@@ -1347,6 +1428,8 @@ void tick(double now) {
         static const auto keep = reinterpret_cast<Keep>(GetProcAddress(GetModuleHandleW(L"ViceHook.dll"), "keepNoCrashSlowMo"));
         if (keep) keep(v.a, v.b, 1000);
     }
+    performance.update(v);
+    if (!v.valid()) { g_gripMs = g_brakeMs = -1; return; }
     downforce(v);
     brakes(v);
     if (now < g_nextSlow) return;

@@ -939,7 +939,8 @@ void savedRow(ui::Menu& m, int i) {
             g_savedSel = i;
             ui::push(g_savedPage);
         }, "Open")
-        .thing("weapon_setup", std::to_string(i + 1));
+        .thing("weapon_setup", std::to_string(i + 1))
+        .picture("base_icon", s.kit.weapon, gun);
 }
 
 // ---- the game's own builds (kWmBuilds: its loadout presets and mod sets, 0.13.0) and the weapon's facts (kWmInfo)
@@ -996,6 +997,7 @@ std::pair<std::string, std::string> buildText(const WmWeapon& g, const WmBuild& 
 void gunRow(ui::Menu& m, uint32_t w, const std::string& value) {
     const std::string name = weapons::label(w).empty() ? util::fmt("%08X", w) : weapons::label(w);
     m.link(name, g_gunMenu, "Its parts, finishes, unique variants and setups.", [w] { g_weapon = w; g_pick.clear(); });
+    m.picture("weapon", w, name);
     if (!value.empty()) m.val([value] { return value; });
 }
 
@@ -1003,6 +1005,7 @@ void buildGun(ui::Menu& m) {
     const WmWeapon* g = findGun(g_weapon);
     m.title = weapons::label(g_weapon);
     if (!g) return;
+    m.pagePicture = {"base_icon", g_weapon, m.title};
     readNow();
     if (!g_owned) {
         m.info(g_whyNot == "inventory" ? "Only Jason and Lucia" : "Not Yours Yet",
@@ -1102,6 +1105,7 @@ void buildFinishes(ui::Menu& m) {
     const WmWeapon* g = findGun(g_weapon);
     if (!g) return;
     m.title = weapons::label(g_weapon) + " - " + i18n::tr("Finishes");
+    m.pagePicture = {"base_icon", g_weapon, weapons::label(g_weapon)};
     for (const char* r : kWmRegions) {
         int n = 0;
         for (uint16_t i = 0; i < g->count; ++i) {
@@ -1118,6 +1122,7 @@ void buildRegion(ui::Menu& m) {
     const WmWeapon* g = findGun(g_weapon);
     if (!g) return;
     m.title = i18n::tr(g_region);
+    m.pagePicture = {"base_icon", g_weapon, weapons::label(g_weapon)};
     readNow();
     const uint32_t w = g_weapon;
     int n = 0;
@@ -1245,6 +1250,7 @@ int buildMenu() {
     ui::get(g_buildsMenu).rebuild = [](ui::Menu& m) {
         const WmWeapon* g = findGun(g_weapon);
         const int gi = gunIndex(g_weapon);
+        if (gi >= 0) m.pagePicture = {"base_icon", g_weapon, weapons::label(g_weapon)};
         m.title = weapons::label(g_weapon) + " - " + i18n::tr("Game Builds");
         if (!g) return;
         readNow();
@@ -1264,6 +1270,7 @@ int buildMenu() {
     };
     ui::get(g_aboutMenu).rebuild = [](ui::Menu& m) {
         const int gi = gunIndex(g_weapon);
+        if (gi >= 0) m.pagePicture = {"base_icon", g_weapon, weapons::label(g_weapon)};
         m.title = weapons::label(g_weapon) + " - " + i18n::tr("About");
         if (gi < 0) return;
         const WmInfo& f = kWmInfo[gi];
@@ -1312,6 +1319,7 @@ int buildMenu() {
             const std::string name = weapons::label(h);
             m.link("Weapon in Hand", g_gunMenu, "The weapon you're holding: its parts, finishes, unique variants and setups.",
                    [h] { g_weapon = h; g_pick.clear(); })
+                .picture("base_icon", h, name)
                 .val([name] { return name; });
         } else {
             m.info("Weapon in Hand", "Hold a firearm (or a knife, a bat...) to customize it here.", [] { return i18n::tr("None"); });
@@ -1386,6 +1394,7 @@ int buildMenu() {
                     ui::pop();
                 });
             });
+            if (!sv.empty()) m.picture("base_icon", sv.kit.weapon, weapons::label(sv.kit.weapon));
         }
     };
     ui::get(g_savedPage).rebuild = [](ui::Menu& m) {
@@ -1393,6 +1402,7 @@ int buildMenu() {
         if (g_savedSel < 0 || g_savedSel >= kWMax || g_saved[size_t(g_savedSel)].empty()) return;
         const Saved& sv = g_saved[size_t(g_savedSel)];
         m.title = sv.name;
+        m.pagePicture = {"base_icon", sv.kit.weapon, weapons::label(sv.kit.weapon)};
         m.action("Put It On", "Equips the weapon exactly as saved: parts, finishes and unique variant (given first "
                               "if needed).",
                  [] { putOnJob(g_savedSel); });

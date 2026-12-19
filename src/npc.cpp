@@ -202,7 +202,7 @@ int buildMenu() {
             if (!needSel()) return;
             game::giveWeaponSet(g_sel, g_weaponSet);
             util::notify("Gave the %s set", i18n::tr(game::kWeaponSetNames[g_weaponSet]).c_str());
-        })
+        }).usingPreset("Weapon Set")
         // ---- behaviour ----
         .action("Next Outfit", "Swap the selected ped for the same character in its next outfit variant (_00 -> _01).",
                 [] { swapAppearance(+1); })
@@ -258,7 +258,7 @@ int buildMenu() {
             if (g_scenarios.empty()) return util::notify("No scenarios in Kerosene\\scenarios.txt yet");
             hold(g_sel);
             TASK::TASK_START_SCENARIO_IN_PLACE_HASH(g_sel, g_scenarios[size_t(g_scenario)].second, 0, TRUE, 0, -1.0f, FALSE);
-        }).exp()
+        }).exp().usingPreset("Scenario")
         .action("Play Animation",
                 "Not possible yet: this game build has no native to play an animation. Use the commands and "
                 "scenarios above.", {}).na();

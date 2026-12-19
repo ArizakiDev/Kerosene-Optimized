@@ -1301,8 +1301,24 @@ bool spawnedByKerosene(const Entity& e) {
         if (o == e) return true;
     return false;
 }
+// The street's own population (GTA V's random kinds 1-5: permanent, parked, patrol, scenario, ambient) or what Kerosene
+// spawned: not a story mission's cast (7) or a scene the game runs (the prison prologue's inmates are 8; taking one over
+// crashed the game, see playAsNpc). IS_ENTITY_A_MISSION_ENTITY can't tell: in GTA VI it is true for every ambient ped and
+// vehicle (world.cpp, 2026-12-06).
+bool streetEntity(const Entity& e) {
+    if (spawnedByKerosene(e)) return true;
+    const uint32_t pop = ENTITY::GET_ENTITY_POPULATION_TYPE(e);
+    return pop >= 1 && pop <= 5;
+}
 
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out) {
+    // Also covers callers outside Vehicle Spawner (addons, Spooner, the sandbox).
+    // Neither generic vehicle path establishes correct track placement or coupling.
+    if (railspawn::isRail(key)) {
+        if (out) *out = {};
+        util::log("create vehicle 0x%016llX refused: rail vehicles require track placement", (unsigned long long)key);
+        return false;
+    }
     std::string why;
     if (!vspawn::vehicle(key, pos, heading, out, &why)) {
         // 0.13.1: one the game is still making isn't asked for again (it would land too: a second one later).
@@ -1372,22 +1388,24 @@ bool groundZ(Vector3 at, float* z) {
 }
 
 // ---- aimed entity -------------------------------------------------------------------------------------
-// One probe, three chances: the free-aim native misses lock-on, GET_PLAYER_TARGET_ENTITY covers aim assist,
-// and a narrow cone covers builds where neither reports. Every answer must be a live ped that isn't you or
-// one of your guards. Unknown natives are skipped with nativeOk, as elsewhere in this file; ViceHook's
-// guarded invoke keeps a bad call from taking the game down.
+// aimedEntity: what you free-aim at right now, any entity (the Sandbox's telekinesis and gravity gun take vehicles and
+// objects too). aimedPed: a ped, by three chances (atatotata's #90): free aim; GET_PLAYER_TARGET_ENTITY, which aim
+// assist and lock-on fill while free aim stays empty; and, where asked for, a narrow cone along the camera for builds
+// where neither answers. Every answer is a live ped that isn't you or one of your guards. Unknown natives are skipped
+// with nativeOk, as elsewhere in this file.
 namespace {
 constexpr float kAimConeDeg = 12.f;
 constexpr float kAimRange = 60.f;
+constexpr double kConeGap = 0.2;  // trackAim's cone while you aim: 5 times a second, not every frame (64 peds a look)
 AimInfo g_lastAim;
 
 bool aimPedOk(const Entity& e) {
     return isPed(e) && e != me() && !ENTITY::IS_ENTITY_DEAD(e) && !bodyguards::isBodyguard(e);
 }
 
-Entity coneAim(AimInfo* info) {
-    Ped self = me();
-    if (!self.valid()) return Entity{};
+void coneAim(AimInfo* info) {
+    const Ped self = me();
+    if (!self.valid()) return;
     const Vector3 cam = CAM::GET_GAMEPLAY_CAM_COORD();
     const Vector3 fwd = rotToDir(CAM::GET_GAMEPLAY_CAM_ROT(2));
     const float cosLimit = std::cos(kAimConeDeg * 0.01745329252f);
@@ -1399,36 +1417,38 @@ Entity coneAim(AimInfo* info) {
         const Vector3 v = vec(q.x - cam.x, q.y - cam.y, q.z - cam.z);
         const float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
         if (len < 0.2f || len > kAimRange) continue;
-        float c = (v.x * fwd.x + v.y * fwd.y + v.z * fwd.z) / len;
-        if (c > 1.f) c = 1.f;
-        if (c < -1.f) c = -1.f;
-        const float angle = std::acos(c) * 57.295779513f;
+        const float c = std::max(-1.f, std::min(1.f, (v.x * fwd.x + v.y * fwd.y + v.z * fwd.z) / len));
         if (!info->nearestPed.valid() || len < info->nearestDist) {
             info->nearestPed = p;
             info->nearestDist = len;
-            info->nearestAngle = angle;
+            info->nearestAngle = std::acos(c) * 57.295779513f;
         }
         if (c >= cosLimit && len < bestDist) { best = p; bestDist = len; }
     }
     info->conePed = best;
     info->cone = best.valid() ? TRUE : FALSE;
-    return best;
 }
 }  // namespace
 
-Entity aimedEntity(int* how) {
+Entity aimedEntity() {
+    Entity target;
+    if (!PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(player(), reinterpret_cast<Any>(&target))) return Entity{};
+    return target;
+}
+
+Entity aimedPed(int* how, bool cone) {
     AimInfo info;
     Entity e;
     if (nativeOk(id::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT)) {
         info.free = PLAYER::GET_ENTITY_PLAYER_IS_FREE_AIMING_AT(player(), reinterpret_cast<Any>(&e));
         if (info.free && aimPedOk(e)) info.freePed = e;
     }
-    e = Entity{};
-    if (nativeOk(id::GET_PLAYER_TARGET_ENTITY)) {
+    if (!info.freePed.valid() && nativeOk(id::GET_PLAYER_TARGET_ENTITY)) {
+        e = Entity{};
         info.lock = PLAYER::GET_PLAYER_TARGET_ENTITY(player(), reinterpret_cast<Any>(&e));
         if (info.lock && aimPedOk(e)) info.lockPed = e;
     }
-    coneAim(&info);
+    if (cone && !info.freePed.valid() && !info.lockPed.valid()) coneAim(&info);
     if (info.freePed.valid()) { info.ped = info.freePed; info.how = 1; }
     else if (info.lockPed.valid()) { info.ped = info.lockPed; info.how = 2; }
     else if (info.conePed.valid()) { info.ped = info.conePed; info.how = 3; }
@@ -1436,22 +1456,24 @@ Entity aimedEntity(int* how) {
     g_lastAim = info;
     return info.ped;
 }
-Entity aimedEntity() { return aimedEntity(nullptr); }
 const AimInfo& lastAim() { return g_lastAim; }
 
 static Ped g_aimedPed;
-static double g_aimedAt = 0;
+static double g_aimedAt = 0, g_coneAt = 0;
 void trackAim(double now) {
+    // The cone only while you aim, and at most 5 times a second: free aim and lock-on are one native each.
+    const bool cone = now - g_coneAt >= kConeGap && PLAYER::IS_PLAYER_FREE_AIMING(player()) != FALSE;
+    if (cone) g_coneAt = now;
     int how = 0;
-    Entity e = aimedEntity(&how);
-    if (how && aimPedOk(e)) {
+    const Entity e = aimedPed(&how, cone);
+    if (how) {
         g_aimedPed = e;
         g_aimedAt = now;
     }
 }
 Ped recentAimedPed(double maxAge) {
-    Entity now = aimedEntity();
-    if (aimPedOk(now)) return now;
+    const Entity now = aimedPed(nullptr, true);  // pressed in the menu: the camera still points where you looked
+    if (now.valid()) return now;
     if (!g_aimedPed.valid() || util::now() - g_aimedAt > maxAge || !exists(g_aimedPed) || ENTITY::IS_ENTITY_DEAD(g_aimedPed)) return Ped{};
     return g_aimedPed;
 }
@@ -1563,28 +1585,32 @@ std::vector<Vehicle> nearbyVehicles(float radius, int max) {
 // The game's nearby list of any ped (what its AI knows is around it): the same managed array nearbyPeds reads for
 // you. Every ped has one, so starting from yours and reading the lists of the peds found reaches past the
 // player's own list (often about 16 entries). No radius here: callers filter by distance.
-std::vector<Ped> pedsNear(const Ped& who, int max) {
+std::vector<Ped> pedsNear(const Ped& who, int max, bool* scanned) {
+    if (scanned) *scanned = false;
     std::vector<Ped> out;
     if (!exists(who) || !nativeOk(id::GET_PED_NEARBY_PEDS)) return out;
     Ped self = me();
-    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(who, buf, -1); }, [&](const Entity& e) {
+    const bool ok = scanManaged([&](Any buf) { PED::GET_PED_NEARBY_PEDS(who, buf, -1); }, [&](const Entity& e) {
         if ((int)out.size() >= max || e == self || e == who) return false;
         if (!ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_PED(e) || PED::IS_PED_A_PLAYER(e)) return false;
         out.push_back(e);
         return true;
     });
+    if (scanned) *scanned = ok;
     return out;
 }
-std::vector<Vehicle> vehiclesNear(const Ped& who, int max) {
+std::vector<Vehicle> vehiclesNear(const Ped& who, int max, bool* scanned) {
+    if (scanned) *scanned = false;
     std::vector<Vehicle> out;
     if (!exists(who) || !nativeOk(id::GET_PED_NEARBY_VEHICLES)) return out;
     Vehicle mine = vehicle();
-    scanManaged([&](Any buf) { PED::GET_PED_NEARBY_VEHICLES(who, buf); }, [&](const Entity& e) {
+    const bool ok = scanManaged([&](Any buf) { PED::GET_PED_NEARBY_VEHICLES(who, buf); }, [&](const Entity& e) {
         if ((int)out.size() >= max || e == mine) return false;
         if (!ENTITY::DOES_ENTITY_EXIST(e) || !ENTITY::IS_ENTITY_A_VEHICLE(e)) return false;
         out.push_back(e);
         return true;
     });
+    if (scanned) *scanned = ok;
     return out;
 }
 // ---- camera rotation units ---------------------------------------------------------------------------

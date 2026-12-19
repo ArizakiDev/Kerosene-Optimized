@@ -188,7 +188,7 @@ int buildMenu() {
                 r.label = label;
                 teleport::go(r);
             });
-        })
+        }).withInputPreset()
         .action("Step Ahead", "Teleport a short step the way you face: through a wall or a locked door. Your vehicle comes with you.",
                 [] { step(1.f, 0.f); })
         .val([] { return util::fmt("%d m", g_step); })

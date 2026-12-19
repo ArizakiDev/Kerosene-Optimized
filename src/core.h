@@ -89,6 +89,10 @@ const std::string& gameSessionId();            // this run of the game (start ti
 // SDL, PlayStation pads included), else from XInput. False without a pad.
 struct Pad { WORD buttons; BYTE leftTrigger, rightTrigger; SHORT lx, ly, rx, ry; };
 bool padState(Pad* out);
+// 0.14.0: HANDLER runs on the script thread just before a ViceHook reload (Insert, Reset Kerosene, an update) unloads
+// Kerosene: natives work there, nothing may wait (ViceHook 0.10.0's unloadHandlerRegister). False: this ViceHook has
+// none (the module's DLL_PROCESS_DETACH is then all there is). Several may be registered; they run in that order.
+bool onPluginUnload(void (*handler)());
 int padFamily();  // the face-button style of the pad pressed last: 0 Xbox (A/B), 1 PlayStation (cross/circle), 2 Nintendo
 
 // key=value file with [no sections]; keeps unknown keys when saving.
@@ -247,6 +251,13 @@ struct Thing {
     std::string id;    // the module's own id for it (a model key, a hash, a location's id)
 };
 
+// A row can show a picture without changing its action or Favorites identity.
+struct PictureRef {
+    const char* kind = nullptr;
+    uint64_t key = 0;
+    std::string title;
+};
+
 struct Item {
     Type type = Type::Action;
     std::string label, desc;
@@ -264,7 +275,7 @@ struct Item {
     std::function<void()> onLeft, onRight;  // optional actions on a single Left or Right press
     std::string leftHint, rightHint;        // labels for the controls in the footer
     bool wrap = true;                    // List: past the last option back to the first (noWrap(): stops at the ends)
-    std::function<void()> enter;         // List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
+    std::function<void()> enter;         // Int/List: on select (Enter / A), as opposed to fn after each change (Gamen0ut, #55)
     std::string key;                     // the row's name in settings.ini (Remember Options, Favorites): its English label (saveAs())
     bool remember = true;                // Remember Options keeps this row's value between sessions (noSave(): it doesn't)
     bool quiet = false;                  // Remember Options sets the value back without running fn (quietRestore())
@@ -273,19 +284,24 @@ struct Item {
     const char* rememberAs = nullptr;    // Remember Options keeps it under this page's name (rememberUnder(): a row moved off it)
     uint64_t previewKey = 0;             // Spawn Preview: the model (or weapon) shown while the row is highlighted
     bool previewWeapon = false;
+    enum class InputPreset { None, Text, WholeNumber } inputPreset = InputPreset::None;
+    const char* presetSource = nullptr;  // Optional selector consumed synchronously by this action.
     // 0.13.0: a copy of a row that lives on another page (Favorites, Search All): where the original is. Favoriting it,
     // binding it to a key or opening it (a link) goes by the original.
     std::shared_ptr<const RowRef> ref;
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
+    std::function<PictureRef()> preview;  // evaluated only while selected
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
 struct Menu {
     std::string title;
+    bool needsLinkContext = false;  // A parent link selects the object edited by this page.
     std::string image;      // Pricedown title image name (Kerosene\titles\<image>.png), optional
     int tex = -2;
     std::vector<Item> items;
+    std::function<void()> prepareBinding;  // User opened this page on a device or used a bound action.
     std::function<void(Menu&)> rebuild;  // dynamic menus: run on enter and on ui::refresh()
     std::string filter;                  // search text for long lists
     bool remember = true;                // false: no row of this page is remembered (pages that save their own values)
@@ -299,6 +315,9 @@ struct Menu {
     std::function<bool(int from, int to)> reorder;
     bool copies = false;
     bool noSearch = false;  // 0.13.1: Search All doesn't index this page's rows (About: credits and versions, not options)
+    PictureRef pagePicture;  // fallback on detail pages, reset on rebuild
+    Menu& picture(const char* kind, uint64_t key, std::string title = {});
+    Menu& picture(std::function<PictureRef()> getPicture);
 
     Menu& action(std::string label, std::string desc, std::function<void()> fn);
     Menu& toggle(std::string label, bool* v, std::string desc, std::function<void()> onChange = {});
@@ -315,7 +334,9 @@ struct Menu {
     Menu& na();                        // marks the last item unavailable (N/A badge, does nothing)
     Menu& val(std::function<std::string()> v);  // right-hand text for the last item
     Menu& left(std::function<void()> fn, std::string hint = "Action");
-    Menu& right(std::function<void()> fn, std::string hint = "Action");
+    Menu& right(std::function<void()> fn, std::string hint = "Action");  // a second action for the last item, on Right
+    Menu& withInputPreset(Item::InputPreset kind = Item::InputPreset::Text);
+    Menu& usingPreset(const char* selector);
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
     Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
@@ -358,6 +379,7 @@ int currentRow();         // the row the cursor is on in the current page (-1: n
 // come from your keyboard layout (ViceHook's keyToText: Shift, AltGr), else the plain US keys. While it's open no key
 // reaches the game, Kerosene's hotkeys and bindings, or another mod reading the game window's key messages, and keys
 // held when it closes (the Enter or Esc that closed it) stay kept until they're let go.
+int currentRow();         // the row the cursor is on in the current page (-1: no page); the Wardrobe preview
 void textInput(const std::string& prompt, const std::string& initial, std::function<void(const std::string&)> done);
 bool textInputActive();
 // 0.13.0: a text box typed into in place (Search All): the page stays in view and works while you type. onChange
@@ -372,10 +394,13 @@ void textInputStop();             // ends any text box without running its callb
 int selected();                   // the selected row of the current page, -1 if none
 // 0.13.0: a picture card beside the menu for the selected row when it stands for a thing (Item::thing) of a kind
 // with a card: the module's code fills it each frame it's drawn (true: show it). tex -1: no picture (note says why);
-// loading true: the picture is on its way (the card keeps its last one a moment, no flicker). From kipavy's side card
+// loading true: the picture is on its way (the card draws a loading shimmer). From kipavy's side card
 // (pull request #221).
-struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; };  // title "": the row's name
+struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; };  // title "": the row's name
+void drawPhoneCard(const Card& c);
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
+// Shared by the standard menu and Spooner's free-camera browser.
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
 void select(int index);           // selects that row of the current page (scrolled into view)
 bool currentRef(RowRef* out);     // where the selected row is (a copy: where its original is); false if nothing is selected
 bool currentPageRef(RowRef* out); // the page shown, as the link that opens it; false on the Main Menu or when not known
@@ -418,6 +443,7 @@ bool hidden();                    // clean recording mode: draw nothing
 // capture (OBS display capture, screenshots, screen sharing) while you still see it. Windows 10 2004 or later.
 // Re-applied every 2 s, as ViceHook can recreate the window.
 void hideFromCapture(bool on);
+bool captureRequested();         // also before the first ViceHook overlay exists
 int captureState();               // 1: hidden from capture, 0: off (or no overlay yet), -1: Windows refused (logged)
 
 // Drawing helpers for HUD elements (fade-free, pixel-snapped).
@@ -464,6 +490,8 @@ struct Settings {
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
     bool warnings = false;      // 0.13.1: warning and error notifications on screen (off: in ViceHook.log only)
+    int scooterImage = 0; // 0: Example Pictures, 1: My Vehicles (optional local renderer)
+    bool scooterPreview = true; // phone vehicle list and request page, independent of the menu cards
     bool pictures = true;       // picture previews beside the menu (0.13.0: the vehicles' own pictures)
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload
@@ -537,6 +565,8 @@ bool pickingRow();
 void cancelPick();
 bool runnable(const Item& it);
 bool runRow(int menu, int index);
+std::vector<std::string> presetSpec(const Menu& page, const Item& row);
+bool runPreset(int menu, int index, const std::string& kind, const std::string& value);
 std::string pageName(int id);                 // a page's name for settings.ini: its image name, else its title
 // Pad combos (0.11.0): a hotkey on a pad is two buttons held together (one held, the other pressed), as the menu's
 // RB + d-pad left: every single button already does something in the game. Buttons are XInput's bits, from every pad
@@ -667,7 +697,10 @@ namespace freecam { bool active(); }
 namespace noclip { bool active(); }
 namespace spooner { bool active(); }
 // Speedometer: the speed of the vehicle you're in, on screen (speedometer.cpp).
+namespace settingsm { void save(); }
 namespace speedometer {
+void writeSettings(util::Ini& ini);
+void reset();
 void load();       // settings.ini: speedo_on, speedo_units, speedo_pos
 int buildMenu();   // linked from Vehicle
 void tick(double now);

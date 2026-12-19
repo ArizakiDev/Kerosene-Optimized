@@ -573,6 +573,20 @@ void load(const Result& r) {
     ui::pop();
 }
 
+// A result has its own action (load the hash). Only borrow the picture.
+const char* previewKind(int kind) {
+    switch (kind) {
+    case Veh: return "vehicle";
+    case PedK: return "ped";
+    case Obj: return "spooner";
+    case Cloth: return "wardrobe";
+    case Part: return "vehicle_part";
+    case Weap: return "weapon";
+    case ItemK: return "item";
+    default: return nullptr;
+    }
+}
+
 void buildPage(ui::Menu& m) {
     loadRecent();
     m.action("Hash or Name", "A hash (0x8AB4E6C3 or a 16-digit model key), a decimal hash, or a name (banshee, "
@@ -581,8 +595,13 @@ void buildPage(ui::Menu& m) {
     const std::vector<std::string> kinds(std::begin(kKindNames), std::end(kKindNames));  // the menu translates list options
     m.list("Type", &g_kind, kinds, "Auto asks the game what it is. Pick a type to say what you mean (a clothing "
            "piece, a vehicle preset...).", [] { resolve(); ui::refresh(); }).noSave();
+    const auto first = m.items.size();
     m.info("Found", foundDesc(), foundText);
     actions(m);
+    if (const auto kind = previewKind(g_found.kind)) {
+        const ui::PictureRef ref{kind, g_found.value, g_found.label};
+        for (size_t i = first; i < m.items.size(); ++i) m.items[i].preview = [ref] { return ref; };
+    }
     if (!g_results.empty())
         m.link("Search Results", g_resultsPage, "Everything by that name: pick one to load it.")
             .val([] { return util::fmt("%zu", g_results.size()); });
@@ -608,7 +627,8 @@ void buildResults(ui::Menu& m) {
     for (const Result& r : g_results)
         m.action(r.label, util::fmt(i18n::tr("%s, %s. Press to load it.").c_str(), i18n::tr(kKindShort[r.kind]).c_str(),
                                      hexOf(r.value, modelKind(r.kind)).c_str()), [r] { load(r); })
-            .val([k = r.kind] { return i18n::tr(kKindShort[k]); });
+            .val([k = r.kind] { return i18n::tr(kKindShort[k]); })
+            .picture(previewKind(r.kind), r.value);
 }
 
 void buildRecent(ui::Menu& m) {
@@ -617,7 +637,8 @@ void buildRecent(ui::Menu& m) {
     for (const Result& r : g_recent)
         m.action(r.label, util::fmt(i18n::tr("%s, %s. Press to load it.").c_str(), i18n::tr(kKindShort[r.kind]).c_str(),
                                      hexOf(r.value, modelKind(r.kind)).c_str()), [r] { load(r); })
-            .val([k = r.kind] { return i18n::tr(kKindShort[k]); });
+            .val([k = r.kind] { return i18n::tr(kKindShort[k]); })
+            .picture(previewKind(r.kind), r.value);
     m.action("Clear Recent", "Forget them all.", [] {
         g_recent.clear();
         saveRecent();

@@ -871,6 +871,8 @@ int heldWrite(bool install) {
     return result ? result : count;
 }
 
+void unloadNow();  // below: the reload's unload handler
+
 // The game, the build and every routine checked; the stubs built; the jumps written. UI fiber.
 bool install() {
     if (g_state) return g_state > 0;
@@ -945,12 +947,17 @@ bool install() {
     for (const Detour& d : g_d) g_inPlace += d.on;
     for (const FriendSite& s : g_sites) g_inPlace += s.on;
     if (r < 0 || !g_inPlace) {
+        // Kerosene 0.14.0: with nothing to write (every check skipped above), r is the threads held, not an error.
         g_why = r == -1 ? "the game's threads can't be listed" : r == -2 ? "a game thread stayed in the way"
-                                                                         : "the game's code can't be changed";
+              : r < 0   ? "the game's code can't be changed"
+                        : "the game's code isn't what 1.0.2.1 has (another mod may change it)";
         util::log("restricted areas: off: %s", g_why.c_str());
         return false;
     }
     g_state = 1;
+    // Kerosene 0.14.0: the hooks come out just before a reload unloads Kerosene (see unloadNow).
+    static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);
+    (void)s_unloadHandler;
     util::log("restricted areas: %d of %d hooks in place (stub %p, %d threads held)%s%s", g_inPlace, g_total,
               static_cast<void*>(g_stub), r, skipped.empty() ? "" : "; skipped (their bytes differ): ", skipped.c_str());
     return true;
@@ -1230,6 +1237,35 @@ void sync() {
     if (_InterlockedExchange(&g_hurtLive, hurt) && !hurt) unmuteAll();
 }
 
+// Every stub points back at its routine first, so no game thread comes into this DLL any more; then, unless the
+// process is ending, the routines' own bytes go back. Once: unloadNow or DllMain detach, whichever comes first.
+bool g_unhooked = false;
+void unhook(bool processExit) {
+    _InterlockedExchange(&g_gunLive, 0);
+    _InterlockedExchange(&g_hurtLive, 0);
+    _InterlockedExchange(&g_carLive, 0);
+    if (g_state <= 0 || g_unhooked) return;
+    g_unhooked = true;
+    for (Detour& d : g_d)
+        if (d.slot) pointSlot(d.slot, reinterpret_cast<uint64_t>(d.tramp));
+    if (g_friendSlot) pointSlot(g_friendSlot, g_base + kIsFriendly);
+    if (processExit) return;
+    Sleep(20);  // a thread that read a slot just before has reached its hook by now
+    for (int i = 0; i < 250 && g_inside; ++i) Sleep(2);
+    int r = -2;
+    for (int tries = 0; tries < 20 && r == -2; ++tries) r = heldWrite(false);
+    if (r < 0) util::log("restricted areas: the game's bytes couldn't all go back (%d); the stubs pass straight through", r);
+}
+// Kerosene 0.14.0: ViceHook's unload handler, on the script thread just before a reload unloads Kerosene (natives
+// work). The hooks come out here, not only in DllMain: a reload can't always unload the DLL at once (a thread that
+// holds it, as the pad reader does for 3 s, delays its DLL_PROCESS_DETACH until the new copy has started), and the new
+// copy, finding the old copy's jumps where the game's bytes should be, gave up ("isn't available") until a restart.
+// Hurt peds may speak again too (no natives in DllMain).
+void unloadNow() {
+    unmuteAll();
+    unhook(false);
+}
+
 }  // namespace
 
 void tick(double now) {
@@ -1264,23 +1300,9 @@ void off() {
     apply();
 }
 
-// DllMain detach (no natives). Every stub points back at its routine first, so no game thread comes into this DLL
-// any more; then, unless the process is ending, the routines' own bytes go back.
-void shutdown(bool processExit) {
-    _InterlockedExchange(&g_gunLive, 0);
-    _InterlockedExchange(&g_hurtLive, 0);
-    _InterlockedExchange(&g_carLive, 0);
-    if (g_state <= 0) return;
-    for (Detour& d : g_d)
-        if (d.slot) pointSlot(d.slot, reinterpret_cast<uint64_t>(d.tramp));
-    if (g_friendSlot) pointSlot(g_friendSlot, g_base + kIsFriendly);
-    if (processExit) return;
-    Sleep(20);  // a thread that read a slot just before has reached its hook by now
-    for (int i = 0; i < 250 && g_inside; ++i) Sleep(2);
-    int r = -2;
-    for (int tries = 0; tries < 20 && r == -2; ++tries) r = heldWrite(false);
-    if (r < 0) util::log("restricted areas: the game's bytes couldn't all go back (%d); the stubs pass straight through", r);
-}
+// DllMain detach (no natives): whatever unloadNow didn't do (a ViceHook without unload handlers, the game exiting).
+void shutdown(bool processExit) { unhook(processExit); }
+
 
 std::string status() {
     if (g_state < 0) return i18n::tr("Not available") + ": " + i18n::tr(g_why.c_str());
@@ -1336,7 +1358,8 @@ void addItems(int worldMenu) {
               "Use weapons, shoot or fight anyone, throw and steal cars where the game won't let you (the "
               "neighbourhood and its rooms).")
         .val([] { return i18n::tr(g_on ? "On" : "Off"); })
-        .exp();
+        .exp()
+        .markNew("0.14.0");  // artinMirzay's #290
 }
 
 }  // namespace restricted

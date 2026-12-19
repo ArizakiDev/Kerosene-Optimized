@@ -775,7 +775,11 @@ void buildLoadoutMenus() {
             std::vector<std::string> opts{i18n::tr("Keep")};
             for (uint32_t h : g_choices[kSlotKind[s]]) opts.push_back(shownName(h));
             m.list(kSlotName[s], &g_slot[s], opts,
-                   "Keep leaves whatever you carry there. Weapons sort into slots the way the game carries them.");
+                   "Keep leaves whatever you carry there. Weapons sort into slots the way the game carries them.")
+                .picture([s] {
+                    const uint32_t h = slotHash(s);
+                    return h ? ui::PictureRef{"weapon", h, shownName(h)} : ui::PictureRef{};
+                });
         }
         m.action("Equip This Loadout", "Puts these weapons on your body with full ammo. What they replace is removed, not dropped.",
                  [] { apply(builderLoadout(), true); });
@@ -846,7 +850,7 @@ void buildLoadoutMenus() {
             for (const wmods::Kit& k : lo.kits)
                 if (k.weapon == h) what = wmods::kitText(k);
             if (h == lo.hand) what += " " + i18n::tr("(in hand)");
-            m.info(shownName(h), "", [what] { return what; });
+            m.info(shownName(h), "", [what] { return what; }).picture("base_icon", h);
         }
     };
 }
@@ -1097,6 +1101,11 @@ void variantRow(ui::Menu& m, const CatVariant& v) {
 }
 }  // namespace
 
+uint32_t variantPictureBase(uint32_t id) {
+    const auto* row = findVariant(id);
+    return row ? row->base : 0;
+}
+
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");
     // Favorites (0.13.0): = on a weapon or a unique variant anywhere puts it on Favorites > Weapons / Unique Variants.
@@ -1214,7 +1223,7 @@ int buildMenu() {
             std::string names;
             for (const CatVariant* v : g_variants)
                 if (v->base == g) names += std::string(n++ ? ", " : "") + i18n::nameHash("weapon", v->mod, v->name);
-            m.link(shownName(g), g_varGunPage, names, [g] { g_varGun = g; }).val([n] { return util::fmt("%d", n); });
+            m.link(shownName(g), g_varGunPage, names, [g] { g_varGun = g; }).picture("weapon", g).val([n] { return util::fmt("%d", n); });
         }
         if (g_variants.empty()) m.info("Unique Variants", "None of their guns are weapons in this build.", [] { return std::string("0"); });
     };
@@ -1296,6 +1305,27 @@ void tick(double now) {
 // The ped you become (asplayer.cpp, 0.11.0): your carried weapons go with you.
 std::vector<uint32_t> carriedList(const Ped& p) { return game::exists(p) ? carriedAll(p) : std::vector<uint32_t>{}; }
 bool giveTo(const Ped& p, uint32_t w) { return game::exists(p) && give(p, w, false); }
+bool longGun(uint32_t w) { return kindOf(w) == kLong; }
+// Into p's hands, waiting until it's there: right after a give, or while a gun is being put away, the game ignores the
+// first SET_CURRENT_PED_WEAPON (bodyguards, 0.14.0: the first guard of every arming, and every melee guard, stayed
+// unarmed in game). Asked again every 15 frames, half a second at most. Worker fiber.
+bool equip(const Ped& p, uint32_t w) {
+    if (!game::exists(p) || !carried(p, w)) return false;
+    for (int i = 0; i < 4; ++i) {
+        WEAPON::SET_CURRENT_PED_WEAPON(p, w, TRUE, 0, FALSE, FALSE, 0);
+        for (int f = 0; f < 15; ++f) {
+            if (currentWeapon(p) == w) return true;
+            WAIT(0);
+        }
+    }
+    return currentWeapon(p) == w;
+}
+// Bodyguards' loadouts (0.14.0): the guns a ped carries taken off, the way a loadout clears a kind (no drops). Worker fiber.
+bool clearGuns(const Ped& p) {
+    if (!game::exists(p)) return false;
+    const bool longOff = clearKind(p, kLong, nullptr);
+    return clearKind(p, kHand, nullptr) && longOff;
+}
 // Spawn by Hash (0.12.0): any weapon the game has, by its hash; named when Kerosene's list has it.
 bool valid(uint32_t w) { return w && w != kUnarmed && WEAPON::IS_WEAPON_VALID(w); }
 std::string label(uint32_t w) {

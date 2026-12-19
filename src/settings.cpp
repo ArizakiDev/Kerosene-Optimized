@@ -4,6 +4,8 @@
 #include "kerosene.h"
 #include <filesystem>
 #include <fstream>
+#include "drivetrain.h"
+#include "surface_grip.h"
 
 extern bool g_unloaded;  // main.cpp
 
@@ -303,6 +305,8 @@ void load() {
     s.menuSoundVolume = std::max(0, std::min(100, ini.geti("menu_sound_volume", s.menuSoundVolume)));
     s.warnings = ini.geti("warning_notifications", s.warnings) != 0;  // 0.13.1
     s.pictures = ini.geti("picture_previews", s.pictures) != 0;
+    s.scooterImage = ini.geti("scooterbros_own_image", s.scooterImage) == 1 ? 1 : 0;
+    s.scooterPreview = ini.geti("scooterbros_preview", s.scooterPreview) != 0;
     s.padWindow = std::clamp(ini.geti("pad_combo_window", s.padWindow), 0, 400);
     s.pricedown = ini.geti("pricedown_headings", s.pricedown) != 0;
     s.textNudge = std::max(-0.3f, std::min(0.3f, ini.getf("text_nudge", s.textNudge)));
@@ -379,6 +383,8 @@ void save() {
     ini.seti("menu_sound_volume", s.menuSoundVolume);
     ini.seti("warning_notifications", s.warnings);
     ini.seti("picture_previews", s.pictures);
+    ini.seti("scooterbros_own_image", s.scooterImage);
+    ini.seti("scooterbros_preview", s.scooterPreview);
     ini.seti("pad_combo_window", s.padWindow);
     ini.seti("pricedown_headings", s.pricedown);
     ini.set("language", s.language.empty() ? "en-US" : s.language);
@@ -400,6 +406,7 @@ void save() {
     workshop::writeSettings(ini);  // 0.13.5
     hud::writeSettings(ini);       // 0.13.5
     input::writeSettings(ini);     // 0.13.5: addons' hotkeys
+    speedometer::writeSettings(ini);
     ini.saveSoon(path(), "# Kerosene settings (written by the menu; safe to edit while the game is closed)\n"
                          "# Hotkeys (menu_key, clean_key, ghost_key, noclip_key, first_person_key, waypoint_key, undo_teleport_key,\n"
                          "# auto_drive_key, vehicle_jump_key, restore_character_key, spooner_key, search_key, favorites_key,\n"
@@ -479,9 +486,13 @@ int buildMenu() {
         .real("Position X", &s.x, 0.0f, 0.75f, 0.005f, "%.3f", "Horizontal position (0 = left edge). Saved automatically.", persist)
         .real("Position Y", &s.y, 0.0f, 0.40f, 0.005f, "%.3f", "Vertical position (0 = top edge).", persist)
         .real("Menu Width", &s.width, 0.20f, 0.34f, 0.005f, "%.3f", "Width as a fraction of the screen.", persist)
-        .toggle("Picture Previews", &s.pictures, "Shows the selected vehicle's picture from the game in a card "
-                "beside the menu. Off: no card, and nothing is read from the game's files.", persist)
+        .toggle("Picture Previews", &s.pictures, "Show pictures from the game for vehicles, animals and supported inventory items and props. Turn off to stop reading pictures.", persist)
         .markNew("0.13.0")
+        .toggle("ScooterBros Preview", &s.scooterPreview, "Shows the vehicle on the left while browsing or requesting it in "
+                "ScooterBros. Paint and upgrades may differ.", persist)
+        .list("ScooterBros Images", &s.scooterImage, {"Example Pictures", "My Vehicles"},
+              "My Vehicles uses the optional local renderer. See ScooterRender/README.md for setup. "
+              "Previews are approximate. Missing tools or unsupported cars use the example picture.", persist)
         .toggle("Show Logo Banner", &s.showLogo, "The Kerosene banner (Kerosene\\banner.png) in the header, or the drawn wordmark.", persist)
         .toggle("Pricedown Headings", &s.pricedown, "Page titles in the GTA Pricedown font. Off: the overlay's Segoe UI.", persist)
         .toggle("Snow", &s.snow, "The Christmas banner's snow, twinkling lights and stars. Off: nothing moves, so "
@@ -543,6 +554,15 @@ int buildMenu() {
             util::notify("Checking for updates...");
         })
         .val([] { return updates::status(); })
+        .action("Install Update", "When a newer release is out: downloads it from GitHub, checks it against the release's "
+                "SHA-256 list and installs it while you play, then Kerosene reloads itself. Your settings, outfits and "
+                "bookmarks stay; the files it replaces are kept in mods\\Kerosene-backup. A release that changes ViceHook too "
+                "is installed by its update.bat as soon as you close the game.", [] {
+            std::string why;
+            if (updates::install(&why)) util::notify(i18n::tr("Downloading Kerosene %s...").c_str(), updates::latestText().c_str());
+            else util::notify(i18n::tr("Can't install the update: %s").c_str(), i18n::tr(why).c_str());
+        })
+        .val([] { return updates::installStatus(); })
         .link("Addon Settings", addons::settingsMenu(), "Switch addons on and off, rescan for new ones, their limits.")
         .link("Workshop", workshop::settingsMenu(), "Themes and addons from kerosene.gg: on or off, automatic updates, "
               "the picture cache.")
@@ -563,6 +583,8 @@ int buildMenu() {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            trailers::reset();
+            vehicleTools::reset();
             spooner::off();
             firstperson::off();
             player::reset();
@@ -571,9 +593,12 @@ int buildMenu() {
             visuals::reset();
             mapesp::reset();
             npc::reset();
+            drive::off();
+            vehicles::resetPerformance();
             vautodrive::reset();
             vdoors::reset();
             aimassist::off();
+            surfaceGrip::off();
             bodyshape::off();
             addons::shutdown();
             studio::flush();
@@ -630,16 +655,23 @@ int buildMenu() {
             freecam::ghost(false);
             freecam::setActive(false);
             noclip::off();
+            trailers::reset();
+            vehicleTools::reset();
             spooner::off();
             firstperson::off();
             player::reset();
             world::reset();
             sandbox::reset();
             visuals::reset();
+            mapesp::reset();
             npc::reset();
+            drive::off();
+            vehicles::resetPerformance();
             vautodrive::reset();
             vdoors::reset();
             aimassist::off();
+            speedometer::reset();
+            surfaceGrip::off();
             util::notify("All Kerosene effects off");
             addons::event(KEROSENE_EVENT_EFFECTS_OFF);
         })

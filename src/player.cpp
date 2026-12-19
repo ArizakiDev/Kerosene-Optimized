@@ -1337,6 +1337,9 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .markNew("0.12.1");
     if (!ejectionSupported()) ui::get(abilitiesM).na();
     ui::get(abilitiesM)
+        .toggle("Never Hungry", &S.neverHungry,
+                "Keep the current story character fed and prevent weight gain from excess calories. "
+                "You can still eat and get food bonuses. Exercise and sleep work as usual.")
         .toggle("Unlimited Stamina", &S.stamina, "Sprint forever.")
         .toggle("Unlimited Focus", &S.focus, "The Focus (aim slow motion) meter never runs out. Works once the story "
                 "unlocks Focus for your character.")
@@ -1356,7 +1359,8 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
               [] { if (std::fabs(S.runSpeed - 1.f) <= 0.001f) PED::SET_PED_MOVE_RATE_OVERRIDE(game::me(), 1.0f); })
         .toggle("Sprint Indoors", &S.indoorSprint,
                 "Use normal outdoor movement indoors. Keep your sprint binding and stick sensitivity. Scripted actions can still restrict movement.",
-                changed(&State::indoorSprint));
+                changed(&State::indoorSprint))
+        .markNew("0.14.0");  // Daniel210191's #296
     if (!indoorSprint::supported) ui::get(movementM).na();
     ui::get(movementM)
         .toggle("Super Jump", &S.superJump, "Jump to the height set below and keep your run. You can't be hurt by "
@@ -1431,7 +1435,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             setWanted(S.wanted);
             if (g_lockWanted) g_lockedWanted = S.wanted;
             util::notify(S.wanted == 1 ? "Wanted level %d star" : "Wanted level %d stars", S.wanted);  // the game applies it a moment later
-        })
+        }).usingPreset("Stars")
         .toggle("Lock Wanted Level", &g_lockWanted, "Keeps your wanted level where it is: stars you'd gain or lose "
                 "are set back within a second. Never Wanted overrides it.", [] {
             if (!g_lockWanted) return;
@@ -1472,11 +1476,11 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
                                     : pays ? i18n::tr("Pays the Cash Amount to your character the way the game pays "
                                                       "you. Works from $0, and for any ped with a wallet.") + " " + i18n::tr(tail)
                                            : i18n::tr("Adds the Cash Amount to your wallet (it needs at least $1 in it first).") + " " + i18n::tr(tail),
-                    [] { addCash(); });
+                    [] { addCash(); }).usingPreset("Cash Amount");
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM)
             .action("Set Cash", ok ? i18n::tr("Sets your wallet to exactly the Cash Amount. An empty wallet ($0) "
-                                              "can't be set: use Add Cash first.") + " " + i18n::tr(tail) : util::fmt("Not available: %s.", i18n::tr(why).c_str()), [] { cashChange(true); });
+                                              "can't be set: use Add Cash first.") + " " + i18n::tr(tail) : util::fmt("Not available: %s.", i18n::tr(why).c_str()), [] { cashChange(true); }).usingPreset("Cash Amount");
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM).action("Remove Cash", "Takes the Cash Amount out of your wallet. $1 stays.", [] { removeMoney(false); });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();
@@ -1498,7 +1502,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
             .info("BuckMe", "Your bank balance as the game counts it (BuckMe plus savings), updated every second.", buckText).exp()
             .list("BuckMe Amount", &g_buckIdx, buckLabels(), "The amount Add BuckMe adds to your BuckMe balance.").exp()
             .action("Add BuckMe", buckOk ? i18n::tr("Pays the BuckMe Amount into your story character's BuckMe account.") + " " + i18n::tr(buckTail)
-                                         : util::fmt("Not available: %s.", i18n::tr(buckWhy).c_str()), [] { buckChange(false); });
+                                         : util::fmt("Not available: %s.", i18n::tr(buckWhy).c_str()), [] { buckChange(false); }).usingPreset("BuckMe Amount");
         if (buckOk) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM).toggle("Lock BuckMe", &g_lockBuck, "Keeps your BuckMe balance from going down: what you spend "
                               "is put back. Money you earn stays.", [] {
@@ -1511,7 +1515,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         ui::get(cashM)
             .action("Set BuckMe", buckOk ? i18n::tr("Raises your BuckMe balance to the BuckMe Amount. It never "
                                                     "lowers it.") + " " + i18n::tr(buckTail)
-                                         : util::fmt("Not available: %s.", i18n::tr(buckWhy).c_str()), [] { buckChange(true); });
+                                         : util::fmt("Not available: %s.", i18n::tr(buckWhy).c_str()), [] { buckChange(true); }).usingPreset("BuckMe Amount");
         if (buckOk) ui::get(cashM).exp(); else ui::get(cashM).na();
         ui::get(cashM).action("Remove BuckMe", "Takes the BuckMe Amount out of your bank balance. $1 stays.", [] { removeMoney(true); });
         if (ok) ui::get(cashM).exp(); else ui::get(cashM).na();

@@ -38,5 +38,7 @@ constexpr int kTopWeight = 3;
 bool readWeight(int who, int &tier);
 bool writeWeight(int who, int tier);
 bool fitness(int who, Fitness &out);  // false when the game gives no character attributes for `who`
+// Called on the menu fiber using the same verified story bindings as the training locks.
+void maintainNutrition(double now, int who, unsigned mask);
 void forgetLocation();
 } // namespace training

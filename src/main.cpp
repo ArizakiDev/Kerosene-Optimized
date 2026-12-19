@@ -2,6 +2,9 @@
 // waits; the worker fiber (jobs.cpp) runs anything that has to wait for the game. Only one copy of Kerosene runs a
 // game (instance.cpp): any other copy's UI fiber waits in instance::waitForTurn and does nothing.
 #include "kerosene.h"
+#include "drivetrain.h"
+#include "streamdeck.h"
+#include "surface_grip.h"
 
 #include <chrono>
 
@@ -100,6 +103,7 @@ void buildMenus() {
     const int locs = locations::buildMenu();
     const int teleportM = bookmarks::buildMenu();
     const int vspawner = vehicles::buildSpawner();
+    const int trainSpawner = railtrial::build();
     const int guardsM = bodyguards::buildMenu();
     const int spawnerM = ui::create("Spawner", "spawner");
     const int timeM = world::buildTime();
@@ -128,6 +132,7 @@ void buildMenus() {
     ui::get(spawnerM)
         .link("Vehicle Spawner", vspawner, "Every vehicle by category, with police, coast guard, military and taxi "
               "versions. Spawn inside, no trackers, despawn the previous one.")
+        .link("Train Spawner", trainSpawner, "Spawn a metro, passenger train or freight train and manage your trains.")
         .link("Ped Spawner", peds::spawnerMenu(), "Any ped in front of you: story characters, police, gangs, animals, by "
               "category or by name, and dressed as you like.")
         .link("Bodyguards", guardsM, "Armed guards that follow you, ride with you and fight anyone who comes for you.")
@@ -164,8 +169,9 @@ void buildMenus() {
             .link("Vehicle", vehicleM, "Repair and flip, Auto Drive, Vehicle Modifications (paint, presets, a police siren, nitrous), performance, "
                   "Grip, Vehicle Jump, fuel and keys, the speedometer.")
             .link("Radio", radioM, "Play music from Kerosene\\music, Spotify, Apple Music or your browser, in vehicles or everywhere.")
+            .link("Radio", radioM, "Play music from Kerosene\\music, Spotify or your browser, in vehicles or everywhere.")
             .link("Teleport", teleportM, "The waypoint, Undo Last Teleport, 1,400+ named places, your saved locations, coordinates.")
-            .link("Spawner", spawnerM, "Vehicles, peds and bodyguards, and anything by its hash.")
+            .link("Spawner", spawnerM, "Vehicles, trains, peds and bodyguards, and anything by its hash.")
             .link("Extras", extrasM, "Chaos, fun, scenes, races, profiles, radio and ways into buildings.")
             .markNew("0.14.2")
             .link("Activities", activitiesM, "Survival, manhunt, contracts, taxi and delivery jobs, gang war, purge.")
@@ -207,6 +213,7 @@ void uiMain() {
     started = true;
     instance::waitForTurn();  // another copy of Kerosene may already run this game: then nothing below runs
     player::initIndoorSprint(g_module);
+    surfaceGrip::init(g_module);
     srand(GetTickCount());
     settingsm::load();
     {
@@ -224,6 +231,7 @@ void uiMain() {
     keybinds::load();
     remember::load();
     speedometer::load();
+    drive::load();
     visuals::load();
     mapesp::load();
     models::load();
@@ -235,6 +243,7 @@ void uiMain() {
     // One log line for the start (the notification says the same, so it isn't logged a second time).
     const uint32_t ver = getGameVersion();
     const std::string key = ui::keyName(ui::hotkey(ui::Hotkey::Menu));
+    util::log("Vehicle tools integrated: Engine, Seats, Doors, Windows, Trailer Management, Train Spawner, Trains & Railway");
     util::log("v%s ready (game %u, ViceHook %06X, %s): %s opens the menu", KEROSENE_VERSION_STRING, ver, getHookVersion(),
               ui::layerName(), key.c_str());
     if (ver != KEROSENE_GAME_BUILD)
@@ -262,8 +271,8 @@ void uiMain() {
                 noclip::recoverAfterReload();
                 vdoors::recoverAfterReload();
                 spooner::recoverAfterReload();
-                spooner::recoverAfterReload();
                 sandbox::recoverAfterReload();
+                wardrobe::recoverAfterReload();
                 recovered = true;
             }
             PERF("pads::tick", pads::tick());       // the pad reader's log lines; the game's GameInput filter (pads.cpp)
@@ -284,6 +293,7 @@ void uiMain() {
             PERF("keybinds::tick", keybinds::tick(now));  // Key Bindings (0.11.0): after the menu, which had this frame's keys first
             PERF("search::tick", search::tick(now));        // Search All and Favorites' hotkeys (0.13.0)
             PERF("favorites::tick", favorites::tick(now));
+            PERF("streamdeck::tick", streamdeck::tick());
             PERF("bookmarks::tickHotkeys", bookmarks::tickHotkeys());
             PERF("models::validateSome", models::validateSome(40));
             PERF("game::learnRotationUnits", game::learnRotationUnits());
@@ -310,9 +320,11 @@ void uiMain() {
             PERF("radio::tick", radio::tick(now));
             PERF("wardrobe::tick", wardrobe::tick(now));
             PERF("teleport::tick", teleport::tick(now));
+            PERF("drive::tick", drive::tick(now));
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
             PERF("mapesp::tick", mapesp::tick(now));
+            PERF("mapesp::tick", mapesp::tick(now));    // Map ESP: the nearest-marker pass, time-sliced
             PERF("peds::tick", peds::tick(now));
             PERF("wearlook::tick", wearlook::tick(now));  // Wear Their Look: the look put back when the game dresses Jason or Lucia again (0.11.0)
             PERF("failsafe::tick", failsafe::tick(now));  // Restore Character (Failsafe): each lead's restore point, once a session (0.12.0)
@@ -332,16 +344,24 @@ void uiMain() {
             PERF("lab::tick", lab::tick(now));
             PERF("bodyshape::tick", bodyshape::tick(now));
             PERF("addons::tick", addons::tick(now, dt));
+            PERF("vseats::draw", vseats::draw());
             PERF("npc::drawHud", npc::drawHud());
             PERF("freecam::drawHud", freecam::drawHud());
             PERF("noclip::drawHud", noclip::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
+            PERF("wardrobe::drawHud", wardrobe::drawHud());
             PERF("visuals::draw", visuals::draw());
             PERF("mapesp::draw", mapesp::draw());
             PERF("aimassist::draw", aimassist::draw());
+            bool tachometer = false;  // #211: Drivetrain & Sound's tachometer takes the speedometer's place while it shows
+            PERF("drive::draw", tachometer = drive::draw());
+            if (!tachometer) PERF("speedometer::draw", speedometer::draw());
             PERF("speedometer::draw", speedometer::draw());
+            PERF("vpreview::drawPhone", vpreview::drawPhone(now));
             wine::frame(now, ui::takeDrew());  // Gamescope: the overlay's last picture cleared (#38)
+            PERF("mapesp::draw", mapesp::draw());      // Map ESP markers and their edge hints
+            PERF("speedometer::draw", speedometer::draw());
             perf::frameEnd(now);
         }
         WAIT(0);
@@ -364,6 +384,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         keyboardHandlerRegister(ui::onKeyboard);
         break;
     case DLL_PROCESS_DETACH:
+        if (!reserved) drive::detach();  // #211: the gearbox back to its own values, the exhaust hooks off (no natives)
         pads::shutdown();         // the game gets every pad button back; the HID reader ends (no natives)
         spooner::shutdown();      // the game window's messages stop coming to this DLL (no natives)
         bodyshape::shutdown(reserved != nullptr);  // our pose callbacks off, once no game thread is inside them (no natives)
@@ -373,6 +394,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         ui::shutdownInput();      // the same for the text boxes' key-message guard (0.13.0)
         weatherfix::shutdown();   // Fix Game Weather's three bytes back as the game has them (0.13.0)
         weather::shutdown();      // the game's own snow cover look and snow level back (0.13.0)
+        mapesp::shutdown();  // forgets the marker list and blips (no natives and no files touched)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         wmods::shutdown();        // No Spread / No Recoil (Gamen0ut's #242): the game's values back (no natives)
         vpreview::shutdown();     // the vehicle pictures' thread stops (no natives)

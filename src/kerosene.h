@@ -119,12 +119,13 @@ void transformTick(double now);               // UI fiber, every frame: visibili
 bool undoLastSpawn();                         // removes the newest thing Kerosene made that is still there
 bool deleteEntity(Entity& e);                 // mission entity + DELETE_*; true if it is gone
 bool spawnedByKerosene(const Entity& e);      // made by createPed / createVehicle this session (World's Clear Area clears these)
+bool streetEntity(const Entity& e);           // the street's own (population types 1-5) or Kerosene's: not a mission's or a scene's
 bool createVehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out);  // worker fiber only (waits)
 bool createPed(uint64_t key, Vector3 pos, float heading, Ped* out);          // worker fiber only (waits)
 bool createHelperPed(uint64_t key, Vector3 pos, float heading, Ped* out);    // the same, addons not told (a ped Kerosene uses and deletes)
 bool createObject(uint64_t key, Vector3 pos, Object* out);                    // worker fiber only (waits); 0.12.0, Spawn by Hash
 bool groundZ(Vector3 at, float* z);
-// What the last aimedEntity() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.
+// What the last aimedPed() probe saw. `how` is the winner: 0 none, 1 free-aim, 2 lock-on, 3 cone.
 struct AimInfo {
     BOOL free = FALSE;
     Entity freePed;
@@ -138,15 +139,15 @@ struct AimInfo {
     Entity ped;                                // the first valid ped in the chain
     int how = 0;
 };
-Entity aimedEntity(int* how);                  // free aim, then lock-on, then a narrow cone
-Entity aimedEntity();                          // wrapper around aimedEntity(nullptr)
-const AimInfo& lastAim();                     // diagnostics from the last probe
+Entity aimedEntity();                          // what the player is free-aiming at (any entity)
+Entity aimedPed(int* how, bool cone);          // a ped: free aim, then lock-on, then (cone) a narrow cone; #90
+const AimInfo& lastAim();                      // diagnostics from the last aimedPed() probe
 void trackAim(double now);                     // every frame: remembers the last live ped you aimed at
 Ped recentAimedPed(double maxAge);             // the ped you're aiming at, or aimed at within maxAge seconds
 std::vector<Ped> nearbyPeds(float radius, int max);
 std::vector<Vehicle> nearbyVehicles(float radius, int max);
-std::vector<Ped> pedsNear(const Ped& who, int max);           // that ped's own nearby list (not you, no players)
-std::vector<Vehicle> vehiclesNear(const Ped& who, int max);   // the vehicles in that ped's nearby list (not yours)
+std::vector<Ped> pedsNear(const Ped& who, int max, bool* scanned = nullptr);           // that ped's own nearby list (not you, no players)
+std::vector<Vehicle> vehiclesNear(const Ped& who, int max, bool* scanned = nullptr);   // the vehicles in that ped's nearby list (not yours)
 
 // Camera maths. Rotation units of the camera natives are found out in game (see game.cpp).
 bool worldToScreen(Vector3 w, float* sx, float* sy);
@@ -209,6 +210,7 @@ struct State {
     bool autoHeal = false;  // Auto Heal: health back to full whenever it falls under autoHealBelow percent
     int autoHealBelow = 50;
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
+    bool neverHungry = false;
     bool regen = false;  // Fast Health Regeneration (0.11.0)
     bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes topped back up after each use (#215)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)
@@ -327,12 +329,129 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint = {});  // Vehicl
 void tick(double now);
 bool* rainbow();
 }  // namespace vcustom
+// Vehicle pages compiled into the host. No addon registration or separate ASI required.
+namespace vengine {
+int build();
+void tick();
+void reset();
+void setRunning(Vehicle v, bool on);
+void repairOnly(Vehicle v);
+}
+namespace vwindows {
+int build();
+void tick();
+void reset();
+}
+namespace vseats {
+bool ridingCar(Ped person, Vehicle car);
+Vehicle metroInterior();
+WORD roadPad(WORD down, WORD fresh, WORD blocked, double now, bool enabled, bool pedals, WORD& hide, WORD& pass);
+bool drivingRail(Vehicle v);
+int build();
+int kickMenu();
+int railKickMenu();
+void tick();
+void draw();
+void reset();
+void logMarker();
+Vehicle currentRail();  // occupied cab, native seat or verified bench owner
+Vehicle railTarget();
+bool onBench();
+void takeDriver(Vehicle v);
+void board(Vehicle v);
+void sitOnBench(Vehicle v);
+void standUp();
+int& railExitSide();
+void railStop();
+}
+namespace vdoors {
+int build();
+int buildLights();
+int railMenu();
+void tick();
+void reset();
+void recoverAfterReload();
+void logMarker();
+void yieldMetroDoor(Vehicle car, int side, int index);
+bool canToggleRailSide();
+void toggleRailSide(Vehicle cab, int side);
+// Side in the carriage's local frame: -1 left, +1 right, 0 all.
+bool openPanel(Vehicle car, int side);
+bool canOpenMetroDoor(Vehicle car, int side, int door);
+bool openMetroDoor(Vehicle car, int side, int door, unsigned receipt);
+bool mapped(Vehicle car, int side);
+bool closed(Vehicle car, int side);
+void group(Vehicle car, int side, bool open);
+}
+namespace vfinish {
+int build();
+int wheelsMenu();
+void tick();
+void reset();
+}
+namespace railtrial {
+unsigned metroReceipt(Vehicle car, bool cabOnly = false, bool requireStop = false);
+void late(Vehicle v);
+int build();
+void tick();
+void reset();
+void despawn();
+}
+namespace railspawn {
+int stationsMenu();
+void despawn();
+void reset();
+void tick();
+bool isRail(uint64_t model);
+bool isLead(uint64_t model);
+bool station(Vehicle v, int& side);
+}
+namespace railway {
+bool manualDoorControl();
+void triggers(unsigned lt, unsigned rt, double now);
+bool targeting();
+bool train(Vehicle v);
+bool stopped(Vehicle v);
+std::vector<Vehicle> orderedCars();
+std::vector<Vehicle> formation(Vehicle aboard);
+int build();
+void tick(double now);
+void reset();
+Vehicle selected();
+std::vector<Vehicle> carriages();
+std::vector<Vehicle> targets();
+std::vector<Vehicle> doorTargets();
+void doorScopeRow(ui::Menu& m);
+}
+namespace vehicleTools {
+void tick(double now);
+void reset();
+}
+
+namespace trailers {
+Vehicle attachedTrailer();
+int doorMenu();
+int buildMenu();  // Vehicle > Trailer Management
+void selectHitch();
+void logMarker();
+void tick(double now);
+void reset();
+}  // namespace trailers
+
 // Mod Shop and Wheels & Tires (vehshop.cpp, 0.11.1, from Gamen0ut's #133): every slot of the vehicle you're in, every part
 // the game lists for it, its other kits' parts and every part in the game; names from data\vehicle_parts.txt.
+namespace trailers {
+int buildMenu();  // Vehicle > Trailer Management
+void selectHitch();
+void tick(double now);
+void reset();
+}  // namespace trailers
+
 namespace vshop {
 int buildMenu();   // Vehicle > Mod Shop
 int wheelsMenu();  // Vehicle > Wheels & Tires
 void tick(double now);
+std::string slotGroup(uint32_t slot);  // untranslated Mod Shop group
 std::string slotName(uint32_t slot);
 std::string partName(uint32_t item);
 struct Kit { uint32_t kit = 0; std::string name; std::vector<uint32_t> presets; };
@@ -342,7 +461,8 @@ int64_t readSlot(const Vehicle& v, uint32_t slot);         // the item in a slot
 // The mod shop's fit: what's in the slot off, the item on (0: just off), checked 0.4 s later; anyPart: the game's add
 // routine first (no kit check), as a part the car's kit doesn't list needs. Fits between beginBatch and endBatch are
 // counted together ("Full Upgrade: 9 of 9 parts on").
-void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart);
+// A trailer can detach before the delayed check. Keep the readback, skip the second write.
+void fit(const Vehicle& v, uint32_t slot, uint32_t item, bool anyPart, bool allowRetry = true);
 void beginBatch(const std::string& what);
 void endBatch();
 void forgetCar();  // read the car's mod component again (after a preset changed its kit)
@@ -422,6 +542,7 @@ bool presetHasTracker(uint32_t preset);
 // No Key Needed (nokey.cpp, 0.10.1, Gamen0ut #54): spawned cars start without the Key Cloner (lock state 1, immobilizer
 // bits cleared). UI fiber only (vehicles::tick, menu actions).
 namespace vnokey {
+void cancelAutoUnlock(Vehicle v);
 bool supported();
 bool unlock(const Vehicle& v);      // the car you're in, now (Vehicle > Fuel & Keys > Unlock (No Key))
 void watch(const Vehicle& v);       // a new spawn: unlocked on the next tick, again 1 s and 4 s later
@@ -463,13 +584,8 @@ bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
 // Door positions and temporary targets for the current vehicle (vehdoors.cpp).
-namespace vdoors {
-int buildMenu();
-void recoverAfterReload();
-void tick(double now);
-void reset();
-}  // namespace vdoors
 namespace vehicles {
+void resetPerformance();
 int buildSpawner();
 int buildOptions();
 void tick(double now);
@@ -554,6 +670,8 @@ void pieceOn(const Ped& p, const metaped::Worn& piece);       // a piece put on 
 void pieceOff(const Ped& p, uint32_t item);                   // a piece taken off p (one put on over the look, or the look's own)
 bool customized();                                            // the lead you are wears a look you changed
 bool lookOn(const Ped& p);                                    // lead p wears a look (0.13.1)
+void recordBack(int w);                                       // 0.14.0: lead w's own head and body written back into what the game keeps for them (worker fiber)
+bool recordHolds(const Ped& p);                               // 0.14.0: what the game keeps for lead p still holds a look
 bool bake(const Ped& p);                    // worker fiber: a change to the look's clothes was made: the look built again as a whole (false: it didn't hold, the look is back as it was)
 bool applying();                                              // the look is being put on now
 void resetLook();                                             // your changes dropped, the look on again as the game makes it (a job)
@@ -585,6 +703,8 @@ namespace weatherfix { void addItems(int timeMenu); void tick(double now); bool 
                        int missionNow(); }  // 0.13.1: 1 a mission or activity runs, 0 none, -1 can't tell (not 1.0.2.1)
 // Open Nearest Vault (vault.cpp, World): the nearest bank vault door within 10 m swings open (1.0.2.1 only).
 namespace vault     { void openNearest(); }
+// No Restricted Areas (World > Restricted Areas, EXP): the neighbourhood's limits on you lifted (src/restricted.cpp)
+namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
 // No Restricted Areas (World > Restricted Areas, EXP): the neighbourhood's limits on you lifted (src/restricted.cpp)
 namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
@@ -710,8 +830,8 @@ struct Request {
     float headingRad = 0.f;
     bool remember = true;       // Undo Last Teleport comes back to where you were
     bool quiet = false;         // no "Teleported to" notification (the log line is still written)
-    bool onSurface = false;     // Exact: to.z is the floor; the mover's own height above it is added
-    bool street = false;        // Ground: a roof gives way to the street beside the building (a place's map pin)
+    bool onSurface = false;     // Exact: to.z is a floor (a hotel's door, #84): the mover's own height above it is added
+    bool street = false;        // Ground: a roof gives way to the street beside the building (a Locations place's pin, #84)
     bool streetBelow = false;   // street: a walkable roof (the safe spot is on it) is asked again from below; not on hills
 };
 struct Result {
@@ -781,6 +901,12 @@ std::string latestText();     // "v0.12.0-alpha", or "" before an answer
 std::string status();         // the row's value: "v0.10.2-alpha (up to date)", "checking...", "couldn't check"
 bool newer(const std::string& a, const std::string& b);  // version a after b (tests)
 bool valid(const std::string& tag);
+// Install Update (selfupdate.cpp, Settings > Advanced): the newer release downloaded from GitHub, checked against its
+// SHA-256 list and installed while the game runs, then Kerosene reloads itself. When the release changes ViceHook too
+// (locked while the game runs), the release's own update.bat does it once the game closes instead. false: why.
+bool install(std::string* why);
+std::string installStatus();  // the row's value: "", "downloading...", "installed", "after the game closes"...
+void installTick(double now); // UI fiber (from tick): reports what the download did, reloads
 }  // namespace updates
 namespace remember {
 bool& enabled();          // Settings > Remember Options
@@ -824,6 +950,9 @@ ProbeResult probeLine(Vector3 from, Vector3 to, const Ped& ignore, Vector3& at, 
 int buildMenu();
 std::vector<uint32_t> carriedList(const Ped& p);  // the weapons on p's body (what its wheel shows)
 bool giveTo(const Ped& p, uint32_t weapon);        // worker fiber: one weapon onto p's body (no swap, nothing thrown)
+bool longGun(uint32_t weapon);                     // carried as a long gun (rifle, shotgun, SMG...), not a handgun
+bool equip(const Ped& p, uint32_t weapon);         // worker fiber: into p's hands, waiting until it's there (false: it isn't)
+bool clearGuns(const Ped& p);                      // worker fiber: every gun on p's body taken off (no drops); false: some stayed
 void tick(double now);
 std::string inventory(const Ped& p);
 void testImpact(int mode);
@@ -837,6 +966,7 @@ bool valid(uint32_t weapon);                        // IS_WEAPON_VALID (never Un
 std::string label(uint32_t weapon);                 // its name, "" when Kerosene's list doesn't have it
 void giveMe(uint32_t weapon);                       // into your hands, as the Weapons page gives (posts the job)
 std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& text, size_t most);  // by name: every word
+uint32_t variantPictureBase(uint32_t id);           // local catalog lookup for the shared inventory icon
 int variantsMenu();                                 // Give Weapons > Unique Variants (the Item Spawner links to it, 0.13.0)
 int variantsOf(uint32_t gun, int* count);           // one gun's unique variants page, set to that gun (*count: how many)
 }
@@ -876,6 +1006,8 @@ bool counts(const Ped& p, std::unordered_map<uint32_t, int>* out, int* nodes = n
 }  // namespace inv
 // Vehicle pictures (vpreview.cpp, 0.13.0): the game's own picture of the selected vehicle, in a card beside the menu.
 namespace vpreview {
+void init();        // registers the picture cards
+void drawPhone(double now);
 void init();        // registers the card for vehicle rows
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
@@ -1203,6 +1335,7 @@ size_t testRecent();
 size_t testObjects();
 }  // namespace hashspawn
 namespace vspawn {
+bool missionTrain(uint32_t config, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool vehicle(uint64_t key, Vector3 pos, float heading, Vehicle* out, std::string* why);
 bool ped(uint64_t key, Vector3 pos, float heading, Ped* out, std::string* why);
 bool object(uint64_t key, Vector3 pos, Object* out, std::string* why);  // 0.12.0: a prop (Spawn by Hash)
@@ -1338,3 +1471,12 @@ void writeSettings(util::Ini& ini);
 }  // namespace input
 
 #include "workshop.h"  // the Workshop (0.13.5): wcrypto, json, net and workshop
+// Map ESP: static world markers from mods\Kerosene\mapmarkers.txt. No natives and no game memory walks.
+namespace mapesp {
+void load();                // read settings and mapmarkers.txt once, at startup
+void tick(double now);      // nearest-marker pass every 500 ms, time-sliced
+void draw();                // markers and optional edge hints, with Kerosene's public ui helpers
+void reset();               // Turn Everything Off and Unload
+void shutdown();            // DLL detach: forget the marker list and blips (no natives, no files)
+int buildMenu(int visualsMenu);  // the Map ESP page, linked from Visuals
+}

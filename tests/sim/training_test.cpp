@@ -21,8 +21,9 @@ void trainingTest(int phase, void (*frames)(int)) {
     frames(10);
     // A runtime map, two scoped owners and their separate physique objects.
     struct Fixture {
-        uint64_t header[5], entries[3][3], owners[3][11];
+        uint64_t header[5], entries[3][3], owners[3][16];
         uint32_t prefix[2], records[96];
+        uint64_t events[3], array[8];
     };
     static Fixture f{};
     auto *records = f.records;
@@ -111,7 +112,63 @@ void trainingTest(int phase, void (*frames)(int)) {
         ui::push(p);
         return p;
     };
-    const int player = child(0, "Player"), story = child(player, "Jason & Lucia");
+    const int player = child(0, "Player");
+    if (phase == 1) {
+        // Jason is active. His meal is overdue and a weight gain is pending.
+        const Fixture before = f;
+        constexpr uint64_t now = 200000, last = now - 28 * 3600;
+        f.owners[0][12] = now;
+        f.owners[0][15] = (last << 32) | 10000; // cached meal and sleep times
+        const auto list = reinterpret_cast<uintptr_t>(f.events);
+        std::memcpy(records + 26, &list, sizeof(list));
+        f.events[0] = 1;
+        f.events[1] = reinterpret_cast<uintptr_t>(f.array);
+        f.events[2] = 3;
+        f.array[0] = 1;
+        f.array[1] = 3;
+        f.array[2] = 8;
+        f.array[5] = (uint64_t(8) << 32) | 10000;
+        f.array[6] = (uint64_t(9) << 32) | last;
+        f.array[7] = (uint64_t(2) << 32) | 12345;
+        records[3] = 1;
+        const float surplus = 16.f, deficit = -10.f;
+        std::memcpy(records + 4, &surplus, sizeof(surplus));
+        const int health = row(player, "Health & Abilities");
+        assert(health >= 0);
+        const int page = ui::get(player).items[health].target, i = row(page, "Never Hungry");
+        assert(i >= 0);
+        bool *enabled = ui::get(page).items[i].b;
+        assert(enabled && !*enabled);
+        auto unchanged = [&] {
+            const Fixture saved = f;
+            frames(90);
+            assert(std::memcmp(&f, &saved, sizeof(f)) == 0);
+        };
+        unchanged();
+        *enabled = true;
+        f.array[7] = f.array[6]; // ambiguous meal
+        unchanged();
+        f.array[7] = (uint64_t(2) << 32) | 12345;
+        f.owners[0][11] = 1; // simulation suspended
+        unchanged();
+        f.owners[0][11] = 0;
+        Fixture expected = f;
+        expected.records[3] = expected.records[4] = 0;
+        expected.array[6] = (uint64_t(9) << 32) | now;
+        frames(90);
+        assert(std::memcmp(&f, &expected, sizeof(f)) == 0);
+        f.owners[0][15] = (now << 32) | 10000; // the game has consumed the refreshed time
+        records[3] = uint32_t(-1);
+        std::memcpy(records + 4, &deficit, sizeof(deficit));
+        unchanged();
+        *enabled = false;
+        records[3] = 1;
+        unchanged();
+        f = before;
+        trainingMenu::reset();
+        restart();
+    }
+    const int story = child(player, "Jason & Lucia");
     assert(row(story, "Training Levels") == row(story, "Criminal Profile") + 1 &&
            row(story, "Relationship") == row(story, "Training Levels") + 1);
     const int root = child(story, "Training Levels"), page = child(root, "Lucia");
@@ -265,6 +322,17 @@ void trainingTest(int phase, void (*frames)(int)) {
         trainingMenu::reset();
         frames(400);
         assert(training::testScannedBytes() == idle);
+        // An explicitly requested device page also finds the record without opening the trainer.
+        // Reading a cached page or an LED state merely rebuilds it and must leave the search idle.
+        ui::rebuildMenu(page);
+        frames(60);
+        assert(training::testScannedBytes() == idle);
+        ui::get(page).prepareBinding();
+        frames(90);
+        ui::rebuildMenu(page);
+        assert(ui::runPreset(page, row(page, "Focus Points"), "int", "63"));
+        assert(lucia[12] == 63);
+        trainingMenu::reset();
         // ...then a page opens: searched for, found, and the rows are back.
         child(root, "Jason");
         frames(90);

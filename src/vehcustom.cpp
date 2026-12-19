@@ -46,6 +46,10 @@ constexpr uint32_t kSlotPrimary = 0xFDB508CBu;
 constexpr uint32_t kSlotSecondary = 0x96853611u;
 constexpr uint32_t kSlotSecondaryAlt = 0x32A87BF6u;
 constexpr uint32_t kSlotThird = 0x5A3D8325u;
+constexpr uint32_t kLedLightSlot = 0xDBA01671u;
+constexpr uint32_t kFrontUnderGlow = 0x52B492A1u;
+constexpr uint32_t kMiddleUnderGlow = 0xD0A6F538u;
+constexpr uint32_t kBackUnderGlow = 0x15CEB2AAu;
 constexpr uint32_t kPaintSlots[] = {kSlotPrimary, kSlotSecondary, kSlotThird, kSlotSecondaryAlt};
 
 struct Preset { const char* name; int r, g, b; };
@@ -58,6 +62,8 @@ constexpr Preset kPresets[] = {
 };
 
 int g_rgb[6] = {200, 20, 20, 12, 12, 14};  // primary R G B, secondary R G B
+int g_ledPage = -1;
+int g_glowPages[3] = {-1, -1, -1};
 int g_preset = 0;
 bool g_live = true;
 bool g_unlimited = false;
@@ -171,6 +177,36 @@ void paint(bool primary, bool secondary, bool loud) {
     else util::notify("No paint in the game's catalog for that slot");
 }
 
+// A slot of light parts as a plain list of what the car accepts, like the Mod Shop's slot pages.
+void buildLightSlot(ui::Menu& m, uint32_t slot, const char* what) {
+    const Vehicle v = game::vehicle();
+    if (!game::exists(v)) { m.info("Get in a vehicle", "The parts listed are the ones the vehicle you're in accepts."); return; }
+    vmods::Info in;
+    std::vector<uint32_t> parts;
+    if (!vmods::inspect(Entity(v), &in) || !vmods::slotParts(in, slot, &parts) || parts.empty()) {
+        m.info("No parts listed", "The game lists no part for this slot on this vehicle.");
+        return;
+    }
+    m.action("Remove", "Takes the part in this slot off.", [slot] {
+         const Vehicle car = inVehicle();
+         if (car.valid()) vshop::fit(car, slot, 0, false);
+     })
+        .val([slot] { return vshop::readSlot(game::vehicle(), slot) == 0 ? i18n::tr("Empty") : std::string(); });
+    int n = 0;
+    for (uint32_t item : parts) {
+        const std::string name = vshop::named(item) ? vshop::partName(item) : util::fmt("%s %d (%08X)", what, ++n, item);
+        m.action(name, "A part the game lists for this vehicle. On at once, as in a mod shop.", [slot, item] {
+             const Vehicle car = inVehicle();
+             if (car.valid()) vshop::fit(car, slot, item, false);
+         })
+            .val([slot, item] { return vshop::readSlot(game::vehicle(), slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+    }
+}
+void buildLed(ui::Menu& m) { buildLightSlot(m, kLedLightSlot, "LED"); }
+void buildGlowFront(ui::Menu& m) { buildLightSlot(m, kFrontUnderGlow, "Underglow"); }
+void buildGlowMiddle(ui::Menu& m) { buildLightSlot(m, kMiddleUnderGlow, "Underglow"); }
+void buildGlowBack(ui::Menu& m) { buildLightSlot(m, kBackUnderGlow, "Underglow"); }
+
 void live(bool primary) {
     if (g_live && game::exists(game::vehicle())) paint(primary, !primary, false);
 }
@@ -276,8 +312,28 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
     const int id = s_id = ui::create("Vehicle Modifications", "vehicle_mods");
     const int paintM = ui::create("Paint", "vehicle_paint");
     ui::get(paintM).rememberAs = "vehicle_mods";
+    g_ledPage = ui::create("LED Lights", "vehicle_led");
+    ui::get(g_ledPage).remember = false;
+    ui::get(g_ledPage).rebuild = buildLed;
+    const int glowM = ui::create("Underglow", "vehicle_underglow");
+    ui::get(glowM).remember = false;
+    void (*const glowBuild[3])(ui::Menu&) = {buildGlowFront, buildGlowMiddle, buildGlowBack};
+    const char* const glowName[3] = {"Front Underglow", "Middle Underglow", "Back Underglow"};
+    for (int i = 0; i < 3; ++i) {
+        g_glowPages[i] = ui::create(glowName[i], "vehicle_underglow");
+        ui::get(g_glowPages[i]).remember = false;
+        ui::get(g_glowPages[i]).rebuild = glowBuild[i];
+        ui::get(glowM).link(glowName[i], g_glowPages[i], "Pick an underglow part for this position, from the list the game gives your vehicle.");
+    }
     std::vector<std::string> presets;
     for (const Preset& p : kPresets) presets.emplace_back(p.name);
+    const auto swatch = [](int first) {
+        return [first] {
+            const auto channel = [](int i) { return uint32_t(std::clamp(g_rgb[i], 0, 255)); };
+            const uint32_t rgb = (channel(first) << 16) | (channel(first+1) << 8) | channel(first+2);
+            return ui::PictureRef{"paint_rgb", rgb, {}};
+        };
+    };
     ui::get(paintM)
         .list("Paint Colour", &g_preset, presets,
               "Paints your vehicle with the game's closest paint to this color, at once. Also sets the Primary "
@@ -286,21 +342,25 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
             g_rgb[0] = p.r, g_rgb[1] = p.g, g_rgb[2] = p.b;
             paint(true, false, false);
         })
+        .picture([] {
+            const auto& p = kPresets[size_t(g_preset) % std::size(kPresets)];
+            return ui::PictureRef{"paint_rgb", uint32_t((p.r << 16) | (p.g << 8) | p.b), i18n::tr(p.name)};
+        })
         .quietRestore()  // the colours come back, but nothing is painted by itself at a start (Remember Options)
         .toggle("Live Paint", &g_live, "On: color changes below go on the car at once. Off: pick colors, then Apply "
                 "Paint.")
         .integer("Primary Red", &g_rgb[0], 0, 255, 5, "%d", "The primary colour's red.", [] { live(true); })
-        .quietRestore()
+        .picture(swatch(0)).quietRestore()
         .integer("Primary Green", &g_rgb[1], 0, 255, 5, "%d", "The primary colour's green.", [] { live(true); })
-        .quietRestore()
+        .picture(swatch(0)).quietRestore()
         .integer("Primary Blue", &g_rgb[2], 0, 255, 5, "%d", "The primary colour's blue.", [] { live(true); })
-        .quietRestore()
+        .picture(swatch(0)).quietRestore()
         .integer("Secondary Red", &g_rgb[3], 0, 255, 5, "%d", "The secondary colour's red.", [] { live(false); })
-        .quietRestore()
+        .picture(swatch(3)).quietRestore()
         .integer("Secondary Green", &g_rgb[4], 0, 255, 5, "%d", "The secondary colour's green.", [] { live(false); })
-        .quietRestore()
+        .picture(swatch(3)).quietRestore()
         .integer("Secondary Blue", &g_rgb[5], 0, 255, 5, "%d", "The secondary colour's blue.", [] { live(false); })
-        .quietRestore()
+        .picture(swatch(3)).quietRestore()
         .action("Apply Paint", "Puts both colors on your vehicle, each matched to the closest of the game's ~4,000 "
                 "paints, as the mod shop would.", [] { paint(true, true, true); })
         .action("Secondary Same As Primary", "Copies the primary colour to the secondary, and paints it.", [] {
@@ -329,6 +389,8 @@ int buildMenu(const std::function<void(ui::Menu&)>& afterPaint) {
     ui::get(id).link("Paint", paintM, "Custom primary and secondary paint in any color, live as you change it. 13 "
                      "presets and Restore Original Paint.");
     if (afterPaint) afterPaint(ui::get(id));
+    ui::get(id).link("LED Lights", g_ledPage, "Pick an LED light part for your vehicle, from the list the game gives it.");
+    ui::get(id).link("Underglow", glowM, "Front, middle and back underglow parts for your vehicle.");
     ui::get(id)
         .action("Nitrous", "Fits or removes nitrous (or KERS boost on electric vehicles) on your vehicle. Fire it while "
                 "accelerating: L3 on a pad, the horn key on keyboard.", [] {

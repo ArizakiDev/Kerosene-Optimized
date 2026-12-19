@@ -8,6 +8,16 @@
 #include <algorithm>
 #include <cstring>
 
+// A fault guard for natives no one has checked in game yet (#90's interior, climb and shape-test calls): a fault leaves
+// that answer out instead of taking the game down. SEH in the game build; the simulator has no faults to catch.
+#if defined(_WIN32) && defined(_MSC_VER)
+#define KEROSENE_TRY __try
+#define KEROSENE_EXCEPT __except (EXCEPTION_EXECUTE_HANDLER)
+#else
+#define KEROSENE_TRY if (true)
+#define KEROSENE_EXCEPT else
+#endif
+
 namespace engine {
 namespace {
 using H = Handle;
@@ -44,6 +54,7 @@ int wantedLevel() {
 }
 bool playerShooting() { return PED::IS_PED_SHOOTING(game::me()) != FALSE; }
 H aimedEntity() { return Hd(game::aimedEntity()); }
+H aimedPed() { return Hd(game::aimedPed(nullptr, false)); }
 H recentAimedPed(double maxAge) { return Hd(game::recentAimedPed(maxAge)); }
 void aimDiagnostics(int* free, int* lock, int* cone, int* how) {
     const game::AimInfo& a = game::lastAim();
@@ -87,38 +98,38 @@ bool inside(Inside* out) {
     Inside r;
     const Entity e = toEntity(player());
     if (game::nativeOk(kInterior)) {
-        __try {
+        KEROSENE_TRY {
             r.id = INTERIOR::GET_INTERIOR_FROM_ENTITY(e);
             r.nativeAnswered = true;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        } KEROSENE_EXCEPT {
             r.fallback = true;
         }
     } else {
         r.fallback = true;
     }
     if (r.id > 0 && game::nativeOk(kValidInterior)) {
-        __try {
+        KEROSENE_TRY {
             r.valid = INTERIOR::IS_VALID_INTERIOR(r.id) != FALSE ? 1 : 0;
             r.nativeAnswered = true;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        } KEROSENE_EXCEPT {
             r.fallback = true;
         }
     }
     if (game::nativeOk(kRoomKey)) {
-        __try {
+        KEROSENE_TRY {
             r.room = uint64_t(INTERIOR::GET_ROOM_KEY_FROM_ENTITY(e));
             r.nativeAnswered = true;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        } KEROSENE_EXCEPT {
             r.fallback = true;
         }
     } else {
         r.fallback = true;
     }
     if (game::nativeOk(kInteriorScene)) {
-        __try {
+        KEROSENE_TRY {
             r.scene = INTERIOR::IS_INTERIOR_SCENE(e) != FALSE ? 1 : 0;
             r.nativeAnswered = true;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
+        } KEROSENE_EXCEPT {
             r.fallback = true;
         }
     } else {
@@ -156,9 +167,9 @@ bool losProbe(Vec3 from, Vec3 to, ShapeResult* out, H ignore) {
     g_losProbeAt = now;
     const H ign = ignore.valid() ? ignore : player();
     int h = -1;
-    __try {
+    KEROSENE_TRY {
         h = SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE(toVector3(from), toVector3(to), -1, E(ign), 7);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         g_losFaulted = true;
         util::log("bg path: los probe faulted (start); climb probes off for this session, straight go-to only");
         return false;
@@ -168,11 +179,11 @@ bool losProbe(Vec3 from, Vec3 to, ShapeResult* out, H ignore) {
     // The result native writes four 16-byte cells. They must be 16-byte aligned: handing it ShapeResult's arrays
     // directly was 8-byte aligned and faulted in the field.
     alignas(16) uint64_t hit[2] = {}, end[2] = {}, normal[2] = {}, entity[2] = {};
-    __try {
+    KEROSENE_TRY {
         r.status = int(SHAPETEST::GET_SHAPE_TEST_RESULT(h, reinterpret_cast<Any>(hit), reinterpret_cast<Any>(end),
                                                        reinterpret_cast<Any>(normal), reinterpret_cast<Any>(entity), FALSE));
         r.answered = true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         g_losFaulted = true;
         util::log("bg path: los probe faulted (result); climb probes off for this session, straight go-to only");
         return false;
@@ -245,19 +256,19 @@ void setHealth(H e, int v) {
 }
 bool setCanClimb(H e, bool on) {
     if (!game::nativeOk(0xF706C3B3DB512D59ull)) return false;
-    __try {
+    KEROSENE_TRY {
         ENTITY::SET_CAN_CLIMB_ON_ENTITY(E(e), on ? TRUE : FALSE);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool setCanAutoVault(H e, bool on) {
     if (!game::nativeOk(0x057706287F9B98BBull)) return false;
-    __try {
+    KEROSENE_TRY {
         ENTITY::SET_CAN_AUTO_VAULT_ON_ENTITY(E(e), on ? TRUE : FALSE);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
@@ -292,41 +303,41 @@ bool isRagdoll(H p) { return PED::IS_PED_RAGDOLL(E(p)) != FALSE; }
 bool isFalling(H p) { return PED::IS_PED_FALLING(E(p)) != FALSE; }
 bool isClimbing(H p) {
     if (!game::nativeOk(0xB74019DCAC1734B0ull)) return false;
-    __try {
+    KEROSENE_TRY {
         return PED::IS_PED_CLIMBING(E(p)) != FALSE;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool isVaulting(H p) {
     if (!game::nativeOk(0x0A8CF4A1EE838F2Eull)) return false;
-    __try {
+    KEROSENE_TRY {
         return PED::IS_PED_VAULTING(E(p)) != FALSE;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool inWater(H p) {
     if (!game::nativeOk(0x53BB98DC221A3EDAull)) return false;
-    __try {
+    KEROSENE_TRY {
         return ENTITY::IS_ENTITY_IN_WATER(E(p)) != FALSE;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool isSwimming(H p) {
     if (!game::nativeOk(0xED6A4B3D621CD89Cull)) return false;
-    __try {
+    KEROSENE_TRY {
         return PED::IS_PED_SWIMMING(E(p)) != FALSE;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 float heightAboveGround(H p) {
     if (!game::nativeOk(0x5F709C16F2C4A451ull)) return -1.f;
-    __try {
+    KEROSENE_TRY {
         return ENTITY::GET_ENTITY_HEIGHT_ABOVE_GROUND(E(p), FALSE);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return -1.f;
     }
 }
@@ -372,42 +383,6 @@ void resistKnockdown(H p) {
 void giveWeaponSet(H p, int index) { game::giveWeaponSet(E(p), index); }
 const char* const* weaponSetNames() { return game::kWeaponSetNames; }
 int weaponSetCount() { return game::kWeaponSetCount; }
-namespace {
-constexpr uint64_t kHasWeapon = 0x770BD74372134FD0ull, kHeldWeapon = 0xA8FED2547BDA3A0Full,
-                   kSetCurrentWeapon = 0xAB6883F352096D4Dull, kCombatAbility = 0xC94D0257389DD3F2ull,
-                   kCombatRange = 0x4DC1B684C39F98B8ull;
-}  // namespace
-bool hasWeapon(H p, uint32_t hash) {
-    if (!game::nativeOk(kHasWeapon)) return false;
-    __try { return vh::invoke<BOOL>(kHasWeapon, E(p), hash, 0, FALSE) != FALSE; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-}
-uint32_t heldWeapon(H p) {
-    if (!game::nativeOk(kHeldWeapon)) return 0;
-    __try { return uint32_t(vh::invoke<Hash>(kHeldWeapon, E(p))); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return 0; }
-}
-bool setCurrentWeapon(H p, uint32_t hash) {
-    if (!game::nativeOk(kSetCurrentWeapon)) return false;
-    __try { vh::invoke<void>(kSetCurrentWeapon, E(p), hash, TRUE, 0, FALSE, FALSE, 0); return true; }
-    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
-}
-void setCombatAbility(H p, int ability) {
-    if (!game::nativeOk(kCombatAbility)) return;
-    __try { vh::invoke<void>(kCombatAbility, E(p), ability); }
-    __except (EXCEPTION_EXECUTE_HANDLER) {}
-}
-void setCombatRange(H p, int range) {
-    if (!game::nativeOk(kCombatRange)) return;
-    __try { vh::invoke<void>(kCombatRange, E(p), range); }
-    __except (EXCEPTION_EXECUTE_HANDLER) {}
-}
-bool giveWeaponItem(H p, uint32_t hash) {
-    std::string why;
-    const bool ok = vspawn::giveItem(toEntity(p), hash, 1, &why);
-    if (!ok) util::log("bodyguards: give item %08X failed: %s", hash, why.c_str());
-    return ok;
-}
 
 void clearTasks(H p, bool immediately) {
     if (immediately) TASK::CLEAR_PED_TASKS_IMMEDIATELY(E(p), FALSE, FALSE);
@@ -423,29 +398,29 @@ constexpr uint64_t kGoToCoord = 0x8705C177A43BB734ull, kFaceCoord = 0xF53C7A8EE2
 }  // namespace
 bool goToCoord(H p, Vec3 at, float speed, H veh, bool stopRange, uint32_t hash, float stopDistance) {
     if (!game::nativeOk(kGoToCoord)) return false;
-    __try {
+    KEROSENE_TRY {
         TASK::TASK_GO_TO_COORD_ANY_MEANS(E(p), toVector3(at), speed, E(veh), stopRange ? TRUE : FALSE,
                                          static_cast<Hash>(hash), stopDistance);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool faceCoord(H p, Vec3 at, int ms) {
     if (!game::nativeOk(kFaceCoord)) return false;
-    __try {
+    KEROSENE_TRY {
         TASK::TASK_TURN_PED_TO_FACE_COORD(E(p), toVector3(at), ms);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool taskClimb(H p, bool force) {
     if (!game::nativeOk(0xBCAEED0E7626033Dull)) return false;
-    __try {
+    KEROSENE_TRY {
         TASK::TASK_CLIMB(E(p), force ? TRUE : FALSE);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
@@ -497,6 +472,21 @@ bool isGun(uint32_t w) {
     if (known.size() < 256) known.push_back({w, gun});
     return gun;
 }
+bool isMelee(uint32_t w) {
+    if (!w || w == 0x5595784Fu) return false;
+    static std::vector<std::pair<uint32_t, bool>> known;
+    for (const auto& k : known)
+        if (k.first == w) return k.second;
+    const bool melee = WEAPON::GET_WEAPONTYPE_GROUP(w) == util::joaat("GROUP_MELEE");
+    if (known.size() < 256) known.push_back({w, melee});
+    return melee;
+}
+bool isLongGun(uint32_t w) { return weapons::longGun(w); }
+bool carries(H p, uint32_t w) { return w && WEAPON::IS_PED_CARRYING_WEAPON(E(p), w) != FALSE; }
+std::vector<uint32_t> carried(H p) { return weapons::carriedList(E(p)); }
+bool equip(H p, uint32_t w) { return weapons::equip(E(p), w); }
+bool give(H p, uint32_t w) { return weapons::giveTo(E(p), w); }
+bool clearGuns(H p) { return weapons::clearGuns(E(p)); }
 void fireBullet(Vec3 from, Vec3 to, int damage, uint32_t w, H owner) {
     // As selebate's #29 tested it in game: a perfectly accurate, audible bullet of that weapon.
     MISC::SHOOT_SINGLE_BULLET_BETWEEN_COORDS(toVector3(from), toVector3(to), damage, TRUE, w, E(owner), TRUE, 300.f, FALSE);
@@ -553,33 +543,33 @@ namespace {
 bool g_addOff = false, g_existsOff = false, g_removeOff = false, g_scaleOff = false;
 // __try can't sit in a function with C++ objects that unwind, so each guard is a small plain wrapper.
 bool tryAdd(Vec3 at, uint32_t style, int* out) {
-    __try {
+    KEROSENE_TRY {
         *out = addAt(at, style);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool tryExists(int blip, bool* out) {
-    __try {
+    KEROSENE_TRY {
         *out = exists(blip);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool tryRemove(int& blip) {
-    __try {
+    KEROSENE_TRY {
         remove(blip);
         return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }
 bool tryScale(int blip, float scale) {
-    __try {
+    KEROSENE_TRY {
         return setScale(blip, scale);
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    } KEROSENE_EXCEPT {
         return false;
     }
 }

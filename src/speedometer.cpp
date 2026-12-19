@@ -1,18 +1,19 @@
 // Kerosene - Speedometer: the speed of the vehicle you're in, drawn on screen. On the engine (core.h + engine.h
 // only, no hook code; see ENGINE.md).
 //
-// The number is the game's own physics speed (engine::entity::speed: GET_ENTITY_SPEED, m/s), read once a frame
-// and only while the speedometer is on and you're in a vehicle. Two cheap reads a frame: speed and position.
+// The number is the game's own physics speed (engine::entity::speed: GET_ENTITY_SPEED, m/s), read at up to 30 Hz
+// and only while the speedometer is on and you're in a vehicle. The independent position sample runs at 10 Hz.
 //
 // Accuracy: the vehicle's position over the last half second gives a second, independent speed. Menu > Vehicle
 // Options > Speedometer > Speed Check shows both side by side, and ViceHook.log gets one averaged comparison per
 // vehicle ("speedometer check"). If the game's speed ever reads 0 while the vehicle is plainly moving (a native
 // that doesn't do what it did in 1.0.2.1), the speedometer switches to the measured speed and logs it once.
 //
-// Display: lightly smoothed (0.12 s) so the digits don't flicker at a steady speed, rounded to whole units.
+// Display: 30 Hz input, shared by the original digital panel and the smooth analog dial.
 // Peak: the highest smoothed speed in the current vehicle (for testing top speed changes); Reset Peak clears it.
 #include "core.h"
 #include "engine.h"
+#include "speedometer_surface.h"
 
 namespace speedometer {
 namespace {
@@ -26,13 +27,19 @@ const float kPerMps[] = {2.2369363f, 3.6f, 1.0f};  // display units per m/s (exa
 enum Place { BOTTOM_RIGHT, BOTTOM_CENTRE, TOP_RIGHT, PLACE_COUNT };
 const char* const kPlaceNames[] = {"Bottom Right", "Bottom Centre", "Top Right"};
 
-// ---- settings (settings.ini: speedo_on, speedo_units, speedo_pos) ----
+enum Style { CLASSIC_DIGITAL, ANALOG_DIAL };
+
+// ---- settings (settings.ini: speedo_*) ----
 bool g_on = false;
+int g_style = CLASSIC_DIGITAL;
 int g_units = MPH;
 int g_place = BOTTOM_RIGHT;
+int g_size = 100;
+bool g_peakVisible = true;
+bool g_loaded = false;
 
 // ---- per frame ----
-constexpr float kSmooth = 0.12f;      // display time constant, seconds
+constexpr float kSmooth = 0.09f;      // display time constant, seconds
 constexpr double kWindow = 0.5;       // position check window, seconds
 constexpr float kMaxSane = 500.f;     // m/s; anything above (or NaN) is not a real speed
 constexpr float kTeleport = 250.f;    // m/s between two frames: a teleport, not driving
@@ -53,15 +60,6 @@ double g_checkTime = 0, g_sumGame = 0, g_sumPos = 0;
 bool g_loggedCheck = false;
 
 std::wstring iniPath() { return util::dataDir() + L"settings.ini"; }
-void save() {
-    util::Ini ini;
-    ini.load(iniPath());  // keep everything else in settings.ini
-    ini.seti("speedo_on", g_on);
-    ini.set("speedo_units", kUnitNames[g_units]);
-    ini.seti("speedo_pos", g_place);
-    ini.save(iniPath(), nullptr);
-}
-
 std::string vehicleName(const engine::Handle& v) {
     const uint64_t key = ent::model(v);
     const models::Model* m = models::find(models::VEHICLES, key);
@@ -82,10 +80,15 @@ void resetVehicle(const engine::Handle& v) {
 // The half-second position window: measured speed (straight-line distance / time) and the game's average
 // speed over the same samples, so acceleration doesn't make them disagree.
 void sample(double now, const engine::Vec3& p, float s) {
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+        g_count = 0;
+        g_measured = g_gameAvg = -1.f;
+        return;
+    }
     if (g_count > 0) {
         const Sample& prev = g_ring[(g_head + 127) % 128];
         const double fdt = now - prev.t;
-        if (fdt > 0 && engine::dist(p, prev.p) / fdt > kTeleport) g_count = 0;
+        if (fdt <= 0 || fdt > kWindow || engine::dist(p, prev.p) / fdt > kTeleport) g_count = 0;
     }
     g_ring[g_head] = Sample{now, p, s};
     g_head = (g_head + 1) % 128;
@@ -122,10 +125,33 @@ std::string checkText() {
 
 bool enabled() { return g_on; }
 
+void writeSettings(util::Ini& ini) {
+    if (!g_loaded) return;
+    ini.seti("speedo_on", g_on);
+    ini.set("speedo_style", g_style == ANALOG_DIAL ? "analog" : "classic");
+    ini.set("speedo_units", kUnitNames[g_units]);
+    ini.seti("speedo_pos", g_place);
+    ini.seti("speedo_scale", g_size);
+    ini.seti("speedo_peak", g_peakVisible);
+}
+
+void reset() {
+    if (!g_on) return;
+    g_on = g_have = false;
+    settingsm::save();
+}
+
 void load() {
+    g_loaded = true;
     util::Ini ini;
     if (!ini.load(iniPath())) return;
     g_on = ini.geti("speedo_on", g_on) != 0;
+    // Stock settings predate the dial. Earlier dial builds already saved speedo_scale.
+    const char* previous = ini.get("speedo_scale").empty() ? "classic" : "analog";
+    const auto style = util::lower(util::trim(ini.get("speedo_style", previous)));
+    g_style = style == "analog" ? ANALOG_DIAL : CLASSIC_DIGITAL;
+    g_size = std::clamp(ini.geti("speedo_scale", 100), 75, 130);
+    g_peakVisible = ini.geti("speedo_peak", 1) != 0;
     const std::string u = util::lower(util::trim(ini.get("speedo_units", kUnitNames[g_units])));
     for (int i = 0; i < UNIT_COUNT; ++i)
         if (u == kUnitNames[i]) g_units = i;
@@ -134,15 +160,22 @@ void load() {
 
 int buildMenu() {
     const int id = ui::create("Speedometer", "speedometer");
+    ui::get(id).remember = false;  // these rows use speedo_* even with Remember Options off
     ui::get(id)
         .toggle("Show Speedometer", &g_on, "Your vehicle's speed on screen while you drive. Saved automatically.", [] {
             if (!g_on) g_have = false;
-            save();
+            settingsm::save();
         })
+        .list("Speedometer Style", &g_style, {"Classic Digital", "Analog Dial"},
+              "Choose the original digital panel or a round dial with a moving needle.", [] { settingsm::save(); })
         .list("Units", &g_units, std::vector<std::string>(kUnitNames, kUnitNames + UNIT_COUNT),
-              "Miles per hour, kilometres per hour or metres per second.", [] { save(); })
+              "Miles per hour, kilometres per hour or metres per second.", [] { settingsm::save(); })
         .list("Position", &g_place, std::vector<std::string>(kPlaceNames, kPlaceNames + PLACE_COUNT),
-              "Where the speedometer sits on screen.", [] { save(); })
+              "Where the speedometer sits on screen.", [] { settingsm::save(); })
+        .integer("Speedometer Size", &g_size, 75, 130, 5, "%d%%",
+                 "Scale the speedometer without changing the rest of the HUD.", [] { settingsm::save(); })
+        .toggle("Show Peak Speed", &g_peakVisible, "Show your top speed for this vehicle. Hiding it keeps the record.",
+                [] { settingsm::save(); })
         .info("Peak Speed", "The highest speed in the vehicle you're in. Starts again when you change vehicles.",
               [] { return g_have ? inUnits(g_peak) + " " + i18n::tr(kUnitNames[g_units]) : std::string("-"); })
         .action("Reset Peak Speed", "Start the peak again, e.g. before testing a top speed change.", [] {
@@ -157,19 +190,32 @@ int buildMenu() {
 }
 
 void tick(double now) {
+    // Keep input bounded independently of the monitor refresh rate.
+    if (!g_on) { g_have = false; g_last = 0; return; }
+    if (g_last > 0 && now >= g_last && now - g_last < 1.0/30.0 - 1e-6) return;
     const double dt = g_last > 0 ? std::min(0.25, std::max(0.0, now - g_last)) : 0.0;
     g_last = now;
+    const bool hadVehicle = g_have;
     g_have = false;
-    if (!g_on) return;  // nothing is read from the game while it's off
     const engine::Handle v = engine::world::playerVehicle();
     if (!v.valid() || !ent::exists(v)) return;
-    if (v != g_veh) resetVehicle(v);
+    const bool changed = v != g_veh;
+    if (changed) resetVehicle(v);
+    if (!hadVehicle || changed) {
+        // Do not compare a fresh sample against one from before leaving the seat.
+        g_count = 0;
+        g_badSince = 0;
+        g_fromPos = false;
+        g_measured = g_gameAvg = -1.f;
+    }
     g_have = true;
 
     const float raw = ent::speed(v);
     const bool usable = std::isfinite(raw) && raw >= 0.f && raw < kMaxSane;
     g_game = usable ? raw : -1.f;
-    sample(now, ent::position(v), g_game);
+    // Keep the independent position check at 10 Hz even on high refresh displays.
+    if (!g_count || now < g_ring[(g_head + 127) % 128].t || now - g_ring[(g_head + 127) % 128].t >= .10)
+        sample(now, ent::position(v), g_game);
 
     // A game speed of 0 (or garbage) for a second while the vehicle is plainly moving: show the measured one.
     if (!usable || (raw < 0.5f && g_measured > 3.f)) {
@@ -186,7 +232,7 @@ void tick(double now) {
     }
     const float speed = g_fromPos ? std::max(0.f, g_measured) : (usable ? raw : 0.f);
 
-    if (dt <= 0) g_shown = speed;
+    if (dt <= 0 || !hadVehicle || changed) g_shown = speed;
     else g_shown += (speed - g_shown) * (1.f - std::exp(-float(dt) / kSmooth));
     if (g_shown < 0.05f) g_shown = 0;
     g_peak = std::max(g_peak, g_shown);
@@ -205,36 +251,70 @@ void tick(double now) {
     }
 }
 
-void draw() {
-    if (!g_on || !g_have || ui::hidden()) return;
-    // Everything in fractions of the window height (W() turns a height fraction into a width), so the panel
-    // keeps its shape and scale at any resolution.
-    const float aspect = ui::winAspect();
-    auto W = [aspect](float f) { return f / aspect; };
-    const float h = 0.074f, w = W(0.170f);
-    float x = 1.f - w - W(0.030f), y = 0.925f - h;
-    if (g_place == BOTTOM_CENTRE) { x = 0.5f - w * 0.5f; y = 0.940f - h; }
-    if (g_place == TOP_RIGHT) y = 0.050f;
+namespace {
+// Reuse the original theme colours and layout. ViceHook needs the draw commands
+// every frame, but changing the text at most ten times a second limits repaints.
+struct ClassicPanel {
+    double at = -1;
+    int units = -1;
+    engine::Handle vehicle;
+    std::string number, peak, label, language;
 
-    ui::rect(x, y, w, h, 0x0A0713C8);
-    ui::rect(x, y, w, ui::PY(2), ui::accent());
-
-    const float big = 0.044f, cy = y + 0.033f, xr = x + w * 0.60f;
-    // The number and the PEAK line change 10 times a second (0.11.1): the overlay repaints whenever what's drawn changes,
-    // and a speed that changed every frame repainted it every frame while you drove. Ten a second still reads as live.
-    static double s_at = -1;
-    static std::string num, peak;
-    const double now = util::now();
-    if (now - s_at >= 0.1 || now < s_at) {
-        s_at = now;
-        num = util::fmt("%d", int(g_shown * kPerMps[g_units] + 0.5f));
-        peak = util::fmt("PEAK %s", inUnits(g_peak).c_str());
+    void draw() {
+        if (at < 0 || g_last < at || g_last-at >= .1-1e-6 || units != g_units ||
+            vehicle != g_veh || language != i18n::language()) {
+            at = g_last;
+            units = g_units;
+            vehicle = g_veh;
+            language = i18n::language();
+            number = util::fmt("%d", int(g_shown*kPerMps[units]+.5f));
+            peak = util::fmt(i18n::tr("PEAK %s").c_str(), inUnits(g_peak).c_str());
+            label = i18n::tr(kUnitLabels[units]);
+        }
+        const float scale = g_size * .01f, aspect = std::max(.5f, ui::winAspect());
+        const float h = (g_peakVisible ? .074f : .058f)*scale, w = .170f*scale/aspect;
+        const float x = g_place == BOTTOM_CENTRE ? .5f-w*.5f : 1.f-w-.030f/aspect;
+        const float y = g_place == TOP_RIGHT ? .050f : (g_place == BOTTOM_CENTRE ? .940f : .925f)-h;
+        ui::rect(x,y,w,h,0x0A0713C8);
+        ui::rect(x,y,w,ui::PY(2),ui::accent());
+        const float xr = x+w*.60f, cy = y+(g_peakVisible ? .033f : .030f)*scale;
+        const float big = (number.size() > 3 ? .035f : .044f)*scale;
+        ui::text(number,xr+ui::PX(1),cy+ui::PY(1),big,0x000000B0,2);
+        ui::text(number,xr,cy,big,0xFFFFFFFF,2);
+        ui::text(label,xr+.008f*scale/aspect,cy+.0107f*scale,.0135f*scale,ui::accent2(),0);
+        if (g_peakVisible)
+            ui::text(peak,x+.012f*scale/aspect,y+.062f*scale,.0125f*scale,0xA59CBDFF,0);
     }
-    ui::text(num, xr + ui::PX(1), cy + ui::PY(1), big, 0x000000B0, 2);
-    ui::text(num, xr, cy, big, 0xFFFFFFFF, 2);
-    // Unit label sits on the number's baseline.
-    ui::text(i18n::tr(kUnitLabels[g_units]), xr + W(0.008f), y + 0.0437f, 0.0135f, ui::accent2(), 0);
-    ui::text(peak, x + W(0.012f), y + 0.062f, 0.0125f, 0xA59CBDFF, 0);
-}
+};
+}  // namespace
 
+void draw() {
+    static ClassicPanel classic;
+    static double at = -1;
+    static engine::Handle vehicle;
+    static dial::Frame frame;
+    const bool visible = g_on && g_have && !ui::hidden();
+    // The original panel also works without dial assets or window composition.
+    if (!visible || g_style == CLASSIC_DIGITAL || dial::failed()) {
+        if (at >= 0) dial::hide();
+        at = -1;
+        if (visible) classic.draw();
+        else classic.at = -1;
+        return;
+    }
+    classic.at = -1;
+    const bool tr = i18n::language() == "tr-TR";
+    const bool protect = ui::captureRequested();
+    const bool resetMotion = at < 0 || g_last < at || vehicle != g_veh || frame.units != g_units;
+    if (resetMotion || g_last != at || frame.turkish != tr || frame.size != g_size ||
+        frame.place != g_place || frame.best.empty() == g_peakVisible || frame.protect != protect) {
+        at = g_last;
+        vehicle = g_veh;
+        static const float ranges[] = {200.f, 320.f, 80.f};
+        const float level = std::clamp(g_shown * kPerMps[g_units] * 80.f / ranges[g_units], 0.f, 80.f);
+        frame = {inUnits(g_shown), g_peakVisible ? inUnits(g_peak) : std::string(),
+                 g_units, level, g_size, g_place, tr, protect, frame.session + unsigned(resetMotion)};
+        dial::submit(frame);
+    }
+}
 }  // namespace speedometer
