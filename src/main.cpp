@@ -318,6 +318,7 @@ void uiMain() {
             PERF("speedometer::tick", speedometer::tick(now));
             PERF("visuals::tick", visuals::tick(now));
             PERF("mapesp::tick", mapesp::tick(now));
+            PERF("mapesp::tick", mapesp::tick(now));    // Map ESP: the nearest-marker pass, time-sliced
             PERF("peds::tick", peds::tick(now));
             PERF("wearlook::tick", wearlook::tick(now));  // Wear Their Look: the look put back when the game dresses Jason or Lucia again (0.11.0)
             PERF("failsafe::tick", failsafe::tick(now));  // Restore Character (Failsafe): each lead's restore point, once a session (0.12.0)
@@ -350,6 +351,8 @@ void uiMain() {
             PERF("drive::draw", tachometer = drive::draw());
             if (!tachometer) PERF("speedometer::draw", speedometer::draw());
             wine::frame(now, ui::takeDrew());  // Gamescope: the overlay's last picture cleared (#38)
+            PERF("mapesp::draw", mapesp::draw());      // Map ESP markers and their edge hints
+            PERF("speedometer::draw", speedometer::draw());
             perf::frameEnd(now);
         }
         WAIT(0);
@@ -382,6 +385,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         ui::shutdownInput();      // the same for the text boxes' key-message guard (0.13.0)
         weatherfix::shutdown();   // Fix Game Weather's three bytes back as the game has them (0.13.0)
         weather::shutdown();      // the game's own snow cover look and snow level back (0.13.0)
+        mapesp::shutdown();  // forgets the marker list and blips (no natives and no files touched)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
         wmods::shutdown();        // No Spread / No Recoil (Gamen0ut's #242): the game's values back (no natives)
         vpreview::shutdown();     // the vehicle pictures' thread stops (no natives)

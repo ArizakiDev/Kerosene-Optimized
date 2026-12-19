@@ -70,6 +70,7 @@ void effectsOff() {
     world::reset();
     sandbox::reset();
     visuals::reset();
+    mapesp::reset();
     npc::reset();
     drive::off();
     vehicles::resetPerformance();
