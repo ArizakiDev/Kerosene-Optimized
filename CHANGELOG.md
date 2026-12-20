@@ -6,6 +6,23 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
 
+## 0.14.15-alpha (2026-12-20)
+
+**Up to date with Kerosene 0.14.1-alpha, with the new pull requests merged.**
+
+Added
+- **Upstream 0.14.1-alpha:** Wardrobe Anywhere (#206), Freeze Time In Menu (#336), Italian (#204), selected arrow colour for themes (#228), Spooner that drops what you let go of, ViceHook 0.27.0, merged with the fork's features.
+- **Differential lock** on J in Drivetrain (#357, Outpox).
+- **Safe codes:** the original code on the safe and an optional 1111 keypad (#339, vadimsv1).
+- **pad_input=0** leaves the pads to the game, for a keyboard-only menu (#341, arnaudaprahamian).
+- **Wardrobe:** Lucia's chapter 2 hair in Hairstyles (#350, D-E-N-U).
+- **Turkish** translation completed, with README.tr.md (#352, bugycugy).
+- **Research notes** on the 32-photo gallery limit (#349, DarthPotato).
+
+Fixed
+- **Super Punch** no longer triggers when you walk up to an injured NPC (#355, codeApe-7).
+- **Lock Wanted Level** holds the chase instead of clearing and raising it again (#348, PhialsBasement).
+
 ## 0.14.14-alpha (2026-12-19)
 
 **Up to date with Kerosene 0.14.0-alpha, with every open pull request merged.**

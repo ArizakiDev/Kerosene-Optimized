@@ -29134,7 +29134,7 @@
 {"label":"Server","desc":"Where the Workshop's files come from (workshop_url in settings.ini; kerosene.gg only).","type":"info","info":"https://kerosene.gg/workshop/v1/"},
 {"label":"Trusted Keys","desc":"How many Workshop signing keys this Kerosene trusts. 0: a developer build, which can't use the Workshop.","type":"info","info":"1"}]},
 "m273":{"title":"Diagnostics","items":[
-{"label":"Kerosene","desc":"Plugin version.","type":"info","info":"v0.14.14-alpha"},
+{"label":"Kerosene","desc":"Plugin version.","type":"info","info":"v0.14.15-alpha"},
 {"label":"Game Build","desc":"Kerosene was built and checked against Xbox Series 1.0.2.1.","type":"info","info":"Xbox Series 1.0.2.1 (OK)"},
 {"label":"ViceHook","desc":"Hook version.","type":"info","info":"0.3.0"},
 {"label":"One Copy Check","desc":"Only one copy of Kerosene runs: any other copy in the mods folder waits, so nothing happens twice.","type":"info","info":"this copy runs the game (game changed hands 1 time)"},
@@ -29172,7 +29172,7 @@
 {"label":"World: _GET_FORCED_WEATHER","desc":"Bound in this game build.","type":"info","info":"bound"},
 {"label":"World: CLEAR_AREA","desc":"Bound in this game build.","type":"info","info":"bound"}]},
 "m274":{"title":"About","items":[
-{"label":"Kerosene","desc":"A story-mode menu for GTA VI, built on the ViceHook SDK.","type":"info","info":"v0.14.14-alpha"},
+{"label":"Kerosene","desc":"A story-mode menu for GTA VI, built on the ViceHook SDK.","type":"info","info":"v0.14.15-alpha"},
 {"label":"Target","desc":"","type":"info","info":"Xbox Series 1.0.2.1"},
 {"label":"ViceHook","desc":"Script hook, overlay and spawn calls: github.com/0x000NULL/vicehook (MIT).","type":"info"},
 {"label":"GTA VI NativeDB","desc":"Native names and signatures: ScriptHook VI's NativeDB (CC BY 4.0), github.com/modpapi/scripthook-vi.","type":"info"},
