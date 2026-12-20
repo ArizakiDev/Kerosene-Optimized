@@ -207,6 +207,7 @@ struct State {
     bool god = false, invisible = false, freeze = false, policeIgnore = false, everyoneIgnore = false;
     bool neverWanted = false, noRagdoll = false, stamina = false, focus = false;  // focus: Unlimited Focus (0.10.1)
     bool keepArmour = false;  // Armour Never Drops (0.11.1)
+    bool alwaysClean = false;  // Always Clean (0.14.16, #358): blood and dirt wiped off the character twice a second
     bool autoHeal = false;  // Auto Heal: health back to full whenever it falls under autoHealBelow percent
     int autoHealBelow = 50;
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)

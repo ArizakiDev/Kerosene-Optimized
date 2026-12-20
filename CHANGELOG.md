@@ -6,6 +6,16 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
 
+## 0.14.16-alpha (2026-12-20)
+
+**ViceHook 0.27.1, and Always Clean.**
+
+Added
+- **Always Clean** (Player > Health & Abilities): blood and dirt are wiped off your character as they appear (asked for in #358).
+
+Changed
+- **ViceHook 0.27.1** in the zips, the official release from 0x000NULL/vicehook (was 0.27.0 from our own branch). It carries the startup crash fix (#87), a safer installer next to VISE, and car mass that holds while someone drives. The official build has no `keepNoCrashSlowMo` export, so No Crash Slow Motion is back to the menu's own fix only (#18).
+
 ## 0.14.15-alpha (2026-12-20)
 
 **Up to date with Kerosene 0.14.1-alpha, with the new pull requests merged.**

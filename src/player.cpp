@@ -1349,6 +1349,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .toggle("Auto Heal", &S.autoHeal, "Your health goes back to full whenever it falls under the level below. Unlike God Mode you can still be hurt and "
                 "you still see the damage, you just recover at once. It never revives a dead character.")
         .integer("Auto Heal Below", &S.autoHealBelow, 10, 90, 10, "%d%%", "The health level, as a percentage of your maximum, under which Auto Heal steps in.")
+        .toggle("Always Clean", &S.alwaysClean, "Blood and dirt are wiped off your character as they appear.").markNew("0.14.16")
         .toggle("Armour Never Drops", &S.keepArmour, "While you wear armour, it's topped back up to full twice a second, so it never "
                 "runs out. It doesn't put a vest on you: use Armour Vest first.")
         .markNew("0.11.1")
@@ -1614,6 +1615,15 @@ void tick(double now) {
     if (S.everyoneIgnore || S.policeIgnore) stopFights(p, !S.everyoneIgnore);
     if (S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(0);
     if (S.stamina) PED::_RESTORE_PED_STAMINA(p, 100.f);
+    if (S.alwaysClean) {  // 0.14.16 (#358): twice a second is enough, the game adds blood and dirt slowly
+        static double s_nextClean = 0;
+        const double t = util::now();
+        if (t >= s_nextClean) {
+            s_nextClean = t + 0.5;
+            PED::CLEAR_PED_BLOOD_DAMAGE(p);
+            PED::CLEAR_PED_ENV_DIRT(p);
+        }
+    }
 }
 
 }  // namespace player

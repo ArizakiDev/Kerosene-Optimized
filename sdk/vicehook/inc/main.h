@@ -374,8 +374,8 @@ VH_API int thumbGet(const char* kind, const char* key, int size);
 VH_API int thumbGetError(char* out, int cap);
 // One vehicle's handling, not its model's (W21). VH_HANDLING_MASS is the car's mass in kg (1565 for a banshee), in the
 // car's own physics: a heavier car pulls away slower and is pushed less, and the others of its model keep theirs. The
-// game puts its own mass back while the car drives, so ViceHook writes the set mass again each frame until
-// vehicleHandlingReset or a plugin reload. The other fields are the values of the game's vehiclehandling.zmt by their
+// game sets a car's mass again every frame while someone drives it, so ViceHook hands the game the set mass there too,
+// until vehicleHandlingReset or a plugin reload. The other fields are the values of the game's vehiclehandling.zmt by their
 // hash there (the file names them by hash only): setting one gives the vehicle its own copy of its model's handling.
 // The game reads that copy for its speed estimate and its AI driving tasks only, not for how the car drives:
 // VH_HANDLING_TOP_SPEED, 74.35 m/s for a banshee, changes GET_VEHICLE_ESTIMATED_MAX_SPEED and the speed an AI task
