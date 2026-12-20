@@ -2401,6 +2401,16 @@ void attackAimedTargetRow(ui::Menu& m) {
     });
 }
 
+// 0.14.17 (#299): every living guard back to full health, whatever the Health setting is.
+void healGuardsRow(ui::Menu& m) {
+    m.action("Heal Guards", "Fill every living guard's health back up now.", [] {
+        int n = 0;
+        for (Guard& g : g_guards)
+            if (g.deadAt == 0 && ent::exists(g.ped)) { ent::setHealth(g.ped, maxHealth()); ++n; }
+        util::notify(n ? "Guards healed" : "You have no bodyguards");
+    }).markNew("0.14.17");
+}
+
 void followMeRow(ui::Menu& m) {
     m.action("Follow Me", "Call off every fight and fall in behind you. They still defend you if attacked again.", [] {
         g_hold = false;
@@ -2554,6 +2564,7 @@ int buildMenu() {
     ui::get(orders).rebuild = [](ui::Menu& m) {
         attackAimedTargetRow(m);
         followMeRow(m);
+        healGuardsRow(m);
         holdPositionRow(m);
         bringGuardsRow(m);
         dismissAllRow(m);
@@ -2675,6 +2686,7 @@ int buildMenu() {
         weaponsRow(m, weaponsL);
         attackAimedTargetRow(m);
         followMeRow(m);
+        healGuardsRow(m);
         holdPositionRow(m);
         bringGuardsRow(m);
         dismissAllRow(m);
