@@ -1,4 +1,4 @@
-# Kerosene v0.14.1-alpha
+# Kerosene Optimized v0.14.18-alpha
 
 > **Kerosene-Optimized** is a fork of [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) that tracks upstream and adds a few options of its own (Comfort and search, Quick Menu, Game Workouts, Radio with Spotify / Apple Music, No Crash Slow Motion and more). Its releases are at [Releases](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest).
 
@@ -20,7 +20,7 @@
 <p align="center">A free, open-source story-mode menu for <b>GTA VI</b>, built on the <b>ViceHook</b> SDK.</p>
 
 <p align="center">
-  <b><a href="https://kerosene.gg/download/">Download the latest release</a></b> · <a href="https://kerosene.gg">kerosene.gg</a> · <b>Source:</b> <a href="https://github.com/ACDevkit/Kerosene">GitHub</a> (mirror: <a href="https://git.kerosene.gg/ACDevKit/Kerosene">git.kerosene.gg/ACDevKit/Kerosene</a>)
+  <b><a href="https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest">Download the latest release</a></b> · <a href="https://kerosene.gg">kerosene.gg</a> · <b>Source:</b> <a href="https://github.com/ACDevkit/Kerosene">GitHub</a> (mirror: <a href="https://git.kerosene.gg/ACDevKit/Kerosene">git.kerosene.gg/ACDevKit/Kerosene</a>)
 </p>
 
 <p align="center">
@@ -31,7 +31,7 @@ Which download: Kerosene runs on GTA VI 1.0.2.1, the Xbox Series build. Find you
 
 | Your build | You download |
 |---|---|
-| **VIctory**, **foxhound**, **Ocean Drive**, **darner** | [`Kerosene-<version>-victory-darner.zip`](https://kerosene.gg/download/victory-darner) |
+| **VIctory**, **foxhound**, **Ocean Drive**, **darner** | [`Kerosene-<version>-victory-darner.zip`](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest) |
 | **larp** (CNF) and its forks: GIMZZY's build, **larp-amd**, **larp-more-better**, **Nerr**, **MiniXS**, LarpCity, **bandaid**; also **Vodka**, **vodka-rdna** and **SHADDER** | `Kerosene-<version>-larp.zip` from [kerosene.gg/download](https://kerosene.gg/download/) |
 
 Not sure? Download either one and run `install.bat`: it finds your game and tells you if it's the wrong zip.
@@ -109,7 +109,17 @@ Older releases, and every change with credits: the [changelog](CHANGELOG.md).
 
 ## Install
 
-1. Download the zip for your build (the table at the top) from [kerosene.gg/download](https://kerosene.gg/download/).
+**The easy way: Kerosene Launcher.** Download **`Kerosene-Launcher.exe`** from the
+[latest release](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest), run it, pick your game layer (larp and its
+forks, or VIctory / darner) and press **Install / Update**. It downloads the right zip, checks it against the release's
+SHA-256 list and runs the release's own `install.bat` for you (empty folder box: it finds the game itself; or Browse to the
+folder you start the game from). It shows which version you have and which is newest. It is one small program built with
+the C# compiler Windows ships, so there is nothing else to install (source: [`launcher/`](launcher/KeroseneLauncher.cs),
+`build_launcher.bat`).
+
+**By hand:**
+
+1. Download the zip for your build (the table at the top) from the [Releases](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest).
 2. Extract it and double-click **`install.bat`**: **[1]** finds your game, or **[2]** drag in your emulator's .exe
    (`victory.exe`, `darner.exe`, `larp.exe`, `vodka.exe`, `Shadder.exe`...). It backs up what it replaces and needs no
    admin rights.
@@ -242,6 +252,8 @@ the code layout and the research notes: [docs/DEVELOPING.md](docs/DEVELOPING.md)
   (MIT): Drivetrain & Sound's game callbacks. [VIper Manual Transmission](https://github.com/viper-mods/mod-manual-transmission)
   by viper-community (GPL-3.0-or-later): the research Drivetrain & Sound's gearbox, clutch, truck equipment and exhaust
   build on (no code of it is in Kerosene); it credits bobinson for the request, tuning and playtesting.
+- **ArizakiDev**: Kerosene Optimized, this edition: the merges of every open upstream pull request, the releases and Kerosene Launcher.
+- **ACDevkit**: creator of Kerosene.
 - Everyone who sent code, research, translations and reports, and the research Kerosene builds on:
   **[docs/CREDITS.md](docs/CREDITS.md)**. Thank you.
 

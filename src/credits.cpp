@@ -13,7 +13,7 @@ struct Credit {
 
 const Credit kTeam[] = {
     {"ACDevkit", "Creator of Kerosene.", nullptr},
-    {"ArizakiDev", "This edition, Kerosene Optimized.", nullptr},
+    {"ArizakiDev", "This edition, Kerosene Optimized: the merged pull requests, the releases and Kerosene Launcher.", nullptr},
     {"Axyzt", "Contributor to Kerosene Optimized.", nullptr},
 };
 
