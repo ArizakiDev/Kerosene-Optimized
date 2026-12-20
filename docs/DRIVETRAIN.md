@@ -89,6 +89,21 @@ in the air or while the handbrake is in use.
 - **ESC Indicator** flashes amber during an intervention. **ESC Telemetry** and **Wheel Monitor** start off.
   Wheel Monitor shows each wheel's speed and radius. ESC Telemetry replaces the radius with slip data.
 
+## Differential lock
+
+Open **Differential Lock** and pick what to lock: **Rear**, **Front**, **Front + Rear**, **Centre** or **All**.
+Press **J** while driving to switch the lock off and back to your last choice. Only driven axles lock, so Front does
+nothing in a rear-wheel-drive car, and Centre and All need four-wheel drive. A locked axle makes both wheels turn at the
+same speed, so the wheel with grip keeps pulling when the other spins on mud, grass or in the air. The centre lock ties
+the front and rear axles together and leaves each axle open. Cars understeer with a locked axle, so **Unlock Above**
+can open the differentials above a set speed (0 keeps them locked). **Lock Strength** below 100% lets the wheels slip
+apart a little, like a limited-slip differential.
+
+The lock works in the same physics step as ESC and keeps momentum unchanged. When ESC corrects a wheel, that wheel's
+axle (and the centre lock) stays open for that step. It requires the drivetrain, the driver's seat, four wheels and the
+wheel data of build 1.0.2.1. Try it with one wheel on grass and the Wheel Monitor on: with the lock, both wheels on that
+axle show the same speed. `tests/drivetrain_difflock_test.cpp` checks the maths, momentum and ESC priority.
+
 ## Motorcycles and RPM settings
 
 Supported multi-speed motorcycles can use the tachometer, Fast Shifts and manual shifting.
