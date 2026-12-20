@@ -6,6 +6,17 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
 
+## 0.14.18-alpha (2026-12-20)
+
+**Kerosene Launcher.**
+
+Added
+- **Kerosene Launcher** (`Kerosene-Launcher.exe` on the release page, source in `launcher/`): installs and updates Kerosene from one window. It shows your installed and the newest version, downloads the zip for your game layer, checks its SHA-256 and runs the release's `install.bat`. Drawn in the menu's own colours (Vice Violet on the banner's dark purple).
+
+Changed
+- **README** is now the Optimized edition's: its own download links, the Launcher with a screenshot, and the credits for ArizakiDev and ACDevkit.
+- **Credits** page and docs/CREDITS.md say what ArizakiDev did for this edition.
+
 ## 0.14.17-alpha (2026-12-20)
 
 **Outfit names, Heal Guards, and what the open issues allowed.**
