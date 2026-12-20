@@ -4,6 +4,8 @@ Everyone who sent Kerosene code, research, translations and reports. The third-p
 their licences, are in the [README](../README.md#credits) and `release\THIRD-PARTY.txt`. The changelog says which release
 each one is in.
 
+- Kerosene Optimized, this edition: [ArizakiDev](https://github.com/ArizakiDev) (the merge of every open upstream pull request,
+  the releases, Kerosene Launcher), on [ACDevkit](https://github.com/ACDevkit)'s Kerosene.
 - Code and pull requests: [D-E-N-U](https://github.com/D-E-N-U) (#159, Wardrobe: Preview and Keep In Save: the game's
   outfit calls that keep a look for the save, and the copy of everything a ped wears that Wear Their Look's clothes use;
   #229, Auto Drive along the GPS route: the driving flag the game's own auto drive uses),

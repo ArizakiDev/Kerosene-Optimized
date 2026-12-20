@@ -6,6 +6,17 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
 
+## 0.14.18-alpha (2026-12-20)
+
+**Kerosene Launcher.**
+
+Added
+- **Kerosene Launcher** (`Kerosene-Launcher.exe` on the release page, source in `launcher/`): installs and updates Kerosene from one window. Pages for Home, Releases (every GitHub release, pick the one to install), Settings (auto-update, close after install, language, the in-game update check, Christmas decorations) and About (contributors from GitHub). Browse checks the folder you pick. English, French, Spanish, German and Portuguese. The zip is checked against the release's SHA-256 list before `install.bat` runs.
+
+Changed
+- **README** is now the Optimized edition's: its own download links, the Launcher with a screenshot, and the credits for ArizakiDev and ACDevkit.
+- **Credits** page and docs/CREDITS.md say what ArizakiDev did for this edition.
+
 ## 0.14.17-alpha (2026-12-20)
 
 **Outfit names, Heal Guards, and what the open issues allowed.**
