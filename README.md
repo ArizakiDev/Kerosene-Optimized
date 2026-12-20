@@ -10,10 +10,6 @@
 </p>
 
 <p align="center">
-  <img src="https://github.com/user-attachments/assets/aadce566-5bf6-4934-87b0-90f92bcfca14" alt="Kerosene 0.13.0 menu: Main Menu, Search All, Favorites, Give Weapons and Item Spawner" width="100%">
-</p>
-
-<p align="center">
   <a href="https://www.youtube.com/watch?v=_8GTZNQ_laI"><b>▶ Watch the Kerosene 0.9.0 showcase</b></a>
 </p>
 
@@ -110,12 +106,13 @@ Older releases, and every change with credits: the [changelog](CHANGELOG.md).
 ## Install
 
 **The easy way: Kerosene Launcher.** Download **`Kerosene-Launcher.exe`** from the
-[latest release](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest), run it, pick your game layer (larp and its
-forks, or VIctory / darner) and press **Install / Update**. It downloads the right zip, checks it against the release's
-SHA-256 list and runs the release's own `install.bat` for you (empty folder box: it finds the game itself; or Browse to the
-folder you start the game from). It shows which version you have and which is newest. It is one small program built with
-the C# compiler Windows ships, so there is nothing else to install (source: [`launcher/`](launcher/KeroseneLauncher.cs),
-`build_launcher.bat`).
+[latest release](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest) and run it. Pick the release that fits your game
+(larp and its forks, or VIctory), press **Browse** to point it at the folder you start the game from (it checks the folder and
+tells you if something is off), then **Install / Update**. It downloads the zip, checks it against the release's SHA-256 list and
+runs the release's own `install.bat`. The **Releases** page lists every version on GitHub so you can install an older one, **Settings**
+has the auto-update switch and the language (English, French, Spanish, German, Portuguese), and **About** lists the contributors.
+It is a single small .exe built with the C# compiler that comes with Windows, so there is nothing else to install
+(source: [`launcher/`](launcher/KeroseneLauncher.cs), `build_launcher.bat`).
 
 <p align="center">
   <img src="art/kerosene-launcher.png" alt="Kerosene Launcher" width="70%">
