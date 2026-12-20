@@ -2423,6 +2423,7 @@ static void noteTyped(int vk, BOOL alt) {
 }
 void onKeyboard(DWORD key, WORD, BYTE, BOOL, BOOL alt, BOOL wasDown, BOOL isUp) {
     if (key >= 256) return;
+    if (isPadKey(int(key)) && !pads::enabled()) return;  // settings.ini pad_input=0: the pad buttons ViceHook passes here too
     if (g_capturing && !isUp) {
         if (isPadKey(int(key)) || isModifier(int(key))) {  // pad buttons: held, for a combo (when only this handler sees
             g_down[key] = true;                          // the pad), never a press; Ctrl / Alt / Shift: held for Alt+E
