@@ -1,6 +1,7 @@
 #include "kerosene.h"
 #include "drivetrain_wheelbrake.h"
 #include "drivetrain_stability.h"
+#include "drivetrain_difflock.h"
 #include "drivetrain_car.h"
 #include "drivetrain_hud.h"
 #include "drivetrain_asr.h"
@@ -79,6 +80,7 @@ void parts() {
 }
 void clear(const char* why) {
     wheelbrake::channel.cancel();
+    difflock::channel.cancel();
     tuning::leave();
     wheeldata::poll(0,0,0,live.wheels.sample);
     if (live.car.box) {
@@ -114,6 +116,14 @@ void controls(Live& l, Input& in, bool blocked) {
         if (key(keys[cfg.keys][0]) || (!cfg.keys && key(VK_PRIOR))) in.shift = 1;
         if (key(keys[cfg.keys][1]) || (!cfg.keys && key(VK_NEXT))) in.shift = -1;
         if (key('N')) in.neutral = true;
+        if (key('J')) {
+            auto& lock = difflock::config;
+            if (lock.mode == difflock::Off) lock.mode = lock.last;
+            else { lock.last = lock.mode; lock.mode = difflock::Off; }
+            difflock::change();
+            const char* names[] = {"Open", "Rear locked", "Front locked", "Front + rear locked", "Centre locked", "All locked"};
+            util::toast("Diff lock: %s", i18n::tr(names[std::clamp(lock.mode, 0, 5)]).c_str());
+        }
         // The truck keys only once Range & Splitter is set (it starts Off): before, a stray Y changed that saved
         // setting, and L or K said "Fit the equipment first", in every car.
         if (cfg.range) {
@@ -352,6 +362,35 @@ static void commit() {
     live.pendingEsc={};
 }
 } // namespace stability
+namespace difflock {
+const char* state = "Off";
+void change() {
+    if (config.mode != Off) config.last = config.mode;
+    channel.cancel();
+    save();
+}
+const char* status() { return state; }
+// Script thread: decide whether the physics step should tie the wheels and
+// renew the short-lived request. The physics hook does the rest.
+static void update(bool controlling, const Input& in, uint64_t now) {
+    const unsigned want = bits(config.mode);
+    auto stop = [](const char* why) { channel.cancel(); state = why; };
+    if (!want) return stop("Off");
+    if (!cfg.enabled) return stop("Enable Drivetrain");
+    if (!controlling) return stop("Driver only");
+    if (channel.failed) return stop("Hook unavailable");
+    const auto& d = live.wheels;
+    const auto& s = d.sample;
+    if (d.live && s.count != 4) return stop("Four wheels required");
+    if (!d.live || !d.listener || !s.fresh(live.car.ecs, now) || now - s.time > 115) return stop("Waiting for wheels");
+    const bool f = s.wheels[0].used && s.wheels[1].used, r = s.wheels[2].used && s.wheels[3].used;
+    const unsigned usable = want & ((f ? front : 0u) | (r ? rear : 0u) | (f && r ? center : 0u));
+    if (!usable) return stop("Axle not driven");
+    if (config.maxSpeed && in.speed * 3.6f > float(config.maxSpeed)) return stop("Open above limit");
+    channel.submit({live.car.box, live.car.engine, live.car.ecs, usable, now, config.strength});
+    state = channel.active(now) ? "Locked" : "Engaging";
+}
+} // namespace difflock
 void off() {
     previewAvailable = false;
     cfg.enabled = false;
@@ -376,6 +415,8 @@ void tick(double seconds) {
     const bool preview = ui::isOpen();
     if (!cfg.enabled) {
         wheelbrake::channel.cancel();
+        difflock::channel.cancel();
+        difflock::state = difflock::config.mode ? "Enable Drivetrain" : "Off";
         if (live.have || live.car.box || requestedNeutral || requestedRestart) clear("Off");
         if (!preview) return;
     }
@@ -434,7 +475,7 @@ void tick(double seconds) {
     l.have = true;
     const bool tractionOn = cfg.asrMode != asr::Off;
     Ms wheelNow = in.time;
-    if ((tractionOn || stability::config.enabled || (cfg.hud && cfg.wheelPanel)) && l.driver && !sample.telemetryOnly()) {
+    if ((tractionOn || stability::config.enabled || difflock::config.mode || (cfg.hud && cfg.wheelPanel)) && l.driver && !sample.telemetryOnly()) {
         auto& d = l.wheels;
         d.listener = wheeldata::poll(sample.box, sample.engine, sample.ecs, d.sample);
 #if defined(_WIN32) && defined(_MSC_VER)
@@ -514,6 +555,7 @@ void tick(double seconds) {
         }
         if (!apply(l.car, command, factor)) return clear("Vehicle released after validation failed");
         if (stabilityOn) stability::commit();
+        difflock::update(true, in, wheelNow);
         l.timer.sample(in, command, l.gear);
         reason = command.stall                           ? "Stalled - select neutral"
                  : command.stage                         ? "Launch ready"
@@ -521,6 +563,7 @@ void tick(double seconds) {
                                                          : "Active";
     } else {
         pads::drivingMask(0);
+        difflock::update(false, in, wheelNow);
         reason = !driver ? "Passenger" : sample.cvt ? "CVT - telemetry only" : "Single speed - telemetry only";
         if (sample.telemetryOnly()) l.gear = std::max(1, l.gear);
     }
