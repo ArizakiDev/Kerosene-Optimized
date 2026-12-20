@@ -1,5 +1,6 @@
 #include "kerosene.h"
 #include "drivetrain_stability.h"
+#include "drivetrain_difflock.h"
 #include "drivetrain_car.h"
 #include "drivetrain_asr.h"
 #include <charconv>
@@ -38,6 +39,11 @@ void transfer(bool writing) {
     bind("esc_rear", esc.rear, 0, 1);
     bind("esc_panel", esc.panel, 0, 1);
     bind("esc_lamp", esc.lamp, 0, 1);
+    auto& lock = difflock::config;
+    bind("difflock_mode", lock.mode, difflock::Off, difflock::All);
+    bind("difflock_last", lock.last, difflock::Rear, difflock::All);
+    bind("difflock_strength", lock.strength, 10, 100);
+    bind("difflock_max_speed", lock.maxSpeed, 0, 200);
     bind("asr_mode", s.asrMode, asr::Off, asr::Custom);
     if (!writing) {
         const int previous = config.geti("asr_last_mode", asr::Normal);
@@ -204,6 +210,7 @@ int buildMenu() {
     // Keep the original page and row keys for existing hotkeys.
     const int id_asr = ui::create("Traction Control (TCS)", "drive_asr");
     const int id_stability = ui::create("Stability Control (ESC)", "drive_stability");
+    const int id_lock = ui::create("Differential Lock", "drive_difflock");
     const int id_reset = ui::create("Reset Drivetrain & Sound", "drive_reset");
     const auto pages = tuning::createPages();
     auto& traction = ui::get(id_asr);
@@ -244,6 +251,7 @@ int buildMenu() {
         .link("Launch Control", id_launch, "Stage with the handbrake. Set RPM, drop and exhaust rhythm.")
         .link("Traction Control (TCS)", id_asr, "Reduce throttle when the driven wheels spin. Available in automatic and manual.").saveAs("Traction Control (ASR)")
         .link("Stability Control (ESC)", id_stability, "Correct slides with short wheel and throttle adjustments.").saveAs("Stability Control (ESP)")
+        .link("Differential Lock", id_lock, "Make the wheels on an axle, or both axles, turn together. J toggles it.")
         .link("Exhaust & Limiter", id_sounds, "Shift pops, lift-off sound, limiter and exhaust smoke.")
         .link("Tachometer & HUD", id_display, "Speed, live instruments, performance tests and display settings.")
         .link("Controller & Keyboard", id_controls,
@@ -280,6 +288,22 @@ int buildMenu() {
     esc.action("Reset to Defaults", "Restore only the settings on this page.", [] {
         stability::config = {};
         stability::change();
+    });
+    auto& lockPage = ui::get(id_lock);
+    lockPage.remember = false;
+    auto& lock = difflock::config;
+    lockPage.list("Diff Lock", &lock.mode, {"Off", "Rear", "Front", "Front + Rear", "Centre", "All"},
+        "Which differentials to lock. Only driven axles lock; Centre and All need four-wheel drive. J toggles it while driving.",
+        difflock::change);
+    lockPage.info("Diff Lock Status", "Locked while the physics step ties the wheels together.",
+        [] { return i18n::tr(difflock::status()); });
+    lockPage.integer("Lock Strength", &lock.strength, 10, 100, 10, "%d%%",
+        "100% is a solid lock. Lower values let the wheels slip apart a little, like a limited-slip differential.", save);
+    lockPage.integer("Unlock Above", &lock.maxSpeed, 0, 200, 10, "%d km/h",
+        "Open the differentials above this speed so the car still turns on the road. 0 keeps them locked at any speed.", save);
+    lockPage.action("Reset to Defaults", "Restore only the settings on this page.", [] {
+        difflock::config = {};
+        difflock::change();
     });
     traction.toggle("TCS Enabled", &tcsEnabled,
                     "Switch traction control on or off. Turning it back on restores your last mode and keeps your settings.", [] {
@@ -495,6 +519,8 @@ int buildMenu() {
         lastTcsMode = asr::Normal;
         tuning::resetAll();
         stability::config = {};
+        difflock::config = {};
+        difflock::channel.cancel();
         syncRpmRows();
         stability::change();
         ui::pop();

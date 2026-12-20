@@ -535,6 +535,10 @@ bool util::padState(Pad* out) {
     static GetPadStateFn hook = nullptr;
     static XInputGetStateFn xinput = nullptr;
     static bool tried = false;
+    if (!pads::enabled()) {  // settings.ini pad_input=0: no pad is read, by any route
+        *out = Pad{};
+        return false;
+    }
     if (!tried) {
         tried = true;
         if (HMODULE vh = GetModuleHandleW(L"ViceHook.dll")) hook = reinterpret_cast<GetPadStateFn>(GetProcAddress(vh, "getPadState"));

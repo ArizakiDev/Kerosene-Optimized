@@ -78,6 +78,7 @@ void effectsOff() {
     vehicles::resetPerformance();
     vautodrive::reset();
     vdoors::reset();
+    vehicles::reset();  // 0.14.1: Indestructible, Auto Repair (#266, #275), Engine Power and Top Speed Boost (#320)
     aimassist::off();
     surfaceGrip::off();
     addons::event(KEROSENE_EVENT_EFFECTS_OFF);

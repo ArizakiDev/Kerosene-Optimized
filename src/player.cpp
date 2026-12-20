@@ -427,15 +427,49 @@ void clearWanted() {
     });
 }
 
-// Lock Wanted Level: the level is set back within a second when it moves. Never Wanted wins over it.
+// Lock Wanted Level, the way the game's missions hold a chase. The stars only fall when the police pursuit ends, so
+// the pursuit's evasion is switched off: the police always know where you are and it can't be lost. The cap at the
+// locked level keeps the stars from climbing. A level that still moves (a story scene, a character swap) is set back.
+// Natives (1.0.2.1): 0xC6083B9EAAA46238 returns the ped's pursuit id for a law group (0: police; -1: none);
+// 0xA60F156AFF14261A(id, allowed) is a pursuit's evasion; SET_MAX_WANTED_LEVEL caps the score inside that level.
+constexpr int kPoliceLawGroup = 0;
+int g_lockPursuit = -1;     // the pursuit whose evasion is off (-1: none)
+bool g_lockCapped = false;  // the cap is the locked level's
+int playerPursuit(const Ped& p) { return _UNNAMED::_0xC6083B9EAAA46238(p, kPoliceLawGroup, FALSE); }
+void pursuitEvasion(int pursuit, bool allowed) {
+    if (pursuit >= 0) PLAYER::_0xA60F156AFF14261A(pursuit, allowed ? TRUE : FALSE);
+}
+void capAt(int level) {
+    if (level < 6) return PLAYER::SET_MAX_WANTED_LEVEL(level);
+    PLAYER::SET_MAX_WANTED_LEVEL(6);
+    PLAYER::_SET_MAX_WANTED_LEVEL_2(kSixStarScoreCap);
+    g_sixCap = true;
+}
+// Lock off, Never Wanted on, reset (Turn Everything Off, Unload): evasion back and the usual cap (Never Wanted keeps 0).
+void releaseWantedLock() {
+    pursuitEvasion(g_lockPursuit, true);
+    g_lockPursuit = -1;
+    if (!g_lockCapped) return;
+    g_lockCapped = false;
+    if (!S.neverWanted) PLAYER::SET_MAX_WANTED_LEVEL(g_sixCap ? 6 : 5);
+}
 void wantedLockTick(const Ped& p, double now) {
-    if (!g_lockWanted || S.neverWanted || now < g_nextWantedLock) return;
+    if (now < g_nextWantedLock) return;
     g_nextWantedLock = now + 1.0;
+    if (!g_lockWanted || S.neverWanted) return releaseWantedLock();
     const int lv = PLAYER::GET_PLAYER_WANTED_LEVEL(p);
     if (lv != g_lockedWanted) {
         util::log("player: wanted level %d while locked: back to %d", lv, g_lockedWanted);
         setWanted(g_lockedWanted);
     }
+    capAt(g_lockedWanted);
+    g_lockCapped = true;
+    const int pursuit = playerPursuit(p);
+    if (pursuit != g_lockPursuit) {
+        pursuitEvasion(g_lockPursuit, true);  // an old chase the game replaced
+        g_lockPursuit = pursuit;
+    }
+    pursuitEvasion(pursuit, false);
 }
 std::string wantedText() {
     static double s_next = 0;
@@ -1144,6 +1178,7 @@ void applyOffs(const State& b) {
 void reset() {
     trainingMenu::reset();
     stopClearWanted(game::me());  // a Clear Wanted Level in progress
+    releaseWantedLock();          // put back by the next tick while Lock Wanted Level stays on
     State before = S;
     S = State{};
     applyOffs(before);
