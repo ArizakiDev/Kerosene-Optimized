@@ -117,6 +117,10 @@ folder you start the game from). It shows which version you have and which is ne
 the C# compiler Windows ships, so there is nothing else to install (source: [`launcher/`](launcher/KeroseneLauncher.cs),
 `build_launcher.bat`).
 
+<p align="center">
+  <img src="art/kerosene-launcher.png" alt="Kerosene Launcher" width="70%">
+</p>
+
 **By hand:**
 
 1. Download the zip for your build (the table at the top) from the [Releases](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest).
