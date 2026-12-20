@@ -343,6 +343,7 @@ void reset() {
     if (g_slowed || std::fabs(g_speed - 1.f) > 0.001f) { g_speed = 1.f; MISC::SET_TIME_SCALE(1.0f); g_slowed = false; }
     weather::reset();
     restricted::off();
+    safecodes::reset();
 }
 
 // 0.11.0: World holds Time & Weather (on the main menu before), and its own rows are grouped: Clear Area with its
@@ -351,6 +352,7 @@ int buildWorld(int timeM) {
     int id = ui::create("World", "world");
     const int clearM = ui::create("Clear Area", "world_clear");
     const int popM = ui::create("Traffic & Peds", "world_population");
+    const int safeCodesM = safecodes::buildMenu();
     ui::get(clearM).rememberAs = "world";
     ui::get(popM).rememberAs = "world";
     ui::get(clearM)
@@ -386,6 +388,7 @@ int buildWorld(int timeM) {
     ui::get(id)
         .link("Time & Weather", timeM, "Slow motion, the time of day, every weather type of the game, rain, wind and snow.")
         .link("Clear Area", clearM, "Remove the peds and vehicles around you, how far and which, or keep the area clear.")
+        .link("Safe Codes", safeCodesM, "Read the original code of the current safe keypad.")
         .toggle("Freeze Traffic & Peds", &g_freeze,
                 "Freezes every ped and vehicle within 80 m (rechecked every second). Off unfreezes them. Never your "
                 "guards or passengers.",

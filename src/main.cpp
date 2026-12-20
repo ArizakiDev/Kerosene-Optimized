@@ -5,6 +5,7 @@
 #include "drivetrain.h"
 #include "streamdeck.h"
 #include "surface_grip.h"
+#include "safe_codes_keypad.h"
 
 #include <chrono>
 
@@ -260,6 +261,7 @@ void uiMain() {
         const float dt = float(std::min(0.1, std::max(0.0, now - last)));
         last = now;
         if (!instance::heartbeat(now)) {  // another copy took this game over: stand by until it's ours again
+            safecodes::reset();
             instance::waitForTurn();
             last = util::now();
             continue;
@@ -351,6 +353,7 @@ void uiMain() {
             PERF("spooner::drawHud", spooner::drawHud());
             PERF("spooner::drawHud", spooner::drawHud());
             PERF("wardrobe::drawHud", wardrobe::drawHud());
+            PERF("safecodes::draw", safecodes::draw(now));
             PERF("visuals::draw", visuals::draw());
             PERF("mapesp::draw", mapesp::draw());
             PERF("aimassist::draw", aimassist::draw());
@@ -396,6 +399,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
         weather::shutdown();      // the game's own snow cover look and snow level back (0.13.0)
         mapesp::shutdown();  // forgets the marker list and blips (no natives and no files touched)
         firstperson::shutdown();  // puts the game's camera call and view request back (no natives)
+        if (!reserved) safecodes::keypad::shutdown();
         wmods::shutdown();        // No Spread / No Recoil (Gamen0ut's #242): the game's values back (no natives)
         vpreview::shutdown();     // the vehicle pictures' thread stops (no natives)
         workshop::shutdown();     // the Workshop's download thread is told to stop (no natives)

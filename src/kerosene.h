@@ -709,6 +709,7 @@ namespace restricted { void addItems(int worldMenu); void tick(double now); void
 // No Restricted Areas (World > Restricted Areas, EXP): the neighbourhood's limits on you lifted (src/restricted.cpp)
 namespace restricted { void addItems(int worldMenu); void tick(double now); void off(); void shutdown(bool processExit); }
 namespace world     { int buildWorld(int timeM); int buildTime(); int buildMission(); void tick(double now); void reset(); void labArea(float r, uint32_t flags); }
+namespace safecodes { int buildMenu(); void draw(double now); void reset(); }
 namespace freecam {
 int buildMenu();
 void tick(double now, float dt);

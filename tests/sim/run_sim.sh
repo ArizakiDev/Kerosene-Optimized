@@ -15,6 +15,8 @@ trap 'rm -f -- "$toast_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../toast_layout_test.cpp -o "$toast_test"
 "$toast_test"
 )
+# Safe Codes preserves original digits, including leading zeroes.
+g++ -std=c++17 -O1 -I../../src safe_codes_keypad_test.cpp -o safe_codes_keypad_test && ./safe_codes_keypad_test
 rm -rf run && mkdir -p run/mods/Kerosene && cp -r ../../data/* run/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run/" ./sim
 # Vehicle > Doors: sparse layouts, independent commands, stale selections and a missing native.
