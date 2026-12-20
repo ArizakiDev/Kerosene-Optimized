@@ -3,6 +3,8 @@
 > **Kerosene-Optimized** is a fork of [ACDevkit/Kerosene](https://github.com/ACDevkit/Kerosene) that tracks upstream and adds a few options of its own (Comfort and search, Quick Menu, Game Workouts, Radio with Spotify / Apple Music, No Crash Slow Motion and more). Its releases are at [Releases](https://github.com/ArizakiDev/Kerosene-Optimized/releases/latest).
 
 
+**English** | [Türkçe](README.tr.md)
+
 <p align="center">
   <img src="https://github.com/user-attachments/assets/eb4a60bf-39e7-4843-a749-6da4acd803c0" alt="Kerosene.gg" width="55%">
 </p>
