@@ -546,7 +546,7 @@ namespace KeroseneLauncher
             bool gameCheck = GameUpdateCheck();
             Toggle(g, ref y, "Kerosene's own update check in game", have ? "The note in the game when a new release is out (Settings > Advanced > Check for Updates). Written to settings.ini of each install." : "Install Kerosene first: this changes its settings.ini.", gameCheck, have, () => SetGameUpdateCheck(!gameCheck));
             y += 8;
-            Pill(g, new Rectangle(184, y, 200, 40), "Open Kerosene folder", "\uE8B7", false, have, OpenInstalled);
+            Pill(g, new Rectangle(184, y, 200, 40), "Open Kerosene folder", "\uE838", false, have, OpenInstalled);
             Pill(g, new Rectangle(396, y, 200, 40), "Launcher settings file", null, false, true, () => { SaveSettings(); Process.Start("explorer.exe", "/select,\"" + IniPath() + "\""); });
         }
 
