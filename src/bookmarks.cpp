@@ -130,6 +130,9 @@ void forgetLastSpot() {
     if (!g_undo.empty()) g_undo.pop_back();
 }
 
+// 0.14.1 (Maksim1235678901's pull request #205): a bookmark is a row with real numbers for its position, so a name that
+// starts with # ("#Pier") loads again; up to 0.14.0 every row starting with # was taken for a comment and dropped on
+// the next start. The header line has words there and is still skipped.
 static bool readNumber(const std::string& text, float& value) {
     const std::string field = util::trim(text);
     char* end = nullptr;

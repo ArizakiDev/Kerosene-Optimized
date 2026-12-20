@@ -1,5 +1,17 @@
+// Kerosene - Wardrobe Anywhere (0.14.1, EXP; Solilord's pull request #206, written with Codex's help as its author says).
+// Wardrobe > Wardrobe Anywhere opens the game's own wardrobe where you stand, as Jason or Lucia: its outfits and its
+// vehicle trunk storage, the same screen a safehouse wardrobe opens, with nothing of Kerosene's own in between. It finds
+// the story script's wardrobe controller in the script heap (the one story000 creates when the game loads, so it isn't
+// only near a safehouse: D-E-N-U's report on the PR), prepares its provider once if needed, and calls the game's script
+// function that starts a wardrobe session, on the story script's thread, with your position and your character.
+// Build-specific: Xbox Series 1.0.2.1 only (the script-call entry's bytes checked first); the offsets agree with
+// ViceHook's own patterns (script_call game+0x3DE1F10, young_space +0xABCE178, old_space +0xABCE1E8). Refused in a
+// vehicle, as a non-story ped, while a switch, death or loading screen blocks you, or with a session already open;
+// after an uncertain script call it stays off until the game restarts. No mission check is known: free roam only.
+// Windows (MSVC) only: it reads the TLS slots and guards the call with SEH, which the Linux simulator can't build.
 #include "kerosene.h"
 
+#if defined(_WIN32) && defined(_MSC_VER)
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -183,8 +195,9 @@ void open() {
         return util::notify("Wardrobe Anywhere: use Jason or Lucia on foot in free roam");
     // Reuse the existing, known-native guard for death, character switching, fading and vehicles.
     // No reliable mission-state check is known here; use this experimental action in free roam only.
-    if (game::npcSwitchBlocked())
-        return util::notify("Wardrobe Anywhere: wait until your character is ready");
+    // 0.14.1: says why (a loading screen, a switch...), as the Model Changer does, not only "wait"
+    if (const char* why = game::npcSwitchBlocked())
+        return util::notify("Wardrobe Anywhere: %s", i18n::tr(why).c_str());
     const auto character = uint32_t(PLAYER::VI_GET_PLAYER_CHARACTER_HASH(0));
     if (character != kJason && character != kLucia)
         return util::notify("Wardrobe Anywhere: use Jason or Lucia on foot in free roam");
@@ -238,3 +251,8 @@ void open() {
     ui::close();
 }
 }  // namespace nativeWardrobe
+#else
+namespace nativeWardrobe {
+void open() { util::notify("Wardrobe Anywhere: unsupported game build"); }  // the simulator
+}  // namespace nativeWardrobe
+#endif
