@@ -580,8 +580,9 @@ static void simMove() {
 // The wanted level (0.12.1, Clear Wanted Level, #85), only when a test turns it on (g_simWanted): a chase keeps the crime
 // (g_wCrime), so a level cleared comes back while the cap is above 0, as in game mid-chase (research/wanted/NOTES.md);
 // the police drop it once the cap has been 0 for half a second (Never Wanted on and off got to 0), unless g_wStubborn.
-static bool g_simWanted = false, g_wDisabled = false, g_wStubborn = false;
-static int g_wLevel = 0, g_wCrime = 0, g_wMax = 5;
+// The police pursuit behind the stars (Lock Wanted Level): its id while there are stars, and whether its evasion is off.
+static bool g_simWanted = false, g_wDisabled = false, g_wStubborn = false, g_wEvasionOff = false;
+static int g_wLevel = 0, g_wCrime = 0, g_wMax = 5, g_wPursuit = 7;
 static double g_wZeroSince = -1;
 static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c) {
     auto E = [&](size_t i) { return c.size() > i ? c[i] : 0; };
@@ -598,6 +599,8 @@ static bool simWantedNative(const std::string& n, const std::vector<uint64_t>& c
         if (g_wMax == 0 && g_wZeroSince >= 0 && g_simTime - g_wZeroSince >= 0.5 && !g_wStubborn) g_wCrime = 0;
     } else if (n == "_SET_DISABLE_PLAYER_WANTED_LEVEL") g_wDisabled = E(2) != 0;  // a ped is two cells
     else if (n == "VI_RAISE_PLAYER_WANTED_LEVEL") g_wLevel = std::max(g_wLevel, std::min(int(E(2)), g_wMax));
+    else if (n == "_0xC6083B9EAAA46238") g_ret[0] = uint64_t(int64_t(g_wLevel > 0 ? g_wPursuit : -1));  // (ped, law group, bool)
+    else if (n == "_0xA60F156AFF14261A") { if (int(E(0)) == g_wPursuit) g_wEvasionOff = E(1) == 0; }  // (pursuit, allowed)
     else return false;
     return true;
 }
@@ -1822,6 +1825,33 @@ static int heatRun() {
     CHECK(g_wMax == 5 && !g_wDisabled, "Turn Everything Off mid-hold: the cap is 5 again at once (cap %d)", g_wMax);
     frames(420);
     CHECK(g_wMax == 5, "and the press finishing afterwards leaves it at 5");
+
+    // Lock Wanted Level holds the chase the way the game's missions do: the pursuit's evasion off, the cap at the level.
+    printf("== Lock Wanted Level: the chase can't be lost or raised\n");
+    // the game's own moves: losing the police ends the pursuit unless its evasion is off; a crime raises up to the cap
+    auto loseThePolice = [] { if (!g_wEvasionOff) g_wLevel = g_wCrime = 0, ++g_wPursuit; };
+    auto commitCrime = [](int level) { g_wCrime = level; g_wLevel = std::max(g_wLevel, std::min(level, g_wMax)); };
+    auto toggleLock = [] { selectRow("Lock Wanted Level", 40); tap(VK_RETURN); frames(90); };
+    g_wLevel = g_wCrime = 3; g_wMax = 5;
+    const int pursuit = g_wPursuit;
+    const double t0 = g_simTime;
+    n0 = g_notes.size();
+    toggleLock();
+    CHECK(notedSince("Wanted level locked on 3", n0) && g_wEvasionOff && g_wMax == 3,
+          "locked at 3 stars: the pursuit's evasion off and the cap at 3 (cap %d)", g_wMax);
+    loseThePolice(); frames(90);
+    CHECK(g_wLevel == 3 && g_wPursuit == pursuit, "hiding from the police doesn't lose the stars (level %d)", g_wLevel);
+    commitCrime(5); frames(90);
+    CHECK(g_wLevel == 3, "a 5-star crime doesn't raise them (level %d)", g_wLevel);
+    CHECK(countCalls("CLEAR_PLAYER_WANTED_LEVEL", t0) == 0, "the stars are never cleared and raised again to hold them");
+    player::reset(); frames(1);
+    CHECK(!g_wEvasionOff && g_wMax == 5, "Turn Everything Off: evasion and the 5-star cap back at once (cap %d)", g_wMax);
+    frames(90);
+    CHECK(g_wEvasionOff && g_wMax == 3, "and held again while the switch stays on (cap %d)", g_wMax);
+    toggleLock();
+    CHECK(!g_wEvasionOff && g_wMax == 5, "unlocked: evasion and the 5-star cap back (cap %d)", g_wMax);
+    loseThePolice(); frames(90);
+    CHECK(g_wLevel == 0, "and the police can be lost again (level %d)", g_wLevel);
     g_simWanted = false;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
