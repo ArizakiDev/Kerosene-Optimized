@@ -76,96 +76,6 @@ namespace KeroseneLauncher
         public int Count;
     }
 
-    // Discord Rich Presence over Discord's local named pipe (discord-ipc-0..9). Needs an application ID (launcher.ini).
-    internal sealed class Rpc
-    {
-        NamedPipeClientStream pipe;
-        string id;
-        readonly object gate = new object();
-        readonly long start = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds;
-
-        public void Set(string clientId, string details, string state)
-        {
-            ThreadPool.QueueUserWorkItem(_ =>
-            {
-                lock (gate)
-                {
-                    try
-                    {
-                        if (pipe == null || !pipe.IsConnected || id != clientId) { CloseNow(); if (!Connect(clientId)) return; }
-                        var act = new Dictionary<string, object>();
-                        act["details"] = details;
-                        act["state"] = state;
-                        act["timestamps"] = new Dictionary<string, object> { { "start", start } };
-                        var args = new Dictionary<string, object> { { "pid", Process.GetCurrentProcess().Id }, { "activity", act } };
-                        var msg = new Dictionary<string, object> { { "cmd", "SET_ACTIVITY" }, { "args", args }, { "nonce", Guid.NewGuid().ToString() } };
-                        Send(1, new JavaScriptSerializer().Serialize(msg));
-                        ReadFrame();
-                    }
-                    catch { CloseNow(); }
-                }
-            });
-        }
-
-        bool Connect(string clientId)
-        {
-            for (int i = 0; i < 10; ++i)
-            {
-                try
-                {
-                    var p = new NamedPipeClientStream(".", "discord-ipc-" + i, PipeDirection.InOut, PipeOptions.None);
-                    p.Connect(250);
-                    pipe = p;
-                    id = clientId;
-                    Send(0, "{\"v\":1,\"client_id\":\"" + clientId + "\"}");
-                    ReadFrame();
-                    return true;
-                }
-                catch { CloseNow(); }
-            }
-            return false;
-        }
-
-        void Send(int op, string json)
-        {
-            byte[] body = Encoding.UTF8.GetBytes(json);
-            byte[] head = new byte[8];
-            BitConverter.GetBytes(op).CopyTo(head, 0);
-            BitConverter.GetBytes(body.Length).CopyTo(head, 4);
-            pipe.Write(head, 0, 8);
-            pipe.Write(body, 0, body.Length);
-            pipe.Flush();
-        }
-
-        void ReadFrame()
-        {
-            byte[] head = new byte[8];
-            ReadAll(head);
-            int len = BitConverter.ToInt32(head, 4);
-            if (len < 0 || len > 65536) throw new IOException("bad frame");
-            ReadAll(new byte[len]);
-        }
-
-        void ReadAll(byte[] buf)
-        {
-            int got = 0;
-            while (got < buf.Length)
-            {
-                int n = pipe.Read(buf, got, buf.Length - got);
-                if (n <= 0) throw new IOException("closed");
-                got += n;
-            }
-        }
-
-        void CloseNow()
-        {
-            try { if (pipe != null) pipe.Dispose(); } catch { }
-            pipe = null;
-        }
-
-        public void Close() { lock (gate) CloseNow(); }
-    }
-
     internal enum PageId { Home, Releases, Settings, About }
 
     internal sealed class MainForm : Form
@@ -220,12 +130,10 @@ namespace KeroseneLauncher
         volatile bool busy;
         bool autoDone;
 
-        bool optCheckStart = true, optAutoInstall = false, optCloseAfter = false, optName = true, optDiscord = true, optXmas = true;
-        string discordId = "";
+        bool optCheckStart = true, optAutoInstall = false, optCloseAfter = false, optName = true, optXmas = true;
         static string lang = "en";
         int noteKind; string noteA = "", noteB = "";
         int setScroll;
-        readonly Rpc rpc = new Rpc();
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer();
         float[][] flakes;   // x, y, size, speed, phase
         readonly Random rnd = new Random();
@@ -262,10 +170,10 @@ namespace KeroseneLauncher
             tick.Interval = 50;
             tick.Tick += (s, e) => { if (optXmas && WindowState != FormWindowState.Minimized) { Step(0.05f); Invalidate(); } };
             tick.Start();
-            FormClosed += (s, e) => rpc.Close();
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
             LoadSettings();
-            Load += (s, e) => { ShowInstalled(); StartUp(); Presence(); };
+            Load += (s, e) => { ShowInstalled(); StartUp(); };
         }
 
         static string PickFont()
@@ -309,8 +217,6 @@ namespace KeroseneLauncher
                         case "close_after_install": optCloseAfter = v == "1"; break;
                         case "show_name": optName = v != "0"; break;
                         case "language": lang = v; break;
-                        case "discord": optDiscord = v != "0"; break;
-                        case "discord_client_id": discordId = v; break;
                         case "christmas": optXmas = v != "0"; break;
                         case "layer": for (int i = 0; i < Layers.Length; ++i) if (Layers[i].Name == v) layerIndex = i; break;
                         case "folder": if (v.Length > 0 && Directory.Exists(v)) folder = v; break;
@@ -328,7 +234,7 @@ namespace KeroseneLauncher
                 Directory.CreateDirectory(DataDir());
                 File.WriteAllText(IniPath(),
                     "check_on_start=" + (optCheckStart ? 1 : 0) + "\r\nauto_install=" + (optAutoInstall ? 1 : 0) +
-                    "\r\nclose_after_install=" + (optCloseAfter ? 1 : 0) + "\r\nshow_name=" + (optName ? 1 : 0) + "\r\nlanguage=" + lang + "\r\ndiscord=" + (optDiscord ? 1 : 0) + "\r\ndiscord_client_id=" + discordId + "\r\nchristmas=" + (optXmas ? 1 : 0) +
+                    "\r\nclose_after_install=" + (optCloseAfter ? 1 : 0) + "\r\nshow_name=" + (optName ? 1 : 0) + "\r\nlanguage=" + lang + "\r\nchristmas=" + (optXmas ? 1 : 0) +
                     "\r\nlayer=" + Layers[layerIndex].Name + "\r\nfolder=" + folder + "\r\n");
             }
             catch { }
@@ -629,9 +535,6 @@ namespace KeroseneLauncher
             new[] { "Kerosene's own update check in game", "V\u00e9rification de mise \u00e0 jour de Kerosene en jeu", "Comprobaci\u00f3n de actualizaci\u00f3n de Kerosene en el juego", "Kerosenes eigene Update-Pr\u00fcfung im Spiel", "Verifica\u00e7\u00e3o de atualiza\u00e7\u00e3o do Kerosene no jogo" },
             new[] { "The note in the game when a new release is out. Written to settings.ini of each install.", "La note en jeu quand une version sort. \u00c9crit dans settings.ini de chaque installation.", "El aviso en el juego cuando sale una versi\u00f3n. Se escribe en settings.ini de cada instalaci\u00f3n.", "Der Hinweis im Spiel bei neuer Version. Steht in settings.ini jeder Installation.", "O aviso no jogo quando sai uma vers\u00e3o. Gravado no settings.ini de cada instala\u00e7\u00e3o." },
             new[] { "Install Kerosene first: this changes its settings.ini.", "Installe d'abord Kerosene : cela modifie son settings.ini.", "Instala Kerosene primero: esto cambia su settings.ini.", "Installiere zuerst Kerosene: das \u00e4ndert dessen settings.ini.", "Instale o Kerosene primeiro: isso muda o settings.ini." },
-            new[] { "Discord Rich Presence", "Discord Rich Presence", "Discord Rich Presence", "Discord Rich Presence", "Discord Rich Presence" },
-            new[] { "Shows on your Discord profile that you use Kerosene.", "Montre sur ton profil Discord que tu utilises Kerosene.", "Muestra en tu perfil de Discord que usas Kerosene.", "Zeigt in deinem Discord-Profil, dass du Kerosene nutzt.", "Mostra no seu perfil do Discord que voc\u00ea usa o Kerosene." },
-            new[] { "Needs a Discord application ID: put discord_client_id=... in launcher.ini.", "Il faut un ID d'application Discord : mets discord_client_id=... dans launcher.ini.", "Necesita un ID de aplicaci\u00f3n de Discord: pon discord_client_id=... en launcher.ini.", "Braucht eine Discord-Anwendungs-ID: discord_client_id=... in launcher.ini.", "Precisa de um ID de aplicativo do Discord: p\u00f5e discord_client_id=... no launcher.ini." },
             new[] { "Christmas decorations", "D\u00e9corations de No\u00ebl", "Decoraciones de Navidad", "Weihnachtsdekoration", "Decora\u00e7\u00f5es de Natal" },
             new[] { "Snow, lights and a candy cane, like the menu's holiday theme.", "Neige, guirlandes et sucre d'orge, comme le th\u00e8me de No\u00ebl du menu.", "Nieve, luces y un bast\u00f3n de caramelo, como el tema navide\u00f1o del men\u00fa.", "Schnee, Lichter und eine Zuckerstange, wie das Weihnachtsthema des Men\u00fcs.", "Neve, luzes e uma bengala doce, como o tema de Natal do menu." },
             new[] { "Language", "Langue", "Idioma", "Sprache", "Idioma" },
@@ -717,16 +620,6 @@ namespace KeroseneLauncher
             foreach (float[] f in flakes)
                 using (var b = new SolidBrush(Color.FromArgb(70 + (int)(f[2] * 30), 255, 255, 255)))
                     g.FillEllipse(b, f[0], f[1], f[2], f[2]);
-        }
-
-        // ---- Discord Rich Presence ----
-
-        void Presence()
-        {
-            if (!optDiscord || discordId.Length == 0) return;
-            string details = busy ? "Installing Kerosene" : "In the launcher";
-            string state = installed != null ? "Installed: " + installed : "Not installed yet";
-            rpc.Set(discordId, details, state);
         }
 
         void Browse()
@@ -847,8 +740,7 @@ namespace KeroseneLauncher
             const int step = 60;
             bool have = InstalledFolders().Count > 0;
             bool gameCheck = GameUpdateCheck();
-            bool rpcOk = discordId.Length > 0;
-            int total = 7 * step + 64 + 56;
+            int total = 6 * step + 64 + 56;
             int maxScroll = Math.Max(0, total - area.Height + 8);
             setScroll = Math.Max(0, Math.Min(setScroll, maxScroll));
             g.SetClip(area);
@@ -858,7 +750,6 @@ namespace KeroseneLauncher
             Toggle(g, ref y, "Close the launcher after installing", "Handy when you start the game right after.", optCloseAfter, true, () => { optCloseAfter = !optCloseAfter; SaveSettings(); Invalidate(); });
             Toggle(g, ref y, "Greet me by my Windows name", "Home says Hi with the name of your Windows account. Off: just Welcome.", optName, true, () => { optName = !optName; SaveSettings(); Invalidate(); });
             Toggle(g, ref y, "Kerosene's own update check in game", have ? "The note in the game when a new release is out. Written to settings.ini of each install." : "Install Kerosene first: this changes its settings.ini.", gameCheck, have, () => SetGameUpdateCheck(!gameCheck));
-            Toggle(g, ref y, "Discord Rich Presence", rpcOk ? "Shows on your Discord profile that you use Kerosene." : "Needs a Discord application ID: put discord_client_id=... in launcher.ini.", optDiscord && rpcOk, rpcOk, () => { optDiscord = !optDiscord; SaveSettings(); if (optDiscord) Presence(); else rpc.Close(); Invalidate(); });
             Toggle(g, ref y, "Christmas decorations", "Snow, lights and a candy cane, like the menu's holiday theme.", optXmas, true, () => { optXmas = !optXmas; SaveSettings(); Invalidate(); });
             // language
             var row = new Rectangle(184, y, 682, 56);
@@ -870,7 +761,7 @@ namespace KeroseneLauncher
                 int idx = i;
                 var chip = new Rectangle(lx, row.Y + 12, 96, 32);
                 bool inside = chip.Y >= area.Y && chip.Bottom <= area.Bottom;
-                Hot h = Reg(chip, () => { lang = LangCodes[idx]; SaveSettings(); Presence(); Invalidate(); }, inside);
+                Hot h = Reg(chip, () => { lang = LangCodes[idx]; SaveSettings(); Invalidate(); }, inside);
                 if (LangCodes[i] == lang) FillGrad(g, chip, 16, Pal.Violet, Pal.Pink, 0f);
                 else Fill(g, chip, 16, h.Hover && inside ? Color.FromArgb(0x33, 0x28, 0x55) : Pal.Field);
                 using (var f = F(9.5f, FontStyle.Bold)) StrIn(g, LangNames[i], f, Color.White, chip, StringAlignment.Center, StringAlignment.Center);
@@ -1250,7 +1141,6 @@ namespace KeroseneLauncher
             }
             modal = true; modalDone = false; modalOk = false; progress = 0;
             modalTitle = "Installing Kerosene " + rel.Version.Replace("-alpha", "");
-            Presence();
             log.Text = "";
             log.Visible = true;
             if (zipName == null)
@@ -1328,7 +1218,6 @@ namespace KeroseneLauncher
                     {
                         modalDone = true; modalOk = ok;
                         modalLine = ok ? "Installed." : "It didn't finish: read the lines below.";
-                        Presence();
                         progress = ok ? 100 : -1;
                         selected = null;
                         ShowInstalled();
