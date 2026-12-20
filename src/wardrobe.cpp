@@ -168,7 +168,7 @@ bool g_ownedOnly = false, g_allGenders = false;  // 0.10.0: the whole catalog by
 // Clothes Only (Syarx): outfits saved while it's on hold clothing and accessories only, and while it's on, wearing any
 // saved outfit changes only those (see clothesOnly() below). Kept in outfits.ini (option.clothes_only).
 bool g_clothesOnly = false, g_clothesOnlyRead = false;
-int g_catMenu = -1, g_cat = 0, g_wearingMenu = -1, g_outfitsMenu = -1, g_storySave = -1, g_storyDelete = -1;
+int g_catMenu = -1, g_cat = 0, g_wearingMenu = -1, g_outfitsMenu = -1, g_storySave = -1, g_storyDelete = -1, g_storyRename = -1;
 Contents g_c;                  // the last wardrobe read
 bool g_cOk = false;
 // Stay Undressed (0.9.2): the game dresses the character again when it rebuilds the look (walking into a safe house or
@@ -448,6 +448,10 @@ void saveOutfits(const util::Ini& ini) {
                               "# =item:category[:key] every piece worn when it was saved (0.11.0, put back 1:1); count.* how many slots\n"
                               "# only:clothes: saved with Clothes Only (clothing and accessories only); option.clothes_only: that switch\n");
 }
+
+// 0.14.17 (#319): a saved outfit can carry a name of your own, kept next to it in outfits.ini as <key>_name
+// (jason_3_name = Night out). The menus show it in place of "Outfit 3".
+std::string outfitName(const util::Ini& ini, const std::string& key) { return ini.get(key + "_name"); }
 
 // ---- Clothes Only (Syarx) --------------------------------------------------------------------------------------------
 // Why an outfit brought back more than clothes: its 1:1 list (0.11.0, everyPiece) is every piece of the look, so hair,
@@ -5725,6 +5729,7 @@ int buildMenu() {
     g_outfitsMenu = ui::create("Outfits", "wardrobe_outfits");
     g_storySave = ui::create("Save Current As", "wardrobe_outfits_save");
     g_storyDelete = ui::create("Delete an Outfit", "wardrobe_outfits_delete");
+    g_storyRename = ui::create("Rename an Outfit", "wardrobe_outfits_rename");  // 0.14.17 (#319)
     buildLiveMenus();
     buildLayersMenu();  // 0.12.1, Syarx's #66
     const int shape = bodyshape::buildMenu();  // 0.10.0: Jason's and Lucia's body, face, fit and bounce
@@ -6000,7 +6005,8 @@ m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own,
             const std::string key = util::fmt("%s_%d", who.c_str(), s), cur = ini.get(key);
             if (cur.empty()) continue;
             ++saved;
-            m.action(util::fmt("Wear Outfit %d", s), "Change into this saved outfit.", [cur, s] { applyList(cur, util::fmt("outfit %d", s)); })
+            const std::string given = outfitName(ini, key);
+            m.action(given.empty() ? util::fmt("Wear Outfit %d", s) : given, "Change into this saved outfit.", [cur, s] { applyList(cur, util::fmt("outfit %d", s)); })
                 .val([cur] { return storyValue(cur); });
         }
         if (!saved)
@@ -6024,6 +6030,7 @@ m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own,
         addClothesOnlyRow(m);
         m.link("Save Current As...", g_storySave, i18n::tr("Save what the character wears, every piece exact (a worn "
                                                            "look too), in one of their outfit slots."));
+        m.link("Rename an Outfit...", g_storyRename, i18n::tr("Give one of the character's saved outfits a name of your own."));
         m.link("Delete an Outfit...", g_storyDelete, i18n::tr("Empty one of the character's outfit slots."));
         addSlotsRow(m, who);
     };
@@ -6036,7 +6043,8 @@ m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own,
         const int mine = slotCount(ini, who);
         for (int s = 1; s <= mine; ++s) {
             const std::string key = util::fmt("%s_%d", who.c_str(), s), cur = ini.get(key);
-            m.action(util::fmt("Save Current As Outfit %d", s), "Remember everything the character is wearing now.", [key, s] {
+            const std::string givenName = outfitName(ini, key);
+            m.action(givenName.empty() ? util::fmt("Save Current As Outfit %d", s) : util::fmt(i18n::tr("Save Current As %s").c_str(), givenName.c_str()), "Remember everything the character is wearing now.", [key, s] {
                 if (!reload()) return util::notify("Wardrobe unavailable");
                 const std::string list = storySaveList(clothesOnly());
                 util::Ini in2;
@@ -6050,6 +6058,32 @@ m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own,
         }
         addSlotsRow(m, who);
     };
+    ui::get(g_storyRename).rebuild = [](ui::Menu& m) {
+        reload();
+        header(m);
+        util::Ini ini;
+        ini.load(outfitsPath());
+        const std::string who = whoMale() ? "jason" : "lucia";
+        int listed = 0;
+        for (int s = 1, mine = slotCount(ini, who); s <= mine; ++s) {
+            const std::string key = util::fmt("%s_%d", who.c_str(), s);
+            if (ini.get(key).empty()) continue;
+            ++listed;
+            const std::string given = outfitName(ini, key);
+            m.action(given.empty() ? util::fmt(i18n::tr("Outfit %d").c_str(), s) : given,
+                     i18n::tr("Type a new name. Leave it empty to go back to the number."), [key, given] {
+                         ui::textInput(i18n::tr("New name:"), given, [key](const std::string& typed) {
+                             util::Ini in2;
+                             in2.load(outfitsPath());
+                             if (in2.get(key).empty()) return;
+                             in2.set(key + "_name", util::trim(typed).substr(0, 40));
+                             saveOutfits(in2);
+                             ui::refresh();
+                         });
+                     });
+        }
+        if (!listed) m.info("Outfits", "No saved outfits.", [] { return std::string("0"); });
+    };
     ui::get(g_storyDelete).rebuild = [](ui::Menu& m) {
         reload();
         header(m);
@@ -6061,10 +6095,12 @@ m.action("Add All to Wardrobe", "Every catalog piece this character doesn't own,
             const std::string key = util::fmt("%s_%d", who.c_str(), s);
             if (ini.get(key).empty()) continue;
             ++listed;
-            m.action(util::fmt(i18n::tr("Delete Outfit %d").c_str(), s), i18n::tr("Empty this slot."), [key, s] {
+            const std::string given = outfitName(ini, key);
+            m.action(given.empty() ? util::fmt(i18n::tr("Delete Outfit %d").c_str(), s) : util::fmt(i18n::tr("Delete %s").c_str(), given.c_str()), i18n::tr("Empty this slot."), [key, s] {
                 util::Ini in2;
                 in2.load(outfitsPath());
                 in2.set(key, "");
+                in2.set(key + "_name", "");
                 saveOutfits(in2);
                 util::notify(i18n::tr("Outfit %d deleted").c_str(), s);
                 ui::refresh();

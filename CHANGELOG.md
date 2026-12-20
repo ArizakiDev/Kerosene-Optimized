@@ -6,6 +6,17 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
 
+## 0.14.17-alpha (2026-12-20)
+
+**Outfit names, Heal Guards, and what the open issues allowed.**
+
+Added
+- **Rename an Outfit** (Wardrobe > Outfits): give Jason's and Lucia's saved outfits a name of your own instead of "Outfit 3"; the name shows on the Wear, Save and Delete pages (asked for in #319).
+- **Heal Guards** (Bodyguards): every living guard back to full health (asked for in #299).
+
+Changed
+- **Always Clean** is marked new in this version (it came with 0.14.16, asked for in #358).
+
 ## 0.14.16-alpha (2026-12-20)
 
 **ViceHook 0.27.1, and Always Clean.**
