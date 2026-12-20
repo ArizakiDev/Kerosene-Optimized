@@ -1349,7 +1349,7 @@ int buildMenu(int wardrobeM, int modelChangerM, int animsM) {
         .toggle("Auto Heal", &S.autoHeal, "Your health goes back to full whenever it falls under the level below. Unlike God Mode you can still be hurt and "
                 "you still see the damage, you just recover at once. It never revives a dead character.")
         .integer("Auto Heal Below", &S.autoHealBelow, 10, 90, 10, "%d%%", "The health level, as a percentage of your maximum, under which Auto Heal steps in.")
-        .toggle("Always Clean", &S.alwaysClean, "Blood and dirt are wiped off your character as they appear.").markNew("0.14.16")
+        .toggle("Always Clean", &S.alwaysClean, "Blood and dirt are wiped off your character as they appear.").markNew("0.14.17")
         .toggle("Armour Never Drops", &S.keepArmour, "While you wear armour, it's topped back up to full twice a second, so it never "
                 "runs out. It doesn't put a vest on you: use Armour Vest first.")
         .markNew("0.11.1")
