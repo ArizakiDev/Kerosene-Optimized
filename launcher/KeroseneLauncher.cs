@@ -168,7 +168,7 @@ namespace KeroseneLauncher
             flakes = new float[70][];
             for (int i = 0; i < flakes.Length; ++i) flakes[i] = new float[] { rnd.Next(W), rnd.Next(H), 1.5f + (float)rnd.NextDouble() * 2.5f, 14 + (float)rnd.NextDouble() * 26, (float)rnd.NextDouble() * 6.28f };
             tick.Interval = 50;
-            tick.Tick += (s, e) => { if (optXmas && WindowState != FormWindowState.Minimized) { Step(0.05f); Invalidate(); } };
+            tick.Tick += (s, e) => { if ((optXmas || busy) && WindowState != FormWindowState.Minimized) { Step(0.05f); Invalidate(); } };
             tick.Start();
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
 
@@ -894,6 +894,15 @@ namespace KeroseneLauncher
             using (var f = F(9f)) StrIn(g, modalLine, f, modalDone ? (modalOk ? Pal.Good : Pal.Bad) : Pal.Dim, new Rectangle(262, 160, 376, 22), StringAlignment.Near, StringAlignment.Center);
             Fill(g, new Rectangle(262, 192, 376, 10), 5, Pal.Field);
             if (progress >= 0) FillGrad(g, new Rectangle(262, 192, Math.Max(10, 376 * progress / 100), 10), 5, Pal.Violet, Pal.Pink, 0f);
+            else if (progress == -2)
+            {
+                // installing: a sweeping segment, so it's clear the installer is still working
+                int seg = 120, x = 262 + (int)((376 - seg) * (0.5 + 0.5 * Math.Sin(clock * 3.0)));
+                var old = g.Clip;
+                using (var path = Round(new Rectangle(262, 192, 376, 10), 5)) g.SetClip(path, CombineMode.Intersect);
+                FillGrad(g, new Rectangle(x, 192, seg, 10), 5, Pal.Violet, Pal.Pink, 0f);
+                g.Clip = old;
+            }
             Fill(g, new Rectangle(262, 222, 376, 172), 12, Pal.Field);
             if (modalDone)
             {
@@ -1180,7 +1189,7 @@ namespace KeroseneLauncher
                             throw new Exception("the download doesn't match the SHA-256 list: nothing was installed");
                         Log("SHA-256 checked.");
                     }
-                    UI(() => { modalLine = "Installing..."; progress = 100; Invalidate(); });
+                    UI(() => { modalLine = "Installing..."; progress = -2; Invalidate(); });
                     string dir = Path.Combine(work, "x");
                     Log("Unpacking...");
                     ZipFile.ExtractToDirectory(zip, dir);
