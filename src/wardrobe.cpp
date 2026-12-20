@@ -1000,6 +1000,16 @@ bool ensureOwned(uint32_t id) {
     if (owned(id)) return true;
     std::string why;
     g_given.insert(id);
+    {  // the game's purchase transaction without a price first (wallet::addItems): the give task below is refused for
+        // pieces outside the shops (an NPC hair piece such as A187DEC1, #327), so they wouldn't stay after a load
+        int kept = 0, refused = 0;
+        if (wallet::addItems(storyPed(), &id, 1, &kept, &refused) == 0)
+            for (int i = 0; i < 20; ++i) {
+                WAIT(i ? 50 : 0);
+                reload();
+                if (owned(id)) return true;
+            }
+    }
     const bool ok = vspawn::giveItem(storyPed(), id, 1, &why);
     for (int i = 0; i < 20; ++i) {
         WAIT(i ? 50 : 0);
