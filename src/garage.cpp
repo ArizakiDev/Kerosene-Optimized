@@ -38,7 +38,8 @@ void setSpot() {
     util::Ini ini;
     ini.load(spotPath());
     ini.set("spot", util::fmt("%.2f|%.2f|%.2f|%.2f", kSpotX, kSpotY, kSpotZ, kSpotHeading));
-    ini.save(spotPath(), "# Garage Edition's spot: x|y|z|heading (Set Garage Spot Here)\n");
+    if (!ini.save(spotPath(), "# Garage Edition's spot: x|y|z|heading (Set Garage Spot Here)\n"))  // CodeRabbit, #377
+        return util::notify("%s", i18n::tr("Garage spot set for now, but garage.ini couldn't be written: it won't be kept after a restart").c_str());
     util::notify("%s", i18n::tr("Garage spot set here: Enter the Garage brings you to it").c_str());
 }
 
@@ -60,11 +61,12 @@ int g_page = -1;
 float units(float deg) { return game::rotIsDegrees() ? deg : deg * 0.01745329252f; }
 float halfTurn() { return game::rotIsDegrees() ? 180.f : 3.14159265f; }
 
-void camOff() {
+// handoff: another camera (the Spawner's preview stage) has taken over: only ours goes, script cameras stay rendered
+void camOff(bool handoff = false) {
     if (g_cam >= 0) {
         CAM::SET_CAM_ACTIVE(g_cam, FALSE);
         CAM::DESTROY_CAM(g_cam, FALSE);
-        CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
+        if (!handoff) CAM::RENDER_SCRIPT_CAMS(FALSE, FALSE, 0, TRUE, FALSE, 0);
     }
     g_cam = -1;
 }
@@ -82,7 +84,8 @@ void camTick(double now) {
     static double last = now;
     const float dt = float(std::min(0.1, now - last));
     last = now;
-    if (!game::exists(g_car) || freecam::active() || stage::showing()) { camOff(); return; }  // the Spawner's preview has its own
+    // the Spawner's preview and Freecam have their own camera: ours steps aside without switching theirs off (CodeRabbit, #377)
+    if (!game::exists(g_car) || freecam::active() || stage::showing()) { camOff(freecam::active() || stage::showing()); return; }
     if (ui::keyDown('Q')) g_turn -= dt * 90.f;
     if (ui::keyDown('E')) g_turn += dt * 90.f;
     if (ui::keyDown('Z')) g_zoom = std::min(1.8f, g_zoom + dt * 0.8f);
@@ -115,6 +118,7 @@ void camTick(double now) {
 }
 void end(bool sayIt) {
     if (!g_on) return;
+    vshop::previewEnd();  // a part rested on and not selected goes back before the car is let go (CodeRabbit, #377)
     g_on = false;
     camOff();
     if (game::exists(game::me())) ENTITY::SET_ENTITY_VISIBLE(game::me(), TRUE);  // you show again
@@ -122,7 +126,18 @@ void end(bool sayIt) {
     if (sayIt) util::notify("%s", i18n::tr("Left the garage: drive off").c_str());
     ui::refresh();
 }
+// Kerosene unloaded in the garage (Insert, Unload Kerosene): the car let go, you shown, the camera off, without waiting
+// (the new copy knows nothing of the garage, and its ticks never clean up after this one: CodeRabbit, #377)
+void unloadNow() {
+    if (!g_on) return;
+    g_on = false;
+    camOff();
+    if (game::exists(game::me())) ENTITY::SET_ENTITY_VISIBLE(game::me(), TRUE);
+    if (game::exists(g_car)) ENTITY::FREEZE_ENTITY_POSITION(g_car, FALSE);
+}
 void enter() {
+    static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);
+    (void)s_unloadHandler;
     if (g_on) return util::notify("%s", i18n::tr("You're in the garage").c_str());
     loadSpot();
     if (!g_haveSpot) return util::notify("%s", i18n::tr("No garage spot yet: go to a quiet, well lit place and select Set Garage Spot Here").c_str());
@@ -175,6 +190,8 @@ void driveOut() {
 }  // namespace
 
 bool active() { return g_on; }
+// The car you arrived in, while the garage is open: the Spawner's Despawn Previous leaves it (it waits beside the spot)
+Vehicle arrivalCar() { return g_on ? g_cameWith : Vehicle{}; }
 
 void tick(double now) {
     if (!g_on) return;

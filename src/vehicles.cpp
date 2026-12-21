@@ -600,8 +600,11 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
     prune();
     const Footprint fp = footprint(key);
     const Vehicle cur = game::vehicle();
-    const bool inOld = g_despawnPrev && ours(cur);  // the car you sit in is one that has to go
-    const bool seat = g_spawnInside || inOld;
+    // Garage Edition (CodeRabbit, #377): the car you arrived in stays (it waits beside the spot), and a car chosen there
+    // always seats you, so it takes the spot whatever Spawn Inside and Despawn Previous say
+    const Vehicle arrived = garage::arrivalCar();
+    const bool inOld = g_despawnPrev && ours(cur) && !(arrived.valid() && cur == arrived);  // the car you sit in is one that has to go
+    const bool seat = g_spawnInside || inOld || garage::active();
     const float speed = cur.valid() ? ENTITY::GET_ENTITY_SPEED(cur) : 0.f;
 
     // 1. Room first: spawned vehicles you aren't in.
@@ -615,6 +618,7 @@ void spawnNow(uint64_t key, const std::string& label0, const std::string& setup,
             for (const Vehicle& v : g_spawned)
                 if (int(keep) >= g_limit && v != cur) { drop.push_back(v); --keep; }
         }
+        if (arrived.valid()) drop.erase(std::remove(drop.begin(), drop.end(), arrived), drop.end());
         const std::vector<Vehicle> left = removeNow(drop);
         g_spawned.erase(std::remove_if(g_spawned.begin(), g_spawned.end(), [&](const Vehicle& v) {
             const bool gone = std::find(drop.begin(), drop.end(), v) != drop.end() && std::find(left.begin(), left.end(), v) == left.end();

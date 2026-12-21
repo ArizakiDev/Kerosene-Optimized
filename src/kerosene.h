@@ -300,6 +300,7 @@ void tick(double now);
 namespace vshop {
 int buildMenu();   // Vehicle > Mod Shop
 int wheelsMenu();  // Vehicle > Wheels & Tires
+void previewEnd(); // Garage Edition ending: a part rested on and not selected goes back to what the slot had
 void tick(double now);
 std::string slotName(uint32_t slot);
 std::string partName(uint32_t item);
@@ -325,6 +326,7 @@ namespace garage {
 int buildMenu();
 void tick(double now);
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 }  // namespace garage
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
@@ -429,6 +431,7 @@ void stop();
 void reset();  // Turn Everything Off, Unload: stopped, quietly
 void toggle();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
 // Spawner previews (stage.cpp): 1 vehicle, 2 ped; watch() a list page so leaving it ends the preview
@@ -568,6 +571,7 @@ int buildMenu();
 void tick(double now, float dt);
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void setActive(bool on);
 void ghost(bool on);
 bool ghostOn();
@@ -581,6 +585,7 @@ int buildMenu();
 void tick(double now, float dt);  // after freecam::tick
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void off();                       // leave Spooner Mode now
 void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
@@ -593,6 +598,7 @@ void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows 
 void tick(double now, float dt);
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
