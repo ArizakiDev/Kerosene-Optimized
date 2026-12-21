@@ -6678,6 +6678,10 @@ void drawMenu() {
 }
 }  // namespace
 
+void setToggle(Item& it, bool on) {
+    if (it.type == Type::Toggle && it.b && *it.b != on) adjust(it, +1);
+}
+
 // The ScooterBros card (0.14.2, Daniel210191's #257): the menu's card in the same theme, apart from the menu's selection
 // and its last picture. On the left, its edge level with the game's minimap inset (62 px of 3840), centred a little above
 // the middle of the screen so the minimap stays clear. Only while the menu is closed and gone.
