@@ -6,6 +6,9 @@
 #include <fstream>
 #include "drivetrain.h"
 #include "surface_grip.h"
+#include "workshop.h"
+
+#include <ctime>
 
 extern bool g_unloaded;  // main.cpp
 
@@ -14,6 +17,220 @@ namespace {
 std::wstring path() { return util::dataDir() + L"settings.ini"; }
 int g_waiting = -1;  // the hotkey waiting for a key press (Settings > Hotkeys), or -1
 int g_languageChoice = 0;
+
+// Read the last maxBytes of a log file without failing if another module has it open for writing.
+std::string readLogTail(const std::wstring& filePath, size_t maxBytes, bool* found) {
+    if (found) *found = false;
+#if defined(_WIN32) && defined(_MSC_VER)
+    HANDLE h = CreateFileW(filePath.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return {};
+    if (found) *found = true;
+    LARGE_INTEGER sz{};
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart <= 0) {
+        CloseHandle(h);
+        return {};
+    }
+    const uint64_t total = static_cast<uint64_t>(sz.QuadPart);
+    const bool truncated = total > maxBytes;
+    const uint64_t toRead = truncated ? maxBytes : total;
+    if (truncated) {
+        LARGE_INTEGER off{};
+        off.QuadPart = static_cast<LONGLONG>(total - toRead);
+        SetFilePointerEx(h, off, nullptr, FILE_BEGIN);
+    }
+    std::string buf(static_cast<size_t>(toRead), '\0');
+    DWORD got = 0;
+    if (!ReadFile(h, &buf[0], static_cast<DWORD>(toRead), &got, nullptr)) {
+        CloseHandle(h);
+        return {};
+    }
+    CloseHandle(h);
+    buf.resize(got);
+    if (truncated) {
+        const size_t nl = buf.find('\n');
+        if (nl != std::string::npos && nl + 1 < buf.size()) buf.erase(0, nl + 1);
+        return util::fmt("... (truncated: showing last %zu KB of %llu KB)\n", buf.size() / 1024,
+                         static_cast<unsigned long long>(total / 1024)) + buf;
+    }
+    return buf;
+#else
+    FILE* f = _wfopen(filePath.c_str(), L"rb");
+    if (!f) return {};
+    if (found) *found = true;
+    fseek(f, 0, SEEK_END);
+    const long total = ftell(f);
+    if (total <= 0) {
+        fclose(f);
+        return {};
+    }
+    const bool truncated = static_cast<size_t>(total) > maxBytes;
+    const size_t toRead = truncated ? maxBytes : static_cast<size_t>(total);
+    if (truncated) fseek(f, total - static_cast<long>(toRead), SEEK_SET);
+    else fseek(f, 0, SEEK_SET);
+    std::string buf(toRead, '\0');
+    buf.resize(fread(&buf[0], 1, toRead, f));
+    fclose(f);
+    return buf;
+#endif
+}
+
+// Resolve the active Windows Desktop (via dynamic SHGetKnownFolderPath so we need no static shell32/ole32 link),
+// falling back to %USERPROFILE%\Desktop, %OneDrive%\Desktop, or mods\Kerosene\.
+std::wstring diagnosticExportDir(bool* isDesktop) {
+    if (isDesktop) *isDesktop = false;
+#if defined(_WIN32) && defined(_MSC_VER)
+    auto dirExists = [](const std::wstring& d) {
+        const DWORD a = GetFileAttributesW(d.c_str());
+        return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    };
+    struct RawGuid { uint32_t d1; uint16_t d2, d3; uint8_t d4[8]; };
+    static const RawGuid kFolderDesktop = {0xB4BFCC3Au, 0xDB2Cu, 0x424Cu, {0xB0, 0x29, 0x7F, 0xE9, 0x9A, 0x87, 0xC6, 0x41}};
+    using GetKnownFn = long(WINAPI*)(const RawGuid*, DWORD, HANDLE, wchar_t**);
+    using FreeFn = void(WINAPI*)(void*);
+    HMODULE sh = LoadLibraryW(L"shell32.dll");
+    HMODULE ole = LoadLibraryW(L"ole32.dll");
+    if (sh && ole) {
+        auto getKnown = reinterpret_cast<GetKnownFn>(reinterpret_cast<void*>(GetProcAddress(sh, "SHGetKnownFolderPath")));
+        auto freeMem = reinterpret_cast<FreeFn>(reinterpret_cast<void*>(GetProcAddress(ole, "CoTaskMemFree")));
+        if (getKnown && freeMem) {
+            wchar_t* raw = nullptr;
+            if (getKnown(&kFolderDesktop, 0, nullptr, &raw) >= 0 && raw && *raw) {
+                std::wstring d(raw);
+                freeMem(raw);
+                while (!d.empty() && (d.back() == L'\\' || d.back() == L'/')) d.pop_back();
+                if (dirExists(d)) {
+                    FreeLibrary(ole);
+                    FreeLibrary(sh);
+                    if (isDesktop) *isDesktop = true;
+                    return d + L"\\";
+                }
+            } else if (raw) {
+                freeMem(raw);
+            }
+        }
+    }
+    if (ole) FreeLibrary(ole);
+    if (sh) FreeLibrary(sh);
+    wchar_t buf[2048] = {};
+    for (const wchar_t* env : {L"USERPROFILE", L"OneDrive"}) {
+        const DWORD n = GetEnvironmentVariableW(env, buf, 2047);
+        if (n > 0 && n < 2047) {
+            std::wstring d(buf, n);
+            while (!d.empty() && (d.back() == L'\\' || d.back() == L'/')) d.pop_back();
+            d += L"\\Desktop";
+            if (dirExists(d)) {
+                if (isDesktop) *isDesktop = true;
+                return d + L"\\";
+            }
+        }
+    }
+#endif
+    return util::dataDir();
+}
+
+void exportDiagnosticLog() {
+    if (!jobs::post("Export Diagnostic Log", [] {
+            std::time_t now = std::time(nullptr);
+            std::tm tm{};
+#ifdef _WIN32
+            localtime_s(&tm, &now);
+#else
+            localtime_r(&now, &tm);
+#endif
+            char stamp[32] = {};
+            std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm);
+            char iso[32] = {};
+            std::strftime(iso, sizeof(iso), "%Y-%m-%d %H:%M:%S", &tm);
+
+            const uint32_t gv = getGameVersion();
+            const uint32_t vh = getHookVersion();
+            const std::wstring mods = util::moduleDir();
+            const std::wstring data = util::dataDir();
+            const std::wstring tools = data + L"tools\\";
+            const std::wstring game = vpreview::gameFolder();
+
+            std::string report;
+            report.reserve(32768);
+            report += "=== Kerosene Diagnostic Report ===\n";
+            report += util::fmt("Generated:    %s\n", iso);
+            report += util::fmt("Kerosene:     v%s (Addon API %u.%u)\n", KEROSENE_VERSION_STRING,
+                                KEROSENE_ADDON_ABI_MAJOR, KEROSENE_ADDON_ABI_MINOR);
+            report += util::fmt("Game Build:   %u (%s)\n", gv, gv == KEROSENE_GAME_BUILD ? KEROSENE_GAME_BUILD_STR " OK" : "untested");
+            report += util::fmt("ViceHook:     %u.%u.%u\n", (vh >> 16) & 0xFF, (vh >> 8) & 0xFF, vh & 0xFF);
+            report += util::fmt("Layer:        %s\n", ui::layerName());
+            report += util::fmt("Wine/Proton:  %s (Gamescope: %s)\n", wine::detected() ? "yes" : "no",
+                                wine::gamescope() ? "yes" : "no");
+            report += util::fmt("One Copy:     %s\n", instance::status().c_str());
+            report += util::fmt("Spawning:     %s\n", vspawn::status().c_str());
+            report += "\n=== Paths ===\n";
+            report += "Mods:         " + util::toUtf8(mods) + "\n";
+            report += "Data:         " + util::toUtf8(data) + "\n";
+            report += "Tools:        " + util::toUtf8(tools) + "\n";
+            report += "Game:         " + (game.empty() ? std::string("(not detected)") : util::toUtf8(game)) + "\n";
+            report += "\n=== Addons ===\n";
+            report += addons::diagnosticSummary();
+            report += "\n=== Workshop ===\n";
+            report += workshop::diagnosticSummary();
+
+            auto parentOf = [](std::wstring d) {
+                while (!d.empty() && (d.back() == L'\\' || d.back() == L'/')) d.pop_back();
+                const size_t s = d.find_last_of(L"\\/");
+                return s == std::wstring::npos ? std::wstring() : d.substr(0, s + 1);
+            };
+            const std::wstring parent = parentOf(mods);
+            constexpr size_t kTailBytes = 256u * 1024u;
+            const std::pair<const char*, std::wstring> logs[] = {
+                {"ViceHook.log", mods + L"ViceHook.log"},
+                {"ViceHook.log (parent)", parent.empty() ? L"" : parent + L"ViceHook.log"},
+                {"vise.log", mods + L"vise.log"},
+                {"vise.log (parent)", parent.empty() ? L"" : parent + L"vise.log"},
+            };
+            bool anyLog = false;
+            for (const auto& [label, logPath] : logs) {
+                if (logPath.empty()) continue;
+                bool found = false;
+                std::string tail = readLogTail(logPath, kTailBytes, &found);
+                if (!found) continue;
+                anyLog = true;
+                report += util::fmt("\n=== %s (%s) ===\n", label, util::toUtf8(logPath).c_str());
+                report += tail;
+                if (!report.empty() && report.back() != '\n') report += '\n';
+            }
+            if (!anyLog) report += "\n=== Logs ===\n  (no ViceHook.log or vise.log found next to Kerosene.asi)\n";
+
+            bool onDesktop = false;
+            const std::wstring outDir = diagnosticExportDir(&onDesktop);
+            auto tryWriteIn = [&](const std::wstring& dir, std::string* savedName, std::wstring* savedPath) {
+                std::string name = util::fmt("Kerosene-Diagnostic-%s.txt", stamp);
+                std::wstring p = dir + util::toWide(name);
+                for (int seq = 2; util::fileExists(p) && seq < 100; ++seq) {
+                    name = util::fmt("Kerosene-Diagnostic-%s-%d.txt", stamp, seq);
+                    p = dir + util::toWide(name);
+                }
+                if (!util::writeFile(p, report)) return false;
+                *savedName = std::move(name);
+                *savedPath = std::move(p);
+                return true;
+            };
+            std::string fileName;
+            std::wstring outPath;
+            bool ok = tryWriteIn(outDir, &fileName, &outPath);
+            if (!ok && onDesktop) {
+                onDesktop = false;
+                ok = tryWriteIn(util::dataDir(), &fileName, &outPath);
+            }
+            if (ok) {
+                util::log("diagnostic report exported to %s", util::toUtf8(outPath).c_str());
+                util::toast(onDesktop ? "Diagnostic log saved to Desktop: %s" : "Diagnostic log saved to Kerosene folder: %s",
+                            fileName.c_str());
+            } else {
+                util::notify("Couldn't export diagnostic log (ViceHook.log)");
+            }
+        })) {
+        util::notify("Couldn't queue diagnostic log export (worker busy)");
+    }
+}
 
 struct NativeCheck { const char* feature; const char* name; uint64_t id; };
 // The natives each feature group stands on, checked with nativeExists in the running game.
@@ -769,7 +986,9 @@ int buildMenu() {
     }
 
     ui::get(diag).rebuild = [](ui::Menu& m) {
-        m.info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
+        m.action("Export Diagnostic Log", "Save Kerosene version, paths, loaded addons, Workshop state and the recent ViceHook/VISE log to a single text file on your Desktop (or Kerosene folder) for support.",
+                 [] { exportDiagnosticLog(); })
+            .info("Kerosene", "Plugin version.", [] { return std::string("v" KEROSENE_VERSION_STRING); })
             .info("Game Build", "Kerosene was built and checked against " KEROSENE_GAME_BUILD_STR ".", [] {
                 uint32_t v = getGameVersion();
                 return v == KEROSENE_GAME_BUILD ? std::string(KEROSENE_GAME_BUILD_STR " (OK)") : util::fmt("%u (untested)", v);

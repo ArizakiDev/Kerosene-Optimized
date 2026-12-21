@@ -59,6 +59,8 @@ bool g_started = false;
 constexpr double kIdle = 20.0;  // the thread ends after this long with nothing asked (as pads.cpp's reader does)
 std::string g_storeWhy;  // why there are no pictures at all ("" while it works)
 bool g_storeOpen = false;
+std::wstring g_gameDir;  // cached game root folder (with closing backslash), from findStore()
+double g_gameDirChecked = -1e9;
 std::deque<std::string> g_queue;  // models to decode, newest first
 std::map<std::string, Entry> g_entries;
 Slot g_slots[kSlots];
@@ -264,6 +266,17 @@ uint64_t textureKey(const std::string& entry) {
     if (!entry.empty() && entry[0] == '#') return strtoull(entry.c_str() + 1, nullptr, 16);
     return ttpf::name64(textureName(entry));
 }
+// Derive the game root folder (with closing backslash) from a data\ttdb\ui\ttdb_ui.ttpf path.
+std::wstring gameDirFromStore(const std::wstring& storePath) {
+    if (storePath.empty()) return {};
+    std::wstring low = storePath;
+    for (wchar_t& c : low) c = towlower(c);
+    const std::wstring suffix = L"\\data\\ttdb\\ui\\ttdb_ui.ttpf";
+    if (low.size() > suffix.size() && low.compare(low.size() - suffix.size(), suffix.size(), suffix) == 0)
+        return storePath.substr(0, storePath.size() - suffix.size()) + L"\\";
+    const size_t slash = storePath.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? std::wstring() : storePath.substr(0, slash + 1);
+}
 void openStoreIfDue() {
     if (!ttpf::isOpen() && util::now() - g_lookedAt > kLookAgain) {
         g_lookedAt = util::now();
@@ -274,6 +287,10 @@ void openStoreIfDue() {
         const bool ok = !path.empty() && ttpf::open(path, &why);
         std::lock_guard<std::mutex> lk(g_lock);
         g_storeOpen = ok;
+        if (!path.empty()) {
+            const std::wstring root = gameDirFromStore(path);
+            if (!root.empty()) g_gameDir = root;
+        }
         g_storeWhy = path.empty() ? "The game's picture file wasn't found (ViceHook.log says where Kerosene looked)" : ok ? "" : why;
         if (!ok)  // asked again on the next pictures wanted after kLookAgain (the game may not have its files open yet)
             for (auto& [model, e] : g_entries)
@@ -594,5 +611,20 @@ void shutdown() {
         g_stop = true;
     }
     g_cv.notify_all();
+}
+std::wstring gameFolder() {
+    {
+        std::lock_guard<std::mutex> lk(g_lock);
+        if (!g_gameDir.empty()) return g_gameDir;
+        if (util::now() - g_gameDirChecked < kLookAgain) return {};
+        g_gameDirChecked = util::now();
+    }
+    const std::wstring store = findStore(nullptr);
+    std::wstring root = gameDirFromStore(store);
+    if (!root.empty()) {
+        std::lock_guard<std::mutex> lk(g_lock);
+        g_gameDir = root;
+    }
+    return root;
 }
 }  // namespace vpreview

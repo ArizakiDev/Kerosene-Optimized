@@ -36,7 +36,7 @@ group('callbacks', 'Your functions', 'The functions you hand Kerosene. Every one
 group('table', 'What Kerosene tells you', 'Fields of the API table (`KeroseneApiV1`) besides its calls, and of your `KeroseneAddonInfoV1`.',
       ['Field', 'Means'], [
     ['`api->size`', 'how big this Kerosene\'s table is: `KEROSENE_API_HAS(api, call)` checks it for you'],
-    ['`api->abi_major`, `abi_minor`', 'the addon API this Kerosene has (1.3 in 0.13.5)'],
+    ['`api->abi_major`, `abi_minor`', 'the addon API this Kerosene has (1.4; 1.3 in 0.13.5)'],
     ['`KEROSENE_ADDON_ABI_MAJOR`, `KEROSENE_ADDON_ABI_MINOR`', 'the API your copy of `kerosene_addon.h` describes'],
     ['`api->init_reason`', '`KEROSENE_INIT_FIRST_START`; `KEROSENE_INIT_REENABLED` when the player switched your addon (or all addons) back on; (1.3) `KEROSENE_INIT_DEPENDENCY` when an addon you require stopped and is back. `KEROSENE_INIT_KEROSENE_RELOAD` and `KEROSENE_INIT_OWNERSHIP_CHANGE` are reserved: not sent yet'],
     ['`api->kerosene_version`', 'Kerosene\'s version as text, such as `"0.14.1-alpha"`'],

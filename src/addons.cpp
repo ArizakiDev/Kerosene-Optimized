@@ -856,6 +856,41 @@ int32_t KEROSENE_CALL api_get_data_dir(void* ctx, char* out, uint32_t capacity) 
     return KEROSENE_OK;
 }
 
+// (ABI 1.4) The game's root folder (holding data\ttdb\ui\ttdb_ui.ttpf), UTF-8 with closing backslash.
+int32_t KEROSENE_CALL api_get_game_dir(void* ctx, char* out, uint32_t capacity) {
+    Addon* a = byContext(ctx);
+    if (!a) return KEROSENE_NOT_ACTIVE;
+    if (!out || !capacity) return KEROSENE_BAD_ARG;
+    const std::wstring dir = vpreview::gameFolder();
+    if (dir.empty()) {
+        out[0] = 0;
+        return KEROSENE_NOT_FOUND;
+    }
+    const std::string path = util::toUtf8(dir);
+    if (path.size() + 1 > capacity) {
+        out[0] = 0;
+        return KEROSENE_LIMIT;
+    }
+    memcpy(out, path.c_str(), path.size() + 1);
+    return KEROSENE_OK;
+}
+
+// (ABI 1.4) Kerosene's shared optional tools folder, <mods>\Kerosene\tools\ (made if missing), UTF-8 with closing backslash.
+int32_t KEROSENE_CALL api_get_tools_dir(void* ctx, char* out, uint32_t capacity) {
+    Addon* a = byContext(ctx);
+    if (!a) return KEROSENE_NOT_ACTIVE;
+    if (!out || !capacity) return KEROSENE_BAD_ARG;
+    const std::wstring dir = util::dataDir() + L"tools\\";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    const std::string path = util::toUtf8(dir);
+    if (path.size() + 1 > capacity) {
+        out[0] = 0;
+        return KEROSENE_LIMIT;
+    }
+    memcpy(out, path.c_str(), path.size() + 1);
+    return KEROSENE_OK;
+}
+
 bool plainText(const char* s, size_t max) {
     if (!s || !*s || strlen(s) > max) return false;
     for (const unsigned char* c = reinterpret_cast<const unsigned char*>(s); *c; ++c)
@@ -1885,6 +1920,13 @@ int32_t builtin(const char* name, std::string* out) {
             list.arr.push_back(std::move(o));
         }
         v.set("services", std::move(list));
+    } else if (!strcmp(name, "kerosene.paths")) {
+        const std::wstring tools = util::dataDir() + L"tools\\";
+        CreateDirectoryW(tools.c_str(), nullptr);
+        v.set("mods_dir", Value::string(util::toUtf8(util::moduleDir())));
+        v.set("data_dir", Value::string(util::toUtf8(util::dataDir())));
+        v.set("tools_dir", Value::string(util::toUtf8(tools)));
+        v.set("game_dir", Value::string(util::toUtf8(vpreview::gameFolder())));
     } else {
         return KEROSENE_NOT_FOUND;
     }
@@ -2011,7 +2053,8 @@ int32_t KEROSENE_CALL api_service_info(void* ctx, const char* name, KeroServiceI
     const uint32_t size = out->size;
     memset(out, 0, sizeof(KeroServiceInfoV1));
     out->size = size;
-    if (!strcmp(name, "kerosene.version") || !strcmp(name, "kerosene.addons") || !strcmp(name, "kerosene.services")) {
+    if (!strcmp(name, "kerosene.version") || !strcmp(name, "kerosene.addons") || !strcmp(name, "kerosene.services") ||
+        !strcmp(name, "kerosene.paths")) {
         out->kind = KEROSENE_SERVICE_FUNCTION;
         snprintf(out->provider, sizeof out->provider, "kerosene");
         snprintf(out->version, sizeof out->version, "%s", KEROSENE_VERSION_STRING);
@@ -2166,6 +2209,8 @@ void fillApi(Addon& a) {
     t.service_info = api_service_info;
     t.has_addon = api_has_addon;
     t.addon_info = api_addon_info;
+    t.get_game_dir = api_get_game_dir;
+    t.get_tools_dir = api_get_tools_dir;
 }
 
 bool lowerLess(const std::string& x, const std::string& y) {
@@ -3262,6 +3307,24 @@ void updateReady(const std::string& id, const std::string& version) {
     snprintf(d.id, sizeof d.id, "%s", id.c_str());
     snprintf(d.version, sizeof d.version, "%s", version.c_str());
     emit(KEROSENE_EVENT_ADDON_UPDATE_READY, &d, sizeof d);
+}
+
+std::string diagnosticSummary() {
+    std::string out;
+    const std::vector<Addon*> all = listed();
+    if (all.empty()) return "  (none)\n";
+    for (const Addon* a : all) {
+        out += util::fmt("  - %s (%s) v%s [%s]", a->info.id, a->info.name, a->info.version, stateName(*a).c_str());
+        if (!a->mod.file.empty()) out += " file=" + a->mod.file;
+        if (a->state == State::Waiting && !a->waitWhy.empty()) out += " why=" + a->waitWhy;
+        out += "\n";
+        if (!a->needs.empty()) {
+            out += "      requires:";
+            for (const Need& n : a->needs) out += " \"" + n.line + "\"";
+            out += "\n";
+        }
+    }
+    return out;
 }
 
 void shutdown() {

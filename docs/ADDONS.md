@@ -397,6 +397,7 @@ The exact signature and limits of every call are in `include\kerosene_addon.h`.
 | `has_addon`, `addon_info`, `service_info` | (1.3) whether an addon matching a requirement runs; an addon's state and version; whose a service is |
 | `get_state` | flags: `KEROSENE_STATE_MENU_OPEN`, `KEROSENE_STATE_CLEAN_MODE`, `KEROSENE_STATE_HIDDEN_FROM_CAPTURE` |
 | `get_data_dir` | your own folder, `mods\Kerosene\addons\<id>\`, made if missing: keep your files there |
+| `get_game_dir`, `get_tools_dir` | (1.4) the game's root folder (holding `data\ttdb\ui\ttdb_ui.ttpf`), and `mods\Kerosene\tools\` for shared optional external tools (`ffmpeg`, `yt-dlp`) |
 | `add_data`, `add_location` | add a vehicle, ped, scenario or location to Kerosene's lists (see below) |
 | `notify`, `log` | a corner message; a line in `ViceHook.log`, tagged with your id |
 | `spawn_vehicle`, `spawn_ped`, `spawn_object` | (1.2) make a vehicle, ped or prop through Kerosene's own spawner, from inside one of your jobs (see below) |
@@ -1242,7 +1243,7 @@ Fields of the API table (`KeroseneApiV1`) besides its calls, and of your `Kerose
 | Field | Means |
 |---|---|
 | `api->size` | how big this Kerosene's table is: `KEROSENE_API_HAS(api, call)` checks it for you |
-| `api->abi_major`, `abi_minor` | the addon API this Kerosene has (1.3 in 0.13.5) |
+| `api->abi_major`, `abi_minor` | the addon API this Kerosene has (1.4; 1.3 in 0.13.5) |
 | `KEROSENE_ADDON_ABI_MAJOR`, `KEROSENE_ADDON_ABI_MINOR` | the API your copy of `kerosene_addon.h` describes |
 | `api->init_reason` | `KEROSENE_INIT_FIRST_START`; `KEROSENE_INIT_REENABLED` when the player switched your addon (or all addons) back on; (1.3) `KEROSENE_INIT_DEPENDENCY` when an addon you require stopped and is back. `KEROSENE_INIT_KEROSENE_RELOAD` and `KEROSENE_INIT_OWNERSHIP_CHANGE` are reserved: not sent yet |
 | `api->kerosene_version` | Kerosene's version as text, such as `"0.14.1-alpha"` |
@@ -1479,7 +1480,7 @@ that isn't installed now stay, for when it's back.
 
 ### API versions
 
-The current addon API is **1.3** (`KEROSENE_ADDON_ABI_MAJOR` 1, `KEROSENE_ADDON_ABI_MINOR` 3 in `kerosene_addon.h`).
+The current addon API is **1.4** (`KEROSENE_ADDON_ABI_MAJOR` 1, `KEROSENE_ADDON_ABI_MINOR` 4 in `kerosene_addon.h`).
 An addon built for an older API works on every newer Kerosene. Set `abi_minor` to the oldest version you need, and put
 anything newer behind `KEROSENE_API_HAS(api, field)`; Kerosene refuses an addon that needs a newer API than it has.
 
@@ -1489,4 +1490,5 @@ anything newer behind `KEROSENE_API_HAS(api, field)`; Kerosene refuses an addon 
 | 1.1 | 0.10.0 | Events (`subscribe`), `menu_clear` for lists that change, headings, text prompts, saved values (`item_set_saved`), your data folder, `get_state`, adding vehicles, peds, scenarios and locations to Kerosene's lists |
 | 1.2 | 0.12.1 | Spawning vehicles, peds and props through Kerosene's spawner (`spawn_*`, `delete_spawned`), `model_key`, `model_kind`, `get_player_position` (Kyuhl, #102) |
 | 1.3 | 0.13.5 | The Workshop (`KEROSENE_ADDON_MANIFEST`, `get_workshop_info`, `open_workshop_page`, `KEROSENE_EVENT_ADDON_UPDATE_READY`). Drawing on the screen: HUD widgets the player places, shapes, panels, text in eight fonts or your own, pictures from files or pixels, clipping, world-to-screen (`hud_*`, `draw_*`, `texture_*`, `font_load`). Hotkeys the player rebinds, reading keys, typed text, the pad and the mouse, and keeping input from the game (`register_hotkey`, `hotkey_*`, `key_state`, `text_typed`, `pad_state`, `mouse_state`, `mouse_in_hud`, `input_capture`, `block_key`). The game's events (player spawned or died, vehicle entered or left, wanted level, missions, saves) and named events with JSON between addons, ViceHook plugins and Lua mods (`emit_event`, `subscribe_named`, `json_get`, `json_quote`, `KEROSENE_EVENT_NAMED`). Services and dependencies: addons that need others, started in order and held back with the reason (`KEROSENE_ADDON_REQUIRES`), functions one addon offers and others call (`publish`, `call`, `call_reply`, `publish_interface`, `get_interface`), finding addons and services (`has_addon`, `addon_info`, `service_info`, `kerosene.addons`), and addons and services coming and going (`KEROSENE_EVENT_ADDON_STARTED`, `_STOPPED`, `_SERVICE_ADDED`, `_REMOVED`) |
+| 1.4 | 0.14.3+ | Shared path helpers (`get_game_dir`, `get_tools_dir`, and the built-in `kerosene.paths` service) so addons can locate the game folder and optional shared tools in `mods\Kerosene\tools\` across all runners without scanning or bundling binaries |
 

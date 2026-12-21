@@ -1018,6 +1018,7 @@ void init();        // registers the picture cards: vehicles, and (0.14.2, #151)
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
 void drawPhone(double now);  // 0.14.2 (#257): the ScooterBros card, every frame on the UI fiber (game build 1.0.2.1)
+std::wstring gameFolder();   // the game's root folder (with closing backslash), or "" when not found yet
 }
 // Weapon customization (weaponmods.cpp, 0.13.0): the parts on a gun Jason or Lucia owns, and parts fitted the game's way.
 namespace wmods {
@@ -1317,6 +1318,7 @@ void switchOff(const std::string& id, const std::string& why);  // a version tak
 void forgetSwitch(const std::string& id);                       // a fresh Workshop install starts switched on
 void stopForRemoval(const std::string& id);                     // its shutdown runs and it stops (not saved as off)
 void updateReady(const std::string& id, const std::string& version);  // KEROSENE_EVENT_ADDON_UPDATE_READY
+std::string diagnosticSummary();                                      // plain-text addon list for diagnostic log export
 }  // namespace addons
 namespace instance {
 bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)
