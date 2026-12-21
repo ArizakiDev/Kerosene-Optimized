@@ -2576,6 +2576,25 @@ void layerOnlyReset() {
 }
 void padGuard(bool reading, double now) {
     g_comboFresh = 0;
+    static bool hadCaptureEpoch = false;
+    static uint32_t lastCaptureEpoch = 0;
+    uint32_t captureEpoch = 0;
+    if (pads::inputCaptureEpoch(&captureEpoch)) {
+        if ((!hadCaptureEpoch && captureEpoch != 0) || (hadCaptureEpoch && captureEpoch != lastCaptureEpoch)) {
+            for (GuardBit& bit : g_guard) bit = GuardBit{};
+            layerOnlyReset();
+            uint32_t layer = 0;
+            if (pads::layerButtons(&layer)) g_layerPrev = WORD(layer);
+        }
+        hadCaptureEpoch = true;
+        lastCaptureEpoch = captureEpoch;
+        if (captureEpoch & 1) {
+            if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
+            return;
+        }
+    } else {
+        hadCaptureEpoch = false;
+    }
     const double win = settings.padWindow / 1000.0;
     int combos[int(Hotkey::Count) + 128];
     int n = 0;
@@ -2654,7 +2673,8 @@ void padGuard(bool reading, double now) {
     }
     if (isOpen()) pass &= WORD(~kPadNav);  // the open menu's own buttons stay the menu's
     const WORD hide = WORD(all & ~(kPadLT | kPadRT));  // the triggers are analog to the game: never kept
-    g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5)) || g_guardOn;
+    g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5),
+                               hadCaptureEpoch ? &captureEpoch : nullptr) || g_guardOn;
 }
 }  // namespace
 

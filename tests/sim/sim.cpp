@@ -4780,7 +4780,7 @@ static int keybindsRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
-namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons; extern bool g_simLayerPad; }
+namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons, g_simCaptureEpoch; extern bool g_simLayerPad, g_simCaptureAvailable; }
 static int padKeysRun(int phase) {
     simGameInView() = reinterpret_cast<FARPROC>(&simGameInViewFn);
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
@@ -4908,6 +4908,22 @@ static int padKeysRun(int phase) {
     combo(kLB, kDown); frames(20);
     CHECK(!noclip::active(), "Noclip off again");
     pads::g_simLayerPad = true;
+    pads::g_simCaptureAvailable = true;
+    pads::g_simCaptureEpoch = 0; frames(1);
+    g_simPadButtons = kRB; frames(1);
+    pads::g_simCaptureEpoch = 1; frames(1);
+    g_simPadButtons = 0; frames(1);
+    pads::g_simCaptureEpoch = 2; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "a pad press interrupted by layer capture is not replayed");
+    g_simPadButtons = kRB; frames(1);
+    g_simPadButtons = 0; pads::g_simCaptureEpoch = 4; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "capture opening and closing between frames also clears pending presses");
+    pads::g_simLayerButtons = kRB; frames(1);
+    pads::g_simCaptureEpoch = 5; frames(1);
+    pads::g_simCaptureEpoch = 6; frames(8);
+    CHECK(!(pads::g_simGuardPass & kRB), "a layer-only press held across capture is not replayed");
+    pads::g_simLayerButtons = 0; frames(1);
+    pads::g_simCaptureAvailable = false; frames(20);
     pads::g_simLayerButtons = kRB; frames(1);
     CHECK(!(pads::g_simGuardPass & kRB), "the keyboard's RB (the layer's, not the pad's): kept for a moment");
     frames(5);
