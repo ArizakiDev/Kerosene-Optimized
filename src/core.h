@@ -298,6 +298,7 @@ struct Item {
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
     std::function<PictureRef()> preview;  // evaluated only while selected
+    std::function<void()> hover;         // run once when the selection rests on this row a moment (onHover(): live previews)
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -312,6 +313,7 @@ struct Menu {
     std::string filter;                  // search text for long lists
     bool remember = true;                // false: no row of this page is remembered (pages that save their own values)
     const char* newIn = nullptr;         // the page itself is new in this version: its links show NEW until it's opened
+    std::function<void()> leave;         // run when this page is left backwards or the menu closes (undo a live preview)
     std::string rememberAs;              // Remember Options keeps its rows under this page's name (a page split out of
                                          // another, 0.11.0's reorganized menu: the values saved before still come back)
     // 0.13.0. search: the page's search text, drawn as a search field in the bar under its title (Search All).
@@ -346,6 +348,7 @@ struct Menu {
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
     Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
+    Menu& onHover(std::function<void()> fn);     // the last item: fn once the selection rests on it a moment (a live preview)
     Menu& quietRestore();                        // the last item comes back without its change code running (Remember Options)
     Menu& keyNames();                            // the last List's options are key names: shown as on the key ("None" translated)
     Menu& saveAs(std::string key);               // the last item's name in settings.ini, when its label is built or translated

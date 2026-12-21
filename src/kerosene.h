@@ -451,6 +451,7 @@ void reset();
 namespace vshop {
 int buildMenu();   // Vehicle > Mod Shop
 int wheelsMenu();  // Vehicle > Wheels & Tires
+void previewEnd(); // Garage Edition ending: a part rested on and not selected goes back to what the slot had
 void tick(double now);
 std::string slotGroup(uint32_t slot);  // untranslated Mod Shop group
 std::string slotName(uint32_t slot);
@@ -473,6 +474,13 @@ bool named(uint32_t item);       // vehicle_parts.txt names it
 int fitByHash(uint32_t item);    // onto the vehicle you're in: 1 fitted (checked 0.4 s later), 0 not a part, -1 not in a vehicle
 std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text, size_t most);  // by name: every word
 }  // namespace vshop
+// Garage Edition (garage.cpp): a custom car creator on a spot you choose, the car held there, a camera round it
+namespace garage {
+int buildMenu();
+void tick(double now);
+bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
+}  // namespace garage
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
 namespace vsaved {
@@ -584,12 +592,25 @@ void stop();
 void reset();  // Turn Everything Off, Unload: stopped, quietly
 void toggle();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
 // Door positions and temporary targets for the current vehicle (vehdoors.cpp).
+// Spawner previews (stage.cpp): 1 vehicle, 2 ped; watch() a list page so leaving it ends the preview
+namespace stage {
+void show(int kind, uint64_t key);
+void showLook(uint64_t key, int look);  // look `look` of a ped model on the preview (the Looks page)
+int lookCount(uint64_t key);            // the ped model's looks, -1 until its preview has read them
+void allow(uint64_t key);               // Right on a row just picked: its preview may come back (the Looks page)
+bool showing();                         // its camera is up
+void end(uint64_t picked = 0, int look = -1);  // picked: the row selected (its preview stays off until another row)
+void watch(int menu);
+void tick(double now);
+}  // namespace stage
 namespace vehicles {
 void resetPerformance();
 int buildSpawner();
+int modsMenu();      // Vehicle Modifications (paint, nitrous, presets), -1 before buildOptions
 int buildOptions();
 void tick(double now);
 void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back
@@ -718,6 +739,7 @@ int buildMenu();
 void tick(double now, float dt);
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void setActive(bool on);
 void ghost(bool on);
 bool ghostOn();
@@ -731,6 +753,7 @@ int buildMenu();
 void tick(double now, float dt);  // after freecam::tick
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void off();                       // leave Spooner Mode now
 void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
@@ -768,6 +791,7 @@ void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows 
 void tick(double now, float dt);
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();

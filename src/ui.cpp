@@ -1462,6 +1462,7 @@ Menu& Menu::left(std::function<void()> fn, std::string hint) {
     return *this;
 }
 Menu& Menu::noSave() { if (!items.empty()) items.back().remember = false; return *this; }
+Menu& Menu::onHover(std::function<void()> fn) { if (!items.empty()) items.back().hover = std::move(fn); return *this; }
 Menu& Menu::quietRestore() { if (!items.empty()) items.back().quiet = true; return *this; }
 Menu& Menu::keyNames() { if (!items.empty()) items.back().rawOpts = true; return *this; }
 Menu& Menu::saveAs(std::string key) { if (!items.empty()) items.back().key = std::move(key); return *this; }
@@ -1673,6 +1674,41 @@ static void newTick(double now) {
         settingsm::save();
     }
 }
+// Live previews: a row with onHover runs it once the selection has rested on it a moment, so scrolling fast doesn't
+// fire every row. Leaving the row and coming back fires it again.
+namespace {
+int g_hovMenu = -1, g_hovSel = -1;
+double g_hovSince = 0;
+bool g_hovFired = false;
+bool g_hovHadFn = false;  // the row that fired had a hover of its own (a waiting row rebuilt into one fires it then)
+constexpr double kHoverDwell = 0.12;  // long enough that a fast scroll skips rows, short enough not to feel late
+}  // namespace
+static void hoverTick(double now) {
+    if (!g_open || g_nav.empty()) { g_hovMenu = -1; return; }
+    const Frame& f = g_nav.back();
+    if (f.menu != g_hovMenu || f.sel != g_hovSel) { g_hovMenu = f.menu; g_hovSel = f.sel; g_hovSince = now; g_hovFired = false; return; }
+    const std::vector<Item>& rows = g_menus[size_t(f.menu)].items;
+    const bool hasFn = f.sel >= 0 && f.sel < int(rows.size()) && rows[size_t(f.sel)].hover;
+    // the same place, a different row since it fired: a page rebuilt under the selection (the Looks page's waiting row
+    // becomes Look 0) fires the new row's hover (CodeRabbit, #377 / #378)
+    if (g_hovFired && !g_hovHadFn && hasFn) g_hovFired = false, g_hovSince = now - kHoverDwell;
+    if (g_hovFired || now - g_hovSince < kHoverDwell) return;
+    g_hovHadFn = hasFn;
+    g_hovFired = true;
+    const std::vector<Item>& items = g_menus[size_t(f.menu)].items;
+    if (f.sel < 0 || f.sel >= int(items.size())) return;
+    if (auto fn = items[size_t(f.sel)].hover) fn();  // a copy
+}
+static void leavePage(int menu) {
+    if (menu < 0 || menu >= int(g_menus.size())) return;
+    if (auto fn = g_menus[size_t(menu)].leave) fn();  // a copy: it may rebuild the page
+}
+// Every page open, top first (closing the menu, or a jump that replaces them all): each one's preview put back, not
+// only the top page's (a clothing preview under Search All stayed on: CodeRabbit, #378). Opening a page over another
+// (push) leaves the one below as it is: its preview is still there to come back to.
+static void leaveAll() {
+    for (size_t i = g_nav.size(); i-- > 0;) leavePage(g_nav[i].menu);
+}
 int unseenNewCount() {
     // Settings' NEW count shows every frame its row does: worked out again when something is seen, or once a second
     // (pages built meanwhile), not by walking every row of every page each frame (0.11.1).
@@ -1753,6 +1789,7 @@ void push(int id) {
     g_snap = true;
 }
 void pop() {
+    if (!g_nav.empty()) leavePage(g_nav.back().menu);
     if (g_nav.size() > 1) {
         playSfx(SfxBack);
         g_nav.pop_back();
@@ -1788,6 +1825,7 @@ void openAt(int id) {
     g_snap = true;
 }
 void close() {
+    if (g_open && !g_nav.empty()) leaveAll();
     if (g_open) playSfx(SfxClose);
     g_open = false;
     g_blockLinger = true;
@@ -5199,6 +5237,7 @@ int findRef(const RowRef& r, int* index, bool* live, bool* setupOut) {
 bool goToRef(const RowRef& r, bool run) {
     if (!g_open) open();
     textInputStop();
+    leaveAll();  // the pages it replaces put their previews back
     g_nav.clear();
     push(0);
     if (r.chainKnown) {
@@ -6975,6 +7014,7 @@ void tick(double now, float dt) {
         } else if (g_btn[B_TOGGLE].pressed) { if (g_open) close(); else open(); }
         else if (g_open) navigate();
         newTick(now);
+        hoverTick(now);
         // Every key while a hotkey is being set, and (0.11.0) while the Esc that cleared one is held and half a second
         // after: Esc is the game's pause menu. 0.13.0: and while a key held when a text box closed is still held.
         if (g_swallowUp == VK_ESCAPE && g_down[VK_ESCAPE]) g_keepAllUntil = std::max(g_keepAllUntil, now + 0.25);
