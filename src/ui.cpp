@@ -6050,6 +6050,31 @@ void drawCardFace(const Card& c, float cx, float top, float cw, float ch, float 
     drawFrameBorder(frame, cx, top, cw, top + ch, ch);
 }
 
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float titleTop) {
+    auto fill = thing ? g_cardFill.find(thing->kind) : g_cardFill.end();
+    Card c;
+    if (fill == g_cardFill.end() || !fill->second(thing->id, &c)) { g_cardShown = CardShown{}; return; }
+    if (c.title.empty()) c.title = label;
+    const std::string key = thing->kind + "|" + thing->id;
+    if (c.loading && g_cardShown.key == key && g_cardShown.tex >= 0) c.tex = g_cardShown.tex;
+    if (key != g_cardShown.key) g_cardShown = CardShown{key, c.tex, util::now()};
+    else if (c.tex != g_cardShown.tex) g_cardShown.tex = c.tex, g_cardShown.since = util::now();
+    const float in = std::min(1.f, float(util::now() - g_cardShown.since) / 0.20f);
+    const float ease = 1.f - (1.f - in) * (1.f - in) * (1.f - in);  // ease-out cubic
+    const float menuAlpha = g_alpha;
+    g_alpha = menuAlpha * (0.25f + 0.75f * ease);
+    const Style& frame = S(PMenu);
+    const float frameBorder = frame.rawBorder ? frame.borderWidth : frame.borderWidth > 0.f ? std::max(1.f, std::round(px1080(frame.borderWidth))) : 0.f;
+    const float cw = w * 1.04f, gap = PX(14.f + frameBorder);
+    float cx = x + w + gap;
+    if (cx + cw > 0.995f) cx = x - gap - cw;
+    cx = SnapX(cx);
+    const float ch = cw / std::clamp(c.aspect, 0.5f, 4.f) * (g_winW / g_winH);
+    const float top = SnapY(titleTop + PY(6.f * (1.f - ease)));
+    drawCardFace(c, cx, top, cw, ch, ease);
+    g_alpha = menuAlpha;
+}
+
 void drawCard(Menu& m, const Frame& f, float x, float w, float menuTop) {
     const Item* it = f.sel >= 0 && f.sel < int(m.items.size()) ? &m.items[size_t(f.sel)] : nullptr;
     auto fill = it && it->thing ? g_cardFill.find(it->thing->kind) : g_cardFill.end();

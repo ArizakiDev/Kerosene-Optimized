@@ -412,6 +412,8 @@ void cardFor(const char* kind, std::function<bool(const std::string& id, Card* o
 // 0.14.2 (Daniel210191's #257): the same card for the ScooterBros phone app, on the left, level with the minimap, while
 // the menu is closed (vpreview::drawPhone). Draws nothing while the menu shows or in clean recording mode.
 void drawPhoneCard(const Card& c);
+// Shared by the standard menu and Spooner's free-camera browser.
+void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
 void select(int index);           // selects that row of the current page (scrolled into view)
 bool currentRef(RowRef* out);     // where the selected row is (a copy: where its original is); false if nothing is selected
 bool currentPageRef(RowRef* out); // the page shown, as the link that opens it; false on the Main Menu or when not known

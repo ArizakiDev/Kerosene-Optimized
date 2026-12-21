@@ -1191,7 +1191,6 @@ void tick(double now) {
         if (!took && p.item && !p.added && !apiParts() && !batchNoForce(p.batch) && gameAdd(p.v, p.item)) {
             util::log("mod shop: %s: %08X wasn't taken by the fit native (the slot holds %08llX): the game's add instead",
                       slotName(p.slot).c_str(), p.item, (unsigned long long)got);
-            p.mayRetry = false;
             p.at = now + 0.4;
             ++i;
             continue;

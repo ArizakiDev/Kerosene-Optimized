@@ -1151,10 +1151,6 @@ void variantRow(ui::Menu& m, const CatVariant& v) {
 }
 }  // namespace
 
-uint32_t variantPictureBase(uint32_t id) {
-    const auto* row = findVariant(id);
-    return row ? row->base : 0;
-}
 
 int buildMenu() {
     int id = ui::create("Weapons", "weapons");
