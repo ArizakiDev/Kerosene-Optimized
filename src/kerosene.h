@@ -425,6 +425,16 @@ void toggle();
 bool active();
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
+// Spawner previews (stage.cpp): 1 vehicle, 2 ped; watch() a list page so leaving it ends the preview
+namespace stage {
+void show(int kind, uint64_t key);
+void showLook(uint64_t key, int look);  // look `look` of a ped model on the preview (the Looks page)
+int lookCount(uint64_t key);            // the preview ped's looks, -1 until it is up
+bool showing();                         // its camera is up
+void end(uint64_t picked = 0, int look = -1);  // picked: the row selected (its preview stays off until another row)
+void watch(int menu);
+void tick(double now);
+}  // namespace stage
 namespace vehicles {
 int buildSpawner();
 int buildOptions();

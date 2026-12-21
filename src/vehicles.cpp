@@ -813,7 +813,9 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
             const vpresets::Setup s = vpresets::decode(setup);
             pretty = !s.name.empty() && m.category != "Captured" ? variantName(m.name, s, s.name) : s.name.empty() ? util::fmt("%s (captured version)", pretty.c_str()) : s.name;
         }
-        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it."), [key, pretty, setup] { spawn(key, pretty, setup); })
+        menu.action(pretty, modelDesc(m) + "  " + i18n::tr("Right: every version of it. Q / E turn the preview, Z / X zoom."),
+                    [key, pretty, setup] { stage::end(key); spawn(key, pretty, setup); })
+            .onHover([key] { stage::show(1, key); })
             .right([key] {
                 g_versionsKey = key;
                 ui::push(g_versionsMenu);
@@ -955,6 +957,10 @@ int buildSpawner() {
     int id = ui::create("Vehicle Spawner", "vehicle_spawner");
     g_catMenu = ui::create("Category", "vehicle_category");
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
+    for (int pg : {g_catMenu, g_searchMenu}) {  // a 3D preview of the vehicle on hover (stage.cpp)
+        stage::watch(pg);
+        ui::get(pg).leave = [] { stage::end(); };
+    }
     vpreview::init();  // the selected vehicle's picture beside the menu (0.13.0)
     // Favorites (0.13.0): = on a vehicle or a version of it anywhere (a category, a search, Search All) puts it on
     // Favorites > Vehicles: Enter spawns it as from its category, Right lists every version of it.

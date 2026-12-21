@@ -28,6 +28,10 @@
 namespace peds {
 namespace {
 int g_catMenu = -1, g_searchMenu = -1, g_charMenu = -1, g_spawnMenu = -1, g_animalMenu = -1, g_animalCtlMenu = -1;
+int g_looksMenu = -1;              // Looks of one model: Right on a ped row (stage.cpp previews each look)
+uint64_t g_looksKey = 0;
+std::string g_looksLabel;
+bool g_looksSpawn = false;         // came from the Ped Spawner (spawn) or Model Changer (become / wear)
 int g_wearPage = -1, g_changerMenu = -1;  // Wear Their Look (0.11.0) and Choose a Model
 int g_cat = 0;
 // Animals (0.10.0): their categories in peds.txt are "Animals/<class>/<habitat>"; the Animals page groups them by class
@@ -586,8 +590,10 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         const bool spawn = g_spawnHere;
         const std::string verb = i18n::tr(spawn ? "Spawn" : *wearlook::mode() == 0 ? "Wear the look of" : "Become");
         const std::string status = i18n::tr(st);
-        menu.action(pretty, util::fmt("%s this ped. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
-                    [key, pretty, spawn] { if (spawn) spawnBeside(key, pretty); else become(key, pretty); })
+        menu.action(pretty, util::fmt("%s this ped. Right: pick one of its looks. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
+                    [key, pretty, spawn] { stage::end(key); if (spawn) spawnBeside(key, pretty); else become(key, pretty); })
+            .onHover([key] { stage::show(2, key); })
+            .right([key, pretty, spawn] { g_looksKey = key; g_looksLabel = pretty; g_looksSpawn = spawn; ui::push(g_looksMenu); }, "Looks")
             .thing("ped", util::fmt("%016llX", (unsigned long long)key));
         if (m.state < 0) menu.na();
     }
@@ -739,6 +745,30 @@ int buildMenu() {
     g_spawnMenu = ui::create("Ped Spawner", "ped_spawner");
     g_catMenu = ui::create("Category", "ped_category");
     g_searchMenu = ui::create("Search Peds", "ped_search");
+    g_looksMenu = ui::create("Looks", "ped_looks");
+    ui::get(g_looksMenu).rebuild = [](ui::Menu& m) {
+        const uint64_t key = g_looksKey;
+        const std::string label = g_looksLabel;
+        m.title = label;
+        const int n = stage::lookCount(key);
+        if (n < 0) {
+            stage::show(2, key);  // the preview ped is made, then its looks are read and this page fills
+            m.info("Looks", "Reading this person's looks from the preview...", [] { return i18n::tr("wait"); });
+            return;
+        }
+        if (n == 0) { m.info("Looks", "This model has no looks of its own: select it in the list.", [] { return std::string("0"); }); return; }
+        const std::string verb = i18n::tr(g_looksSpawn ? "Spawn" : *wearlook::mode() == 0 ? "Wear" : "Become");
+        for (int i = 0; i < n; ++i) {
+            m.action(util::fmt("Look %d", i), util::fmt("Rest on it to see it on the preview (Q / E turn, Z / X zoom). Select: %s %s in look %d.",
+                                                        verb.c_str(), label.c_str(), i),
+                     [key, label, i] {
+                         stage::end(key, i);
+                         if (g_looksSpawn) spawnBeside(key, label, [i](const Ped& p) { wardrobe::wearCharacterLook(p, i); });
+                         else jobs::post(util::fmt("Changing model to %s", label.c_str()).c_str(), [key, label, i] { becomeModel(key, label, i); });
+                     })
+                .onHover([key, i] { stage::showLook(key, i); });
+        }
+    };
     // Search All (0.13.0): peds by name, spawned beside you as from Spawner > Ped Spawner > Search All Peds.
     search::addSource("Peds", [](ui::Menu& m, const std::string& q) {
         const bool was = g_spawnHere;
@@ -920,6 +950,10 @@ int buildMenu() {
     ui::get(changer).rebuild = [fillCategories](ui::Menu& m) {
         fillCategories(m, false);
     };
+    for (int pg : {g_catMenu, g_searchMenu, g_charMenu, g_animalMenu, g_looksMenu}) {  // a 3D preview of the ped on hover (stage.cpp)
+        stage::watch(pg);
+        ui::get(pg).leave = [] { stage::end(); };
+    }
     ui::get(g_catMenu).rebuild = [](ui::Menu& m) {
         auto& cats = models::categories(models::PEDS);
         if (g_cat == -1) {  // several categories at once (an animal class or habitat)
