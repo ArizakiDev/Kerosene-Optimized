@@ -500,7 +500,7 @@ void ensureThread() {
 }
 
 // ---- the game: GameInput ---------------------------------------------------------------------------------------
-// The stub that takes IGameInputReading::GetGamepadState's place (x64, assembled and checked; see the top). With its
+// The 0.13.1 stub retained for hot-reload recognition. With its
 // data block d: call d->orig(self, out); if it returned true and out isn't null: t = GetTickCount64(); if t < d->until,
 // out->buttons &= d->keep (the menu's buttons); if t < d->injUntil, out->leftTrigger = max(it, d->injLT) and
 // out->rightTrigger = max(it, d->injRT) (W and S in the driver's seat, below); 0.12.0: if t < d->zeroUntil, both
@@ -511,7 +511,7 @@ void ensureThread() {
 // the guard on with no end: once the game's pause menu (or its map, settings or photo mode) stopped Kerosene's
 // frames, the guarded buttons (RB and d-pad Left by default; B with LB + B) never reached the game again until it
 // was closed, and with them whatever the layer's stand-in pad makes of the keyboard (larp's mnk.rs).
-// Return what the original returned. Source (GNU as, intel syntax; checked by tests\pads\stub_exec_test.c;
+// Return what the original returned. Historical source (GNU as, intel syntax; checked by tests\pads\stub_exec_test.c;
 // 0.13.0's lines marked +, 0.13.1's *):
 //   push rsi / push rbx / sub rsp,28h / mov rsi,rdx / mov r10,d / call [r10] / mov ebx,eax / test bl,bl / je next
 //   (+ to the je below, ZF still set) / next: test rsi,rsi / * je near done (0F 84 rel32: done is past a short jump
@@ -523,9 +523,9 @@ void ensureThread() {
 //   movss xmm0,[rsi+8] / maxss xmm0,[r10+2Ch] / movss [rsi+8],xmm0 / zero: cmp rax,[r10+30h] / jae zeroR / xor r11d,r11d /
 //   mov [rsi+4],r11 / mov [rsi+0Ch],r11 / zeroR: cmp rax,[r10+38h] / jae done / xor r11d,r11d / mov [rsi+14h],r11 /
 //   done: mov eax,ebx / add rsp,28h / pop rbx / pop rsi / ret
-// The three zeroed imm64 fields take d's address (kStubImm). (A stub of 0.10.2's first builds, without the triggers,
+// The three zeroed imm64 fields take d's address (kStubV4Imm). (A stub of 0.10.2's first builds, without the triggers,
 // is left in place after a hot reload and called by the new one.)
-const unsigned char kStub[] = {
+const unsigned char kStubV4[] = {
     0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xD6, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41,
     0xFF, 0x12, 0x89, 0xC3, 0x84, 0xDB, 0x74, 0x03, 0x48, 0x85, 0xF6, 0x0F, 0x84, 0x83, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0x52, 0x10, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -564,7 +564,29 @@ const unsigned char kStubV1[] = {
     0x08, 0x73, 0x07, 0x45, 0x8B, 0x5A, 0x18, 0x44, 0x21, 0x1E, 0x49, 0x3B, 0x42, 0x20, 0x73, 0x20, 0xF3, 0x0F, 0x10, 0x46,
     0x04, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x28, 0xF3, 0x0F, 0x11, 0x46, 0x04, 0xF3, 0x0F, 0x10, 0x46, 0x08, 0xF3, 0x41, 0x0F,
     0x5F, 0x42, 0x2C, 0xF3, 0x0F, 0x11, 0x46, 0x08, 0x89, 0xD8, 0x48, 0x83, 0xC4, 0x28, 0x5B, 0x5E, 0xC3};
-const size_t kStubImm[3] = {11, 39, 53};     // kStub's (0.13.1)
+// The current stub, assembled from tests\pads\capture_stub.asm. Capture clears the game's reading and an epoch
+// mismatch rejects replay or trigger injection prepared before a layer ownership transition.
+const unsigned char kStub[] = {
+    0x56, 0x53, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xF2, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x41, 0xFF, 0x12, 0x8B, 0xD8, 0x84, 0xDB, 0x0F, 0x84, 0xE3, 0x00, 0x00, 0x00,
+    0x48, 0x85, 0xF6, 0x0F, 0x84, 0xDA, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x4D, 0x8B, 0x5A, 0x58, 0x4D, 0x85, 0xDB, 0x74, 0x20, 0x45, 0x8B, 0x1B, 0x41,
+    0xF6, 0xC3, 0x01, 0x74, 0x17, 0x45, 0x33, 0xDB, 0x4C, 0x89, 0x1E, 0x4C, 0x89, 0x5E, 0x08, 0x4C,
+    0x89, 0x5E, 0x10, 0x44, 0x89, 0x5E, 0x18, 0xE9, 0xA7, 0x00, 0x00, 0x00, 0x49, 0xBA, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x41, 0xFF, 0x52, 0x10, 0x49, 0xBA, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x49, 0x3B, 0x42, 0x08, 0x73, 0x07, 0x45, 0x8B, 0x5A, 0x18, 0x44, 0x21,
+    0x1E, 0x49, 0x3B, 0x42, 0x50, 0x73, 0x26, 0x45, 0x8B, 0x5A, 0x40, 0x44, 0x21, 0x1E, 0x49, 0x3B,
+    0x42, 0x48, 0x73, 0x19, 0x4D, 0x8B, 0x5A, 0x58, 0x4D, 0x85, 0xDB, 0x74, 0x09, 0x45, 0x8B, 0x1B,
+    0x45, 0x3B, 0x5A, 0x60, 0x75, 0x07, 0x45, 0x8B, 0x5A, 0x44, 0x44, 0x09, 0x1E, 0x49, 0x3B, 0x42,
+    0x20, 0x73, 0x32, 0x4D, 0x8B, 0x5A, 0x58, 0x4D, 0x85, 0xDB, 0x74, 0x09, 0x45, 0x8B, 0x1B, 0x45,
+    0x3B, 0x5A, 0x64, 0x75, 0x20, 0xF3, 0x0F, 0x10, 0x46, 0x04, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x28,
+    0xF3, 0x0F, 0x11, 0x46, 0x04, 0xF3, 0x0F, 0x10, 0x46, 0x08, 0xF3, 0x41, 0x0F, 0x5F, 0x42, 0x2C,
+    0xF3, 0x0F, 0x11, 0x46, 0x08, 0x49, 0x3B, 0x42, 0x30, 0x73, 0x0B, 0x45, 0x33, 0xDB, 0x4C, 0x89,
+    0x5E, 0x04, 0x4C, 0x89, 0x5E, 0x0C, 0x49, 0x3B, 0x42, 0x38, 0x73, 0x07, 0x45, 0x33, 0xDB, 0x4C,
+    0x89, 0x5E, 0x14, 0x8B, 0xC3, 0x48, 0x83, 0xC4, 0x28, 0x5B, 0x5E, 0xC3,
+};
+const size_t kStubImm[4] = {11, 43, 94, 108};
+const size_t kStubV4Imm[3] = {11, 39, 53};
 const size_t kStubOldImm[3] = {11, 35, 49};  // kStubV1, kStubV2, kStubV3's
 struct StubData {
     void* orig;                 // +0  the reading's own GetGamepadState
@@ -581,15 +603,20 @@ struct StubData {
     volatile uint32_t orBits;       // +68 0.13.0: buttons handed to the game ...
     volatile ULONGLONG orUntil;     // +72 ... while GetTickCount64() is below this
     volatile ULONGLONG gUntil;      // +80 0.13.1: gkeep and orBits apply only while GetTickCount64() is below this (#258)
+    volatile LONG* capture;          // +88 optional layer input-ownership epoch
+    volatile uint32_t guardEpoch;    // +96 ownership when replay was prepared
+    volatile uint32_t injectEpoch;   // +100 ownership when triggers were prepared
 };
 static_assert(offsetof(StubData, until) == 8 && offsetof(StubData, now) == 16 && offsetof(StubData, keep) == 24 &&
                   offsetof(StubData, injUntil) == 32 && offsetof(StubData, injLT) == 40 && offsetof(StubData, injRT) == 44 &&
                   offsetof(StubData, zeroUntil) == 48 && offsetof(StubData, zeroRUntil) == 56 && offsetof(StubData, gkeep) == 64 &&
-                  offsetof(StubData, orBits) == 68 && offsetof(StubData, orUntil) == 72 && offsetof(StubData, gUntil) == 80,
+                  offsetof(StubData, orBits) == 68 && offsetof(StubData, orUntil) == 72 && offsetof(StubData, gUntil) == 80 &&
+                  offsetof(StubData, capture) == 88 && offsetof(StubData, guardEpoch) == 96 && offsetof(StubData, injectEpoch) == 100,
               "the stub reads these offsets");
 constexpr size_t kStubV1DataSize = 48;  // an older copy's data block ends before zeroUntil
 constexpr size_t kStubV2DataSize = 64;  // 0.12.x's ends before gkeep
 constexpr size_t kStubV3DataSize = 80;  // 0.13.0's ends before gUntil
+constexpr size_t kStubV4DataSize = 88;
 // 0.13.1 (#258): the combo guard holds this long past Kerosene's last frame. Longer than any frame of play, so a stutter
 // doesn't let a combo's first button through; short enough that a button pressed in the game's pause menu (which
 // stops Kerosene's frames) reaches it.
@@ -644,7 +671,7 @@ void* stubDataOf(const void* code, const unsigned char* tmpl, size_t size, const
 
 // A stub already in the slot (put there by an earlier copy of Kerosene, before a hot reload): its data, else null.
 StubData* stubAt(void* code) {
-    auto* d = static_cast<StubData*>(stubDataOf(code, kStub, sizeof(kStub), kStubImm, 3));
+    auto* d = static_cast<StubData*>(stubDataOf(code, kStub, sizeof(kStub), kStubImm, 4));
     return d && readable(d, sizeof(StubData)) && d->magic == kMagic ? d : nullptr;
 }
 // An older copy's stub (0.11.1 and earlier, before a hot reload into this one): what it calls, else null. Only the
@@ -661,12 +688,17 @@ void* stubV3Orig(void* code) {  // 0.13.0's stub (a combo guard with no end, #25
     auto* d = static_cast<StubData*>(stubDataOf(code, kStubV3, sizeof(kStubV3), kStubOldImm, 3));
     return d && readable(d, kStubV3DataSize) && d->magic == kMagic ? d->orig : nullptr;
 }
+void* stubV4Orig(void* code) {
+    auto* d = static_cast<StubData*>(stubDataOf(code, kStubV4, sizeof(kStubV4), kStubV4Imm, 3));
+    return d && readable(d, kStubV4DataSize) && d->magic == kMagic ? d->orig : nullptr;
+}
 // The layer's own function under any stub of Kerosene's.
 void* layerFn(void* fn) {
     if (StubData* d = stubAt(fn)) return d->orig;
     if (void* o = stubV1Orig(fn)) return o;
     if (void* o = stubV2Orig(fn)) return o;
     if (void* o = stubV3Orig(fn)) return o;
+    if (void* o = stubV4Orig(fn)) return o;
     return fn;
 }
 
@@ -703,7 +735,9 @@ StubData* makeStub(void* orig, void** codeOut) {
     d->orBits = 0;
     d->orUntil = 0;
     d->gUntil = 0;
-    void* code = d->now ? makeCode(kStub, sizeof(kStub), kStubImm, 3, d) : nullptr;
+    d->capture = reinterpret_cast<volatile LONG*>(GetProcAddress(GetModuleHandleW(nullptr), "vodka_input_capture_epoch"));
+    d->guardEpoch = d->injectEpoch = 0;
+    void* code = d->now ? makeCode(kStub, sizeof(kStub), kStubImm, 4, d) : nullptr;
     if (!code) {
         VirtualFree(d, 0, MEM_RELEASE);
         return nullptr;
@@ -938,6 +972,7 @@ bool hookReadingTable(void** vtbl) {
         static_cast<StubData*>(stubDataOf(cur, kStubV3, sizeof(kStubV3), kStubOldImm, 3))->gkeep = ~0u;  // let go first
         cur = o3;
     }
+    else if (void* o4 = stubV4Orig(cur)) cur = o4;
     if (!readable(cur, 1)) return false;
     void* code = nullptr;
     StubData* d = makeStub(cur, &code);
@@ -1949,10 +1984,11 @@ bool g_injOn = false;
 bool g_driveFault = false;
 int g_driveSaid = 0;             // 1: said the layer leaves them out; 2: said it has them
 
-void inject(ULONGLONG until, float lt, float rt) {
+void inject(ULONGLONG until, float lt, float rt, const uint32_t* captureEpoch = nullptr) {
     for (StubData* d : g_stubs) {
-        if (!until) d->injUntil = 0;  // first: the stub stops adding before the values change
+        d->injUntil = 0;
         d->injLT = lt, d->injRT = rt;
+        d->injectEpoch = captureEpoch ? *captureEpoch : (d->capture ? uint32_t(InterlockedCompareExchange(d->capture, 0, 0)) : 0);
         if (until) d->injUntil = until;
     }
     g_injOn = until != 0;
@@ -1963,7 +1999,7 @@ void driveStop() {
 }
 
 // One frame: w and s held (and the game in front, nothing asking for every key), at `now`.
-void driveStep(bool w, bool s, ULONGLONG now) {
+void driveStep(bool w, bool s, ULONGLONG now, const uint32_t* captureEpoch = nullptr) {
     if (!w && !s) return driveStop();
     if (!g_driveSeatAt || now - g_driveSeatAt >= 250) {
         g_driveSeatAt = now;
@@ -1996,16 +2032,19 @@ void driveStep(bool w, bool s, ULONGLONG now) {
         }
     }
     const bool lt = s && g_driveNeedLT, rt = w && g_driveNeedRT;
-    if (lt || rt) inject(now + 250, lt ? 1.0f : 0.0f, rt ? 1.0f : 0.0f);
+    if (lt || rt) inject(now + 250, lt ? 1.0f : 0.0f, rt ? 1.0f : 0.0f, captureEpoch);
     else if (g_injOn) inject(0, 0.0f, 0.0f);
 }
 
 // Script thread, every frame (natives are safe here).
 void driveAssist() {
     if (!g_driveEnabled || g_driveFault || g_stubs.empty() || !g_giInput) return;
+    uint32_t captureEpoch = 0;
+    const bool hasCaptureEpoch = inputCaptureEpoch(&captureEpoch);
+    if (hasCaptureEpoch && (captureEpoch & 1)) return driveStop();
     const bool keys = !g_allKeysLast && gameInFront();
     const bool w = keys && GetAsyncKeyState('W') < 0, s = keys && GetAsyncKeyState('S') < 0;
-    driveStep(w, s, GetTickCount64());
+    driveStep(w, s, GetTickCount64(), hasCaptureEpoch ? &captureEpoch : nullptr);
 }
 
 // ---- a check of the keyboard with the menu open: a few lines in Kerosene's log per run -----------------------------
@@ -2207,20 +2246,32 @@ uint32_t xinputBits(uint32_t gi) {
 }
 // 0.13.1 (#258): the guard holds only kGuardLapseMs past the last call, so it lets go by itself when Kerosene's frames
 // stop (the game's pause menu, its map and settings, a load) or Kerosene goes away; and with nothing to keep, it's off.
-bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs) {
+bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, const uint32_t* captureEpoch) {
     if (!g_padInput || !g_filterEnabled || g_stubs.empty()) return false;
     const uint32_t keep = ~giBits(hide), bits = giBits(pass);
     const ULONGLONG now = GetTickCount64();
     const ULONGLONG until = pass && passMs ? now + passMs : 0;
     const ULONGLONG guardUntil = hide || pass ? now + kGuardLapseMs : 0;
     for (StubData* d : g_stubs) {
+        d->orUntil = 0;
         if (!guardUntil) d->gUntil = 0;  // first: the stub stops applying the guard before its values change
         d->orBits = bits;
+        d->guardEpoch = captureEpoch ? *captureEpoch : (d->capture ? uint32_t(InterlockedCompareExchange(d->capture, 0, 0)) : 0);
         d->orUntil = until;
         d->gkeep = keep;
         if (guardUntil) d->gUntil = guardUntil;
     }
     return true;
+}
+
+bool inputCaptureEpoch(uint32_t* epoch) {
+    for (StubData* d : g_stubs) {
+        if (d->capture) {
+            *epoch = uint32_t(InterlockedCompareExchange(d->capture, 0, 0));
+            return true;
+        }
+    }
+    return false;
 }
 
 // 0.13.1 (#258): the buttons the layer hands the game right now (its own GetGamepadState, before the stub), as XInput
@@ -2331,7 +2382,10 @@ int g_simCamKeep = 0;           // frames a camera mode kept the pad from the ga
 bool g_simCamRight = false;     // ... with the right stick too, last time
 void keepCameraPad(bool rightStick) { ++g_simCamKeep; g_simCamRight = rightStick; }
 uint32_t g_simGuardHide = 0, g_simGuardPass = 0;  // the combo guard's last call (sim.cpp)
-bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs) { g_simGuardHide = hide; g_simGuardPass = passMs ? pass : 0; return true; }
+bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, const uint32_t*) { g_simGuardHide = hide; g_simGuardPass = passMs ? pass : 0; return true; }
+uint32_t g_simCaptureEpoch = 0;
+bool g_simCaptureAvailable = false;
+bool inputCaptureEpoch(uint32_t* epoch) { if (!g_simCaptureAvailable) return false; *epoch = g_simCaptureEpoch; return true; }
 uint32_t g_simLayerButtons = 0;  // 0.13.1: what the simulated layer hands the game beyond the pad (its stand-in pad)
 bool g_simLayerPad = false;      // ... and whether it has a gamepad reading at all
 bool layerButtons(uint32_t* xinput) { *xinput = g_simLayerPad ? g_simLayerButtons : 0; return g_simLayerPad; }

@@ -1,5 +1,5 @@
-// The GameInput stub of src/pads.cpp (kStub, 0.13.1), run for real on x64 Linux (gcc, ms_abi): masking, the combo
-// guard (gkeep / orBits / orUntil, only while gUntil: #258), the menu keep, the zeroing. Keep the bytes in step with kStub.
+// The historical GameInput stub (kStubV4, 0.13.1), run for real on x64 Linux (gcc, ms_abi).
+// The current stub is exercised by run-pads-test.cmd against the actual bytes from pads.cpp.
 //   gcc -O1 -o stub_exec_test stub_exec_test.c && ./stub_exec_test
 unsigned char code[]={86,83,72,131,236,40,72,137,214,73,186,0,0,0,0,0,0,0,0,65,255,18,137,195,132,219,116,3,72,133,246,15,132,131,0,0,0,73,186,0,0,0,0,0,0,0,0,65,255,82,16,73,186,0,0,0,0,0,0,0,0,73,59,66,8,115,7,69,139,90,24,68,33,30,73,59,66,80,115,20,69,139,90,64,68,33,30,73,59,66,72,115,7,69,139,90,68,68,9,30,73,59,66,32,115,32,243,15,16,70,4,243,65,15,95,66,40,243,15,17,70,4,243,15,16,70,8,243,65,15,95,66,44,243,15,17,70,8,73,59,66,48,115,11,69,49,219,76,137,94,4,76,137,94,12,73,59,66,56,115,7,69,49,219,76,137,94,20,137,216,72,131,196,40,91,94,195};
 #include <stdio.h>

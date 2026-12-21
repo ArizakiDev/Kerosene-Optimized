@@ -2748,6 +2748,25 @@ void layerOnlyReset() {
 }
 void padGuard(bool reading, double now, const util::Pad& pad) {
     g_comboFresh = 0;
+    static bool hadCaptureEpoch = false;
+    static uint32_t lastCaptureEpoch = 0;
+    uint32_t captureEpoch = 0;
+    if (pads::inputCaptureEpoch(&captureEpoch)) {
+        if ((!hadCaptureEpoch && captureEpoch != 0) || (hadCaptureEpoch && captureEpoch != lastCaptureEpoch)) {
+            for (GuardBit& bit : g_guard) bit = GuardBit{};
+            layerOnlyReset();
+            uint32_t layer = 0;
+            if (pads::layerButtons(&layer)) g_layerPrev = WORD(layer);
+        }
+        hadCaptureEpoch = true;
+        lastCaptureEpoch = captureEpoch;
+        if (captureEpoch & 1) {
+            if (g_guardOn) pads::guardPad(0, 0, 0), g_guardOn = false;
+            return;
+        }
+    } else {
+        hadCaptureEpoch = false;
+    }
     const double win = settings.padWindow / 1000.0;
     int combos[int(Hotkey::Count) + 128];
     int n = 0;
@@ -2847,7 +2866,8 @@ void padGuard(bool reading, double now, const util::Pad& pad) {
         return;
     }
     if (pass) passFor = std::max(passFor, .06);
-    g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5)) || g_guardOn;
+    g_guardOn = pads::guardPad(hide, pass, uint32_t(passFor * 1000.0 + 0.5),
+                               hadCaptureEpoch ? &captureEpoch : nullptr) || g_guardOn;
 }
 }  // namespace
 
