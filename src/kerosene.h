@@ -429,7 +429,8 @@ void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on ar
 namespace stage {
 void show(int kind, uint64_t key);
 void showLook(uint64_t key, int look);  // look `look` of a ped model on the preview (the Looks page)
-int lookCount(uint64_t key);            // the preview ped's looks, -1 until it is up
+int lookCount(uint64_t key);            // the ped model's looks, -1 until its preview has read them
+void allow(uint64_t key);               // Right on a row just picked: its preview may come back (the Looks page)
 bool showing();                         // its camera is up
 void end(uint64_t picked = 0, int look = -1);  // picked: the row selected (its preview stays off until another row)
 void watch(int menu);

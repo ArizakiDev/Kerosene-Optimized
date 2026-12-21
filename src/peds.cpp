@@ -294,8 +294,10 @@ void pruneSpawned() {
 // A ped of this model, on the ground in front of you, kept as a mission entity so it doesn't stream out.
 // then (optional): runs on the worker once the ped stands there (Saved NPCs dress it). Saved NPCs don't take the place of
 // the last ped (Despawn Previous is the Ped Spawner's), so several can stand around together.
-void spawnBeside(uint64_t key, const std::string& label, std::function<void(const Ped&)> then = nullptr) {
-    const bool dropPrev = g_despawnPrev && !then;
+// keepPrev: -1 as before (Despawn Previous only for a plain spawn: Saved NPCs and Saved Looks keep the others), 0 the
+// Spawner's rule even with a dressing step (the Looks page: CodeRabbit, #377 / #378), 1 keep them
+void spawnBeside(uint64_t key, const std::string& label, std::function<void(const Ped&)> then = nullptr, int keepPrev = -1) {
+    const bool dropPrev = g_despawnPrev && (keepPrev < 0 ? !then : keepPrev == 0);
     jobs::post(util::fmt("Spawning %s", label.c_str()).c_str(), [key, label, dropPrev, then] {
         const bool loaded = game::loadModel(key, 6000);
         util::log("ped spawn \"%s\": key 0x%016llX loaded %d ped %d", label.c_str(), (unsigned long long)key, loaded, game::modelIsPed(key));
@@ -593,7 +595,7 @@ void addModelItems(ui::Menu& menu, const std::vector<int>& idx, const std::strin
         menu.action(pretty, util::fmt("%s this ped. Right: pick one of its looks. Model \"%s\", key 0x%016llX, %s.", verb.c_str(), m.name.c_str(), (unsigned long long)key, status.c_str()),
                     [key, pretty, spawn] { stage::end(key); if (spawn) spawnBeside(key, pretty); else become(key, pretty); })
             .onHover([key] { stage::show(2, key); })
-            .right([key, pretty, spawn] { g_looksKey = key; g_looksLabel = pretty; g_looksSpawn = spawn; ui::push(g_looksMenu); }, "Looks")
+            .right([key, pretty, spawn] { stage::allow(key); g_looksKey = key; g_looksLabel = pretty; g_looksSpawn = spawn; ui::push(g_looksMenu); }, "Looks")
             .thing("ped", util::fmt("%016llX", (unsigned long long)key));
         if (m.state < 0) menu.na();
     }
@@ -763,8 +765,13 @@ int buildMenu() {
                                                         verb.c_str(), label.c_str(), i),
                      [key, label, i] {
                          stage::end(key, i);
-                         if (g_looksSpawn) spawnBeside(key, label, [i](const Ped& p) { wardrobe::wearCharacterLook(p, i); });
-                         else jobs::post(util::fmt("Changing model to %s", label.c_str()).c_str(), [key, label, i] { becomeModel(key, label, i); });
+                         if (g_looksSpawn) spawnBeside(key, label, [i](const Ped& p) { wardrobe::wearCharacterLook(p, i); }, 0);
+                         // an explicit Look 0 in Become Them while already this model goes on too (becomeModel treats 0 as
+                         // "no look picked": CodeRabbit, #377 / #378)
+                         else jobs::post(util::fmt("Changing model to %s", label.c_str()).c_str(), [key, label, i] {
+                             if (i == 0 && *wearlook::mode() != 0 && game::modelOf(game::me()) == key) wardrobe::becomeInLook(key, 0);
+                             else becomeModel(key, label, i);
+                         });
                      })
                 .onHover([key, i] { stage::showLook(key, i); });
         }
