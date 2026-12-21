@@ -1,4 +1,4 @@
-/* Kerosene addon API, version 1.3 (Kerosene 0.13.5 and later; 1.2: 0.12.1 and later; 1.0 and 1.1: 0.10.0 and later). See
+/* Kerosene addon API, version 1.4 (1.3: Kerosene 0.13.5 and later; 1.2: 0.12.1 and later; 1.0 and 1.1: 0.10.0 and later). See
  * docs/ADDONS.md. By NaVAWU (github.com/NaVAWU), pull request #30. 1.2, spawning through Kerosene: Kyuhl
  * (github.com/Kyuhl), pull request #102. 1.3: the Workshop (KEROSENE_ADDON_MANIFEST, get_workshop_info, open_workshop_page,
  * KEROSENE_EVENT_ADDON_UPDATE_READY), and drawing on the screen: HUD widgets the player places, with rectangles, boxes,
@@ -23,7 +23,7 @@ extern "C" {
 
 /* The API table only grows within a major version; check api->size before using newer fields. */
 #define KEROSENE_ADDON_ABI_MAJOR 1u
-#define KEROSENE_ADDON_ABI_MINOR 3u
+#define KEROSENE_ADDON_ABI_MINOR 4u
 
 #if defined(_WIN32)
 #define KEROSENE_CALL __cdecl
@@ -873,6 +873,16 @@ typedef struct KeroseneApiV1 {
      * KEROSENE_OK, or KEROSENE_NOT_FOUND when it isn't installed (or Kerosene hasn't found it yet). */
     int32_t(KEROSENE_CALL* has_addon)(void* ctx, const char* requirement);
     int32_t(KEROSENE_CALL* addon_info)(void* ctx, const char* id, KeroAddonStatusV1* out);
+
+    /* ---- Paths (ABI 1.4): check KEROSENE_API_HAS(api, get_game_dir) first. ----
+     * get_game_dir: the game's root folder (holding data\ttdb\ui\ttdb_ui.ttpf), UTF-8 with a closing backslash.
+     * Uses settings.ini game_folder= when set, else Kerosene's live discovery across runners and layers.
+     * KEROSENE_NOT_FOUND when the game folder isn't known yet; KEROSENE_LIMIT if capacity is too small.
+     * get_tools_dir: Kerosene's shared optional tools folder, mods\Kerosene\tools\ (made if missing), UTF-8 with a
+     * closing backslash. Addons can look here for shared external tools (such as ffmpeg or yt-dlp) installed by a
+     * launcher or by the player, without bundling or downloading them. KEROSENE_LIMIT if capacity is too small. */
+    int32_t(KEROSENE_CALL* get_game_dir)(void* ctx, char* out, uint32_t capacity);
+    int32_t(KEROSENE_CALL* get_tools_dir)(void* ctx, char* out, uint32_t capacity);
 } KeroseneApiV1;
 
 typedef int32_t(KEROSENE_CALL* KeroseneAddonInfoFn)(KeroseneAddonInfoV1* out);

@@ -512,7 +512,8 @@ bool has(const ui::RowRef& r) { return indexOf(r) >= 0; }
 
 bool marked(int menu, const ui::Item& it) {
     if (menu == g_menu || menu == g_orgMenu || menu == g_itemMenu || menu == g_kindMenu) return false;  // Favorites: every row is one
-    // A picture-only kind (Spooner models) still uses row favorites, as in toggleSelected().
+    // 0.14.2 (#151): a kind Favorites doesn't keep (the Spooner's rows, which carry one only for their picture) is a row
+    // favorite, as toggleSelected treats it
     if (it.thing && kindOf(it.thing->kind)) return thingIndex(it.thing->kind, it.thing->id) >= 0;
     if (g_marks.empty()) return false;
     if (it.ref) return g_marks.count(markOf(clean(it.ref->page), clean(it.ref->key))) != 0;

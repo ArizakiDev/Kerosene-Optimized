@@ -179,7 +179,7 @@ extern bool simOn; extern std::map<uint64_t, int> simLooks; extern double simLoa
 extern int simDresses, simAsks, simDressCalls;
 extern std::set<uint64_t> simPinned; extern std::function<void(uint64_t)> simPin;  // kit pins (0.12.0)
 }
-namespace wardrobe { int testPins(uint64_t model); }
+namespace wardrobe { int testPins(uint64_t model); bool saveWritePending(int w); }
 namespace items { extern std::function<bool(uint32_t, int, std::string*)> simGive; const int& testAmount(); }  // 0.13.0: the Item Spawner's give, here
 namespace hashspawn { enum { kAuto = 0, kVehicle, kPed, kObject, kClothing, kPart, kWeapon, kPreset, kItem };
                       void testSet(const std::string& text, int kind); int testFoundKind(); std::string testFoundLabel(); std::string testFoundWhy(); size_t testResults(); }  // kit pins: how many are kept (+1000 when `model` is one)
@@ -580,7 +580,7 @@ static void simMove() {
 // The wanted level (0.12.1, Clear Wanted Level, #85), only when a test turns it on (g_simWanted): a chase keeps the crime
 // (g_wCrime), so a level cleared comes back while the cap is above 0, as in game mid-chase (research/wanted/NOTES.md);
 // the police drop it once the cap has been 0 for half a second (Never Wanted on and off got to 0), unless g_wStubborn.
-// The police pursuit behind the stars (Lock Wanted Level): its id while there are stars, and whether its evasion is off.
+// The police pursuit behind the stars (Lock Wanted Level, #348): its id while there are stars, and whether its evasion is off.
 static bool g_simWanted = false, g_wDisabled = false, g_wStubborn = false, g_wEvasionOff = false;
 static int g_wLevel = 0, g_wCrime = 0, g_wMax = 5, g_wPursuit = 7;
 static double g_wZeroSince = -1;
@@ -1692,6 +1692,7 @@ static int rememberRun(int phase) {
 // through the test memory it's handed. Clear Identification, the icon switches (at once, no new search), a record whose
 // heat ended (never written again), Clear Heat, no heat, and the page left out of Remember Options.
 namespace heat { void setTestMemory(const void* p, size_t n); bool* outfitIcon(); bool* faceIcon(); bool* carIcon(); std::string levelText(); }
+namespace jobs { bool busy(); }
 static uint32_t& simAt(uint8_t* rec, size_t off) { return *reinterpret_cast<uint32_t*>(rec + off); }
 static void simRecord(uint8_t* r, bool car) {
     memset(r, 0, 0xE0);
@@ -1801,6 +1802,18 @@ static int heatRun() {
     n0 = g_notes.size();
     press(); frames(360);
     CHECK(notedSince("No wanted level or heat to clear", n0), "nothing to clear: says so");
+    // 0.14.2 (#368): the press isn't a job, so nothing waits behind it; and a heat that starts after the first search is
+    // still found by the next one: "Wanted level cleared" at once, then the heat on its own.
+    g_wLevel = 2; g_wCrime = 0;
+    n0 = g_notes.size();
+    press();
+    CHECK(!jobs::busy(), "Clear Wanted Level leaves the jobs queue free (#368)");
+    frames(200);
+    CHECK(g_wLevel == 0 && notedSince("Wanted level cleared", n0) && !notedSince("eat cleared", n0), "no heat at the first search: the stars said at once");
+    simRecord(a, false);
+    frames(200);
+    CHECK(simAt(a, 0xD0) == 0 && notedSince("Heat cleared (1 police record, heat level 3)", n0),
+          "the heat that came after the stars: found by the next search, said on its own");
     // heat only (the stars already gone): the heat is cleared
     simRecord(a, false);
     n0 = g_notes.size();
@@ -1852,6 +1865,21 @@ static int heatRun() {
     CHECK(!g_wEvasionOff && g_wMax == 5, "unlocked: evasion and the 5-star cap back (cap %d)", g_wMax);
     loseThePolice(); frames(90);
     CHECK(g_wLevel == 0, "and the police can be lost again (level %d)", g_wLevel);
+    // 0.14.2: Clear Wanted Level with the lock on: the lock goes to 0 stars and lets the chase go at once (evasion back
+    // on), so the press isn't fought by it; afterwards the lock holds no chase and no stars.
+    g_wLevel = g_wCrime = 3; g_wMax = 5; frames(5);
+    toggleLock();
+    CHECK(g_wEvasionOff && g_wMax == 3, "locked again at 3 stars (cap %d)", g_wMax);
+    n0 = g_notes.size();
+    press(); frames(3);
+    CHECK(!g_wEvasionOff, "Clear Wanted Level: the chase's evasion is back on at once");
+    frames(420);
+    CHECK(g_wLevel == 0 && !g_wEvasionOff && notedSince("Wanted level cleared", n0) && !notedSince("came back", n0),
+          "the stars cleared and not back, with the lock still on (level %d)", g_wLevel);
+    frames(120);
+    CHECK(g_wLevel == 0 && !g_wEvasionOff && g_wMax == 0, "the lock holds 0 stars, no chase (level %d, cap %d)", g_wLevel, g_wMax);
+    toggleLock();
+    CHECK(g_wMax == 5, "unlocked: the 5-star cap back (cap %d)", g_wMax);
     g_simWanted = false;
     printf("\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
@@ -2747,7 +2775,7 @@ static int simCreatePx(const uint32_t* px, int w, int h) {
     return int(g_texPaths.size() - 1);
 }
 static BOOL simSetPx(int, const uint32_t*, int, int) { return TRUE; }
-namespace vpreview { void drawPhoneVehicle(uint64_t); bool* enabled(); }
+namespace vpreview { void drawPhoneVehicle(uint64_t); bool* enabled(); }  // 0.14.2: ScooterBros (Daniel210191's #257)
 namespace settingsm { void load(); }
 static int vpicRun() {
     const char* store = getenv("KEROSENE_SIM_TTPF");
@@ -2759,6 +2787,8 @@ static int vpicRun() {
     simVhExports()["setTexturePixels"] = reinterpret_cast<FARPROC>(&simSetPx);
     DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
     frames(60);
+    // 0.14.2 (Daniel210191's #257, KEROSENE_SIM_SCOOTER=1): the ScooterBros card on the left, and its two settings just
+    // under Picture Previews, each on its own.
     if (getenv("KEROSENE_SIM_SCOOTER")) {
         CHECK(!ui::isOpen(), "phone card with the trainer closed");
         CHECK(mkey("tempesta") == 0xc5dfeb180225a12aULL, "focus key matches Tempesta");
@@ -2806,30 +2836,16 @@ static int vpicRun() {
             return false;
         };
         CHECK(written("scooterbros_preview=0"), "disabled state saved");
-        CHECK(written("scooterbros_own_image=0"), "fresh settings default to Example Pictures");
         tap(VK_F7); frames(12);
         for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
         CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Preview", 40), "find phone toggle again");
         tap(VK_RETURN); frames(3);
         tap(VK_F7); frames(16);
         CHECK(written("scooterbros_preview=1") && phoneImage(tempesta), "enabled state saved and picture restored");
-        tap(VK_F7); frames(12);
-        for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
-        CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Images", 40), "find phone image source");
-        tap(VK_RIGHT); frames(3);
-        CHECK(written("scooterbros_own_image=1") && written("scooterbros_preview=1") && *vpreview::enabled(),
-              "selecting My Vehicles leaves both switches alone");
-        tap(VK_F7); frames(16);
         *vpreview::enabled()=false;
         CHECK(phoneImage(tempesta), "phone preview independent of spawner pictures");
         settingsm::load();
         CHECK(*vpreview::enabled() && phoneImage(tempesta), "reload saved choices");
-        tap(VK_F7); frames(12);
-        for (int i=0; i<10 && ui::testCurrentTitle()!="Main Menu"; ++i) { tap(VK_BACK); frames(3); }
-        CHECK(open("Settings") && open("Appearance") && selectRow("ScooterBros Images", 40), "image source after reload");
-        tap(VK_LEFT); frames(3);
-        CHECK(written("scooterbros_own_image=0") && *vpreview::enabled(), "return to examples independently");
-        tap(VK_F7); frames(16);
     }
     tap(VK_F7); frames(10);
     printf("== 0.13.0 Vehicle Pictures\n");
@@ -5076,7 +5092,7 @@ static int keybindsRun(int phase) {
     return g_fail ? 1 : 0;
 }
 
-namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons; extern bool g_simLayerPad; }
+namespace pads { extern uint32_t g_simGuardHide, g_simGuardPass, g_simLayerButtons, g_simCaptureEpoch; extern bool g_simLayerPad, g_simCaptureAvailable; }
 static int padKeysRun(int phase) {
     simGameInView() = reinterpret_cast<FARPROC>(&simGameInViewFn);
     Ent pl; pl.model = PLAYER_KEY; pl.x = 100; pl.y = 200; pl.z = 30; pl.h = 0.f; W[PLAYER] = pl;
@@ -5204,6 +5220,22 @@ static int padKeysRun(int phase) {
     combo(kLB, kDown); frames(20);
     CHECK(!noclip::active(), "Noclip off again");
     pads::g_simLayerPad = true;
+    pads::g_simCaptureAvailable = true;
+    pads::g_simCaptureEpoch = 0; frames(1);
+    g_simPadButtons = kRB; frames(1);
+    pads::g_simCaptureEpoch = 1; frames(1);
+    g_simPadButtons = 0; frames(1);
+    pads::g_simCaptureEpoch = 2; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "a pad press interrupted by layer capture is not replayed");
+    g_simPadButtons = kRB; frames(1);
+    g_simPadButtons = 0; pads::g_simCaptureEpoch = 4; frames(1);
+    CHECK(!(pads::g_simGuardPass & kRB), "capture opening and closing between frames also clears pending presses");
+    pads::g_simLayerButtons = kRB; frames(1);
+    pads::g_simCaptureEpoch = 5; frames(1);
+    pads::g_simCaptureEpoch = 6; frames(8);
+    CHECK(!(pads::g_simGuardPass & kRB), "a layer-only press held across capture is not replayed");
+    pads::g_simLayerButtons = 0; frames(1);
+    pads::g_simCaptureAvailable = false; frames(20);
     pads::g_simLayerButtons = kRB; frames(1);
     CHECK(!(pads::g_simGuardPass & kRB), "the keyboard's RB (the layer's, not the pad's): kept for a moment");
     frames(5);
@@ -5752,8 +5784,65 @@ static void fillHarness(WsHarness& h) {
     };
 }
 
+// #194. Use the real Wardrobe row and a simulated live look, including clothes restored by the game.
+static int shoelessRun() {
+    W[PLAYER].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(8);
+    CHECK(open("Player") && open("Wardrobe"), "opened Player > Wardrobe");
+    auto flip = [](const char* row) {
+        if (!selectRow(row, 60)) return false;
+        tap(VK_RETURN); frames(30);
+        return true;
+    };
+    auto on = [] { return ui::testRowToggle(ui::currentMenu(), "Always Shoeless") == 1; };
+    CHECK(flip("Always Shoeless") && !on(), "unavailable clothing code leaves Always Shoeless off");
+    metaped::simOn = true;
+    const std::vector<uint32_t> rest = {joaat("heads"), joaat("basetops"), joaat("basebottoms"), joaat("pants"),
+                                        joaat("shirts"), joaat("gloves"), joaat("hats")};
+    auto& look = metaped::simLook;
+    look = rest;
+    for (const char* cat : {"shoes", "boots", "socks", "altshoes", "altboots", "altsocks", "proxyshoes", "proxyboots", "proxysocks"})
+        look.push_back(joaat(cat));
+    CHECK(flip("Always Shoeless") && on() && look == rest && metaped::simRemoves == 1,
+          "only footwear removed, including alt and proxy categories");
+    frames(120);
+    CHECK(metaped::simRemoves == 1 && !metaped::simRebuilds, "no repeated writes or dressing while barefoot");
+    look.push_back(joaat("boots"));
+    g_simPlayerDead = true;
+    frames(60);
+    CHECK(metaped::simRemoves == 1, "no removal during death");
+    g_simPlayerDead = false;
+    frames(60);
+    CHECK(look == rest && metaped::simRemoves == 2, "footwear removed when the character returns");
+    CHECK(flip("Always Shoeless") && !on(), "can switch off independently");
+    look.push_back(joaat("socks"));
+    frames(60);
+    CHECK(look.back() == joaat("socks") && metaped::simRemoves == 2, "off allows footwear again");
+    // The player's model alone is not a story ped. Switch to the persistent Lucia for the save checks.
+    W[0x8899] = W[PLAYER];
+    g_playerPed = 0x8899;
+    frames(60);
+    const int lead = game::lead();
+    CHECK(lead == 0 && flip("Always Shoeless") && on() && look == rest && !wardrobe::saveWritePending(lead),
+          "the temporary toggle did not schedule a story save");
+    CHECK(flip("Put Clothes Back") && !on(), "Put Clothes Back cancels the toggle");
+    CHECK(wardrobe::saveWritePending(lead), "Put Clothes Back still schedules Keep Changes in Save");
+    look = rest;
+    look.push_back(joaat("boots"));
+    CHECK(flip("Always Shoeless") && on() && wardrobe::saveWritePending(lead) && look.back() == joaat("boots"),
+          "a pending save gets first use of the chosen footwear");
+    wardrobe::testRestoreStoryOutfit();
+    CHECK(!on() && wardrobe::saveWritePending(lead), "Restore Story Outfit cancels the toggle and preserves its save");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
+    if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();
     if (const char* mode = getenv("KEROSENE_SIM_DOORS")) return doorTest::run(strcmp(mode, "unsupported") == 0);
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
         Ent player;

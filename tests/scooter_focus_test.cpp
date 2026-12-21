@@ -66,7 +66,7 @@ int main() {
     populate(); put(off+0x180, ~uint64_t(7)); assert(!find());
     populate(); assert(find()==tempesta);
     vm.base += 0x2000000; assert(!poll());
-    std::fill(mem.begin(), mem.end(), 0);
+    std::fill(mem.begin(), mem.end(), uint8_t(0));
     off = 128*1024-8;
     populate();
     assert(find(false)==tempesta);

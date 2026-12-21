@@ -148,7 +148,9 @@ bool cameraPadKept();   // keepCameraPad reaches the game's pad reading (its stu
 // next call, and gets `pass` for passMs from now (a button that turned out not to be a combo, handed on). False where
 // the GameInput filter isn't in (then the game reads the buttons as before). 0.13.1 (#258): it lapses by itself 250 ms
 // after the last call, so the game's pause menu (which stops Kerosene's frames) gets every button.
-bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs);
+bool guardPad(uint32_t hide, uint32_t pass, uint32_t passMs, const uint32_t* captureEpoch = nullptr);
+// An optional layer-owned input-capture epoch, if the layer exposes one.
+bool inputCaptureEpoch(uint32_t* epoch);
 // 0.13.1 (#258): the buttons the layer hands the game right now, before Kerosene's filter (XInput bits): a pad's, and
 // the stand-in pad larp and its forks build from the keyboard. False: the layer has no pad reading to ask.
 bool layerButtons(uint32_t* xinput);
@@ -296,6 +298,7 @@ struct Item {
     std::shared_ptr<const Thing> thing;  // 0.13.0: the thing this row stands for (Menu::thing), if any
     std::function<uint32_t()> swatch;    // 0.13.5: a colour drawn as a small chip before its value (the Theme Studio)
     std::function<PictureRef()> preview;  // evaluated only while selected
+    std::function<void()> hover;         // run once when the selection rests on this row a moment (onHover(): live previews)
     bool adjustable() const { return type == Type::Toggle || type == Type::Int || type == Type::Float || type == Type::List; }
 };
 
@@ -310,6 +313,7 @@ struct Menu {
     std::string filter;                  // search text for long lists
     bool remember = true;                // false: no row of this page is remembered (pages that save their own values)
     const char* newIn = nullptr;         // the page itself is new in this version: its links show NEW until it's opened
+    std::function<void()> leave;         // run when this page is left backwards or the menu closes (undo a live preview)
     std::string rememberAs;              // Remember Options keeps its rows under this page's name (a page split out of
                                          // another, 0.11.0's reorganized menu: the values saved before still come back)
     // 0.13.0. search: the page's search text, drawn as a search field in the bar under its title (Search All).
@@ -344,6 +348,7 @@ struct Menu {
     Menu& noWrap();                              // the last item (a list) stops at its first and last option
     Menu& onEnter(std::function<void()> fn);     // the last item (a list): run fn on select, not on each change
     Menu& noSave();                              // the last item isn't remembered between sessions (Remember Options)
+    Menu& onHover(std::function<void()> fn);     // the last item: fn once the selection rests on it a moment (a live preview)
     Menu& quietRestore();                        // the last item comes back without its change code running (Remember Options)
     Menu& keyNames();                            // the last List's options are key names: shown as on the key ("None" translated)
     Menu& saveAs(std::string key);               // the last item's name in settings.ini, when its label is built or translated
@@ -400,9 +405,13 @@ int selected();                   // the selected row of the current page, -1 if
 // with a card: the module's code fills it each frame it's drawn (true: show it). tex -1: no picture (note says why);
 // loading true: the picture is on its way (the card draws a loading shimmer). From kipavy's side card
 // (pull request #221).
-struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; };  // title "": the row's name
-void drawPhoneCard(const Card& c);
+// iconAspect (0.14.2, afkarxyz's #151): above 0, tex is the game's inventory art (transparent; width / height), fitted on
+// the card's backdrop instead of filling it (weapons, items, props).
+struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; };  // title "": the row's name
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
+// 0.14.2 (Daniel210191's #257): the same card for the ScooterBros phone app, on the left, level with the minimap, while
+// the menu is closed (vpreview::drawPhone). Draws nothing while the menu shows or in clean recording mode.
+void drawPhoneCard(const Card& c);
 // Shared by the standard menu and Spooner's free-camera browser.
 void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
 void select(int index);           // selects that row of the current page (scrolled into view)
@@ -494,9 +503,8 @@ struct Settings {
     bool cleanMode = false;     // clean recording: hide all Kerosene drawing and notifications
     bool showHints = true;      // footer key hints
     bool warnings = false;      // 0.13.1: warning and error notifications on screen (off: in ViceHook.log only)
-    int scooterImage = 0; // 0: Example Pictures, 1: My Vehicles (optional local renderer)
-    bool scooterPreview = true; // phone vehicle list and request page, independent of the menu cards
     bool pictures = true;       // picture previews beside the menu (0.13.0: the vehicles' own pictures)
+    bool scooterPreview = true; // 0.14.2 (#257): the card in the ScooterBros phone app, apart from the menu's
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload
     bool newTags = true;        // NEW tags on what's new in this version (0.11.0)

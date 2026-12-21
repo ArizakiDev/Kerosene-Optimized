@@ -213,7 +213,7 @@ struct State {
     bool noVehicleEjection = false;  // never knocked off a motorcycle or bicycle (0.12.1, #161)
     bool neverHungry = false;
     bool regen = false;  // Fast Health Regeneration (0.11.0)
-    bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes topped back up after each use (#215)
+    bool infiniteConsumables = false;  // Zombix, Adrenaline, cigarettes, cigars and vapes put back after each use (0.14.2, #236)
     bool superJump = false, jumpForward = false;  // Super Jump, and at 45 degrees the way you're heading (0.11.0)
     float jumpHeight = 5.0f;                      // metres a super jump reaches
     bool explosiveLanding = false;                // a super jump lands with a blast, bigger the higher it's set (0.12.1, #138)
@@ -451,6 +451,7 @@ void reset();
 namespace vshop {
 int buildMenu();   // Vehicle > Mod Shop
 int wheelsMenu();  // Vehicle > Wheels & Tires
+void previewEnd(); // Garage Edition ending: a part rested on and not selected goes back to what the slot had
 void tick(double now);
 std::string slotGroup(uint32_t slot);  // untranslated Mod Shop group
 std::string slotName(uint32_t slot);
@@ -473,6 +474,13 @@ bool named(uint32_t item);       // vehicle_parts.txt names it
 int fitByHash(uint32_t item);    // onto the vehicle you're in: 1 fitted (checked 0.4 s later), 0 not a part, -1 not in a vehicle
 std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text, size_t most);  // by name: every word
 }  // namespace vshop
+// Garage Edition (garage.cpp): a custom car creator on a spot you choose, the car held there, a camera round it
+namespace garage {
+int buildMenu();
+void tick(double now);
+bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
+}  // namespace garage
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
 namespace vsaved {
@@ -518,7 +526,9 @@ void topUp(const Ped& p, uint32_t weapon);  // that one, if Remove All Ammo empt
 // heat, so the icon switches after it act at once. Game build 1.0.2.1 only. UI fiber.
 namespace heat {
 void clearHeat();            // the red stars: every record's heat level to 0 ("Heat cleared")
-int clearNow(int* top);      // worker fiber: the same, at once; records cleared (*top: highest heat level), -1 not 1.0.2.1
+// UI fiber (0.14.2, #368): the same without waiting: done(cleared, top, final) when the search (a thread) ends. Not final:
+// none found yet, and another search follows (retries of them, kRetry apart). cleared -1: not 1.0.2.1 (done at once).
+void clearAsync(std::function<void(int cleared, int top, bool final)> done, int retries);
 void clearIdentification();  // the clothing, appearance and vehicle icons off
 std::string levelText();     // the highest heat level in the records found ("-" none, "..." while looking)
 bool* outfitIcon();          // the icon switches: off erases that part of the description (saved), on writes it back
@@ -582,12 +592,25 @@ void stop();
 void reset();  // Turn Everything Off, Unload: stopped, quietly
 void toggle();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void tick(double now);  // UI fiber, every frame: the hotkey, and stops it on arrival or when you take over
 }  // namespace vautodrive
 // Door positions and temporary targets for the current vehicle (vehdoors.cpp).
+// Spawner previews (stage.cpp): 1 vehicle, 2 ped; watch() a list page so leaving it ends the preview
+namespace stage {
+void show(int kind, uint64_t key);
+void showLook(uint64_t key, int look);  // look `look` of a ped model on the preview (the Looks page)
+int lookCount(uint64_t key);            // the ped model's looks, -1 until its preview has read them
+void allow(uint64_t key);               // Right on a row just picked: its preview may come back (the Looks page)
+bool showing();                         // its camera is up
+void end(uint64_t picked = 0, int look = -1);  // picked: the row selected (its preview stays off until another row)
+void watch(int menu);
+void tick(double now);
+}  // namespace stage
 namespace vehicles {
 void resetPerformance();
 int buildSpawner();
+int modsMenu();      // Vehicle Modifications (paint, nitrous, presets), -1 before buildOptions
 int buildOptions();
 void tick(double now);
 void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back
@@ -716,6 +739,7 @@ int buildMenu();
 void tick(double now, float dt);
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void setActive(bool on);
 void ghost(bool on);
 bool ghostOn();
@@ -729,6 +753,7 @@ int buildMenu();
 void tick(double now, float dt);  // after freecam::tick
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void off();                       // leave Spooner Mode now
 void recoverAfterReload();
 void shutdown();                  // DllMain detach: the game window's messages stop coming to us (no natives)
@@ -766,6 +791,7 @@ void toggleRow(ui::Menu& m);  // Noclip, Noclip Speed, Noclip Transparency rows 
 void tick(double now, float dt);
 void drawHud();
 bool active();
+Vehicle arrivalCar();  // the car you came in while the garage is open (the Spawner doesn't despawn it)
 void setActive(bool on);
 void off();                   // switch off at once
 void recoverAfterReload();
@@ -967,6 +993,7 @@ std::string variantLab(uint32_t mod);               // lab wvar MOD: one unique 
 std::string carryState(const std::string& arg);     // lab carry [on|off]
 // Spawn by Hash (0.12.0): any weapon by its hash.
 bool valid(uint32_t weapon);                        // IS_WEAPON_VALID (never Unarmed)
+uint32_t variantPictureBase(uint32_t mod);          // a unique variant's gun (its picture; 0 unknown; 0.14.2, #151)
 std::string label(uint32_t weapon);                 // its name, "" when Kerosene's list doesn't have it
 void giveMe(uint32_t weapon);                       // into your hands, as the Weapons page gives (posts the job)
 std::vector<std::pair<uint32_t, std::string>> findWeapons(const std::string& text, size_t most);  // by name: every word
@@ -982,6 +1009,7 @@ bool known(uint32_t item);                          // in the Item Spawner's lis
 std::string label(uint32_t item);                   // its name, "" when the list doesn't have it
 std::string detail(uint32_t item);                  // its category (and card subject or animal)
 void giveMe(uint32_t item);                         // into your inventory, as the Item Spawner gives (posts the job)
+int heldCount(const Ped& p, uint32_t item);         // how many p holds (-1: not Jason or Lucia, or can't be read; 0.14.2)
 std::vector<std::pair<uint32_t, std::string>> findItems(const std::string& text, size_t most);  // by name: every word
 std::string scanLab();                              // lab items: the collection's answer for every item, your records
 std::string giveLab(uint32_t item, bool mark);      // lab igive HASH [mark]: worker fiber
@@ -1010,11 +1038,11 @@ bool counts(const Ped& p, std::unordered_map<uint32_t, int>* out, int* nodes = n
 }  // namespace inv
 // Vehicle pictures (vpreview.cpp, 0.13.0): the game's own picture of the selected vehicle, in a card beside the menu.
 namespace vpreview {
-void init();        // registers the picture cards
-void drawPhone(double now);
-void init();        // registers the card for vehicle rows
+void init();        // registers the picture cards: vehicles, and (0.14.2, #151) animals, weapons, items, props
 bool* enabled();    // Vehicle Spawner > Vehicle Pictures
 void shutdown();    // DllMain detach: its thread stops (no natives)
+void drawPhone(double now);  // 0.14.2 (#257): the ScooterBros card, every frame on the UI fiber (game build 1.0.2.1)
+std::wstring gameFolder();   // the game's root folder (with closing backslash), or "" when not found yet
 }
 // Weapon customization (weaponmods.cpp, 0.13.0): the parts on a gun Jason or Lucia owns, and parts fitted the game's way.
 namespace wmods {
@@ -1071,6 +1099,9 @@ void clearHeldOutfit();             // the outfit the game holds for the lead yo
 // 0.13.1: what p shows now kept as the outfits the game holds for story character `character` (Jason 0x072B3FF4, Lucia
 // 0xD058819F), which it dresses them from after a load (#159's Keep In Save). Worker fiber; false: not kept (said in why).
 bool keepInSave(const Ped& p, uint32_t character, std::string* why = nullptr);
+bool saveWritePending(int w);  // 0.14.2 (#364): a change to lead w (1 Jason, 0 Lucia) waits to be written for the save
+void writeForSave();           // 0.14.2 (#364): the failsafe, a save waiting: the noted change written first (a job)
+void keepLog(const char* fmt, ...);  // 0.14.2 (#364): ViceHook.log and Kerosene\\keep_changes.log (kept across restarts)
 int dressOverLook(const Ped& p, const std::vector<metaped::Worn>& add, const std::vector<uint32_t>& off);  // worker: 0.13.1, changes to a look on again
 uint32_t heldOutfitOf(uint32_t character);                   // _GET_PERSCHAR_OUTFIT: the outfit the game holds for them (0 none)
 void setHeldOutfitOf(uint32_t character, uint32_t outfit);   // _SET_PERSCHAR_OUTFIT
@@ -1311,6 +1342,7 @@ void switchOff(const std::string& id, const std::string& why);  // a version tak
 void forgetSwitch(const std::string& id);                       // a fresh Workshop install starts switched on
 void stopForRemoval(const std::string& id);                     // its shutdown runs and it stops (not saved as off)
 void updateReady(const std::string& id, const std::string& version);  // KEROSENE_EVENT_ADDON_UPDATE_READY
+std::string diagnosticSummary();                                      // plain-text addon list for diagnostic log export
 }  // namespace addons
 namespace instance {
 bool waitForTurn();          // UI fiber, before anything else: returns once this copy runs the game (WAITs meanwhile)

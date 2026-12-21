@@ -1,4 +1,6 @@
-// Picture IDs for GTA VI 1.0.2.1, checked against data/ttdb/ui/ttdb_ui.ttpf.
+// Picture IDs for GTA VI 1.0.2.1, checked against data/ttdb/ui/ttdb_ui.ttpf. By afkarxyz (pull request #151), taken
+// as the pull request has it in 0.14.2 (animals, weapons, items, props; its extra_picture_keys.h is not in yet). The
+// tables were made by the author from the game's files; there is no generator in tools/re yet (tools/re/README.md).
 // The row key is the model hash (animals/props) or catalog item ID (weapons/items).
 // The second key is the texture in the UI store. Only the keys are shipped.
 #pragma once

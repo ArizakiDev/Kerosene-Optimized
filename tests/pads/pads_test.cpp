@@ -43,6 +43,8 @@ namespace instance { bool otherCopyOwns() { return false; } }
 static bool g_inDriverSeat = false;
 namespace game { bool driverSeat() { return g_inDriverSeat; } }
 
+extern "C" __declspec(dllexport) volatile LONG vodka_input_capture_epoch = 0;
+
 // ---- a layer's GameInput: IGameInput (slot 2 Release, 4 GetCurrentReading) and a reading (slot 2, 22) ------------
 static int g_releases = 0, g_creates = 0;
 static ULONG WINAPI fRelease(void*) { ++g_releases; return 0; }
@@ -215,6 +217,49 @@ int main(int argc, char** argv) {
     CHECK(padNow() == (0xFFFFu & ~0x3CCu), "and blocks through it");
     pads::shutdown();
     CHECK(padNow() == 0xFFFF, "shutdown: every button at once, the stub passing through");
+
+    {
+        pads::StubData old{};
+        old.orig = (void*)&fGamepadState;
+        old.now = (void*)&GetTickCount64;
+        old.keep = old.gkeep = ~0u;
+        old.magic = pads::kMagic;
+        void* oldCode = pads::makeCode(pads::kStubV4, sizeof(pads::kStubV4), pads::kStubV4Imm, 3, &old);
+        CHECK(oldCode != nullptr, "a 0.13.1 stub can be installed");
+        g_readingVtbl[22] = oldCode;
+        pads::g_stubs.clear();
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl) && pads::g_stubs.size() == 1 &&
+              pads::g_stubs[0]->orig == (void*)&fGamepadState,
+              "hot reload replaces the 0.13.1 stub without stacking it");
+        InterlockedExchange(&vodka_input_capture_epoch, 1);
+        CHECK(padNow() == 0, "capture is respected after upgrading the 0.13.1 stub");
+        InterlockedExchange(&vodka_input_capture_epoch, 0);
+    }
+
+    printf("-- layer input capture\n");
+    g_layerButtons = 0;
+    CHECK(pads::guardPad(0x0200, 0x0200, 1000), "the combo guard can replay RB");
+    CHECK(padNow() == 0x800, "RB replay reaches gameplay before capture");
+    InterlockedExchange(&vodka_input_capture_epoch, 1);
+    CHECK(padNow() == 0, "an overlay capture immediately suppresses a pending RB replay");
+    pads::inject(GetTickCount64() + 1000, 0.0f, 1.0f);
+    padNow();
+    CHECK(padFloat(2) == 0.0f, "an overlay capture also suppresses injected throttle");
+    InterlockedExchange(&vodka_input_capture_epoch, 2);
+    CHECK(padNow() == 0 && padFloat(2) == 0.0f, "input queued before or during capture is not replayed afterward");
+    const uint32_t oldEpoch = 0;
+    pads::guardPad(0x0200, 0x0200, 1000, &oldEpoch);
+    pads::inject(GetTickCount64() + 1000, 0.0f, 1.0f, &oldEpoch);
+    CHECK(padNow() == 0 && padFloat(2) == 0.0f, "work prepared before capture cannot publish stale input after release");
+    pads::inject(0, 0.0f, 0.0f);
+    CHECK(pads::guardPad(0x0200, 0x0200, 1000) && padNow() == 0x800, "new gameplay input works after capture");
+    pads::guardPad(0, 0, 0);
+    volatile LONG* capture = pads::g_stubs[0]->capture;
+    pads::g_stubs[0]->capture = nullptr;
+    CHECK(pads::guardPad(0x0200, 0x0200, 1000) && padNow() == 0x800, "layers without a capture export keep their existing behavior");
+    pads::g_stubs[0]->capture = capture;
+    pads::guardPad(0, 0, 0);
+    g_layerButtons = 0xFFFF;
 
     // ---- W and S in the driver's seat ------------------------------------------------------------------------------
     printf("-- keyboard driving\n");
