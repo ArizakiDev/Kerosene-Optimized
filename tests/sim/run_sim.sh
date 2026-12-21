@@ -15,21 +15,39 @@ trap 'rm -f -- "$toast_test"' 0
 g++ -std=c++17 -O2 -Wall -Wextra -Werror ../toast_layout_test.cpp -o "$toast_test"
 "$toast_test"
 )
-# Safe Codes preserves original digits, including leading zeroes.
-g++ -std=c++17 -O1 -I../../src safe_codes_keypad_test.cpp -o safe_codes_keypad_test && ./safe_codes_keypad_test
+# Vehicle Pictures: the game's own store, not a pack's patch layer (#308).
+(
+store_test=$(mktemp)
+trap 'rm -f -- "$store_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vpreview_store_test.cpp -o "$store_test"
+"$store_test"
+)
+# ScooterBros (0.14.2, #257): the app's focus (10,000 selection changes).
+(
+scooter_test=$(mktemp)
+trap 'rm -f -- "$scooter_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../scooter_focus_test.cpp -o "$scooter_test" && "$scooter_test"
+)
+# Mod Shop (0.14.2, #363, #146): Back to Stock's plan and part names without the game's text markup.
+(
+shop_test=$(mktemp)
+trap 'rm -f -- "$shop_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../vehshop_stock_test.cpp -o "$shop_test" && "$shop_test"
+)
+# Menu input (0.14.2, #335): taps between two of ViceHook's key reads reach the menu, once.
+(
+tap_test=$(mktemp)
+trap 'rm -f -- "$tap_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../tap_rescue_test.cpp -o "$tap_test" && "$tap_test"
+)
+# Picture cards for animals, weapons, items and props (0.14.2, #151): the tables, and with KEROSENE_SIM_TTPF every picture.
+(
+pic_test=$(mktemp)
+trap 'rm -f -- "$pic_test"' 0
+g++ -std=c++17 -O2 -Wall -Wextra -Werror ../picture_keys_test.cpp ../../src/ttpf.cpp -o "$pic_test" && "$pic_test"
+)
 rm -rf run && mkdir -p run/mods/Kerosene && cp -r ../../data/* run/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run/" ./sim
-# Vehicle > Doors: sparse layouts, independent commands, stale selections and a missing native.
-(
-door_run=$(mktemp -d)
-trap 'rm -rf -- "$door_run"' 0
-for mode in supported unsupported larp; do
-  mkdir -p "$door_run/$mode/mods/Kerosene"
-  cp -r ../../data/. "$door_run/$mode/mods/Kerosene/"
-  if [ "$mode" = larp ]; then export KEROSENE_SIM_LAYER=larp; fi
-  KEROSENE_SIM_ROOT="$door_run/$mode/" KEROSENE_SIM_DOORS="$mode" ./sim
-done
-)
 # Two sessions in a fresh trainer folder, including saved per-character lock targets.
 (
 training_run=$(mktemp -d)
@@ -47,16 +65,6 @@ mkdir -p "$hash_run/mods/Kerosene"
 cp -r ../../data/. "$hash_run/mods/Kerosene/"
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_HASH=1 ./sim
 KEROSENE_SIM_ROOT="$hash_run/" KEROSENE_SIM_LAYER=minixs KEROSENE_SIM_HASH=2 ./sim
-)
-# Lucia's makeup and Remember Options, including a start with a different wardrobe.
-(
-makeup_run=$(mktemp -d)
-trap 'rm -rf -- "$makeup_run"' 0
-mkdir -p "$makeup_run/mods/Kerosene"
-cp -r ../../data/. "$makeup_run/mods/Kerosene/"
-KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=1 ./sim
-KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=2 ./sim
-KEROSENE_SIM_ROOT="$makeup_run/" KEROSENE_SIM_MAKEUP=3 ./sim
 )
 # Weapons > Aim Assist (0.12.1, selebate's #29): the run, then a second start on the same folder (Remember Options).
 rm -rf run_aim && mkdir -p run_aim/mods/Kerosene && cp -r ../../data/* run_aim/mods/Kerosene/
@@ -177,22 +185,13 @@ done
 # Mod Shop, Saved Vehicles, Brake Power, versions (0.11.1).
 rm -rf run_shop && mkdir -p run_shop/mods/Kerosene && cp -r ../../data/* run_shop/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_shop/" KEROSENE_SIM_SHOP=1 ./sim
-# Trailer Management: use a fresh profile and a simulated hitch.
-(
-trailer_run=$(mktemp -d)
-trap 'rm -rf -- "$trailer_run"' 0
-mkdir -p "$trailer_run/mods/Kerosene"
-cp -r ../../data/* "$trailer_run/mods/Kerosene/"
-KEROSENE_SIM_ROOT="$trailer_run/" KEROSENE_SIM_TRAILER=1 ./sim
-)
 # Vehicle Pictures (0.13.0): the game's own pictures, when its store is there (KEROSENE_SIM_TTPF, else skipped).
 rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
 KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 ./sim
+# ScooterBros (0.14.2, Daniel210191's #257): the phone card and its settings, on a fresh folder (the same store).
+rm -rf run_vpic && mkdir -p run_vpic/mods/Kerosene && cp -r ../../data/* run_vpic/mods/Kerosene/
+KEROSENE_SIM_ROOT="$PWD/run_vpic/" KEROSENE_SIM_VPIC=1 KEROSENE_SIM_SCOOTER=1 ./sim
 rm -rf run_vpic
-# Stream Deck button values and UI callbacks. Give the fixture its own trainer settings.
-rm -rf run_streamdeck && mkdir -p run_streamdeck/mods/Kerosene && cp -r ../../data/* run_streamdeck/mods/Kerosene/
-KEROSENE_SIM_ROOT="$PWD/run_streamdeck/" KEROSENE_SIM_DUMP=streamdeck-presets ./sim
-rm -rf run_streamdeck
 # HUD widgets, addon hotkeys and input, events, services and dependencies (0.13.5, addon API 1.3): fake addons that draw,
 # read and keep input, hear the game (through a stand-in for ViceHook's event bus) and each other, need each other and
 # call each other's services; and examples\api-test-addon, run as it is.

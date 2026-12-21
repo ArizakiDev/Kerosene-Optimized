@@ -400,11 +400,13 @@ int selected();                   // the selected row of the current page, -1 if
 // with a card: the module's code fills it each frame it's drawn (true: show it). tex -1: no picture (note says why);
 // loading true: the picture is on its way (the card draws a loading shimmer). From kipavy's side card
 // (pull request #221).
-struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; int32_t swatch = -1; bool light = false; };  // title "": the row's name
-void drawPhoneCard(const Card& c);
+// iconAspect (0.14.2, afkarxyz's #151): above 0, tex is the game's inventory art (transparent; width / height), fitted on
+// the card's backdrop instead of filling it (weapons, items, props).
+struct Card { int tex = -1; float aspect = 2.f; bool loading = false; std::string title, note; std::vector<std::string> tags; float iconAspect = 0.f; };  // title "": the row's name
 void cardFor(const char* kind, std::function<bool(const std::string& id, Card* out)> fill);
-// Shared by the standard menu and Spooner's free-camera browser.
-void drawPictureCard(const Thing* thing, const std::string& label, float x, float w, float top);
+// 0.14.2 (Daniel210191's #257): the same card for the ScooterBros phone app, on the left, level with the minimap, while
+// the menu is closed (vpreview::drawPhone). Draws nothing while the menu shows or in clean recording mode.
+void drawPhoneCard(const Card& c);
 void select(int index);           // selects that row of the current page (scrolled into view)
 bool currentRef(RowRef* out);     // where the selected row is (a copy: where its original is); false if nothing is selected
 bool currentPageRef(RowRef* out); // the page shown, as the link that opens it; false on the Main Menu or when not known
@@ -497,6 +499,7 @@ struct Settings {
     int scooterImage = 0; // 0: Example Pictures, 1: My Vehicles (optional local renderer)
     bool scooterPreview = true; // phone vehicle list and request page, independent of the menu cards
     bool pictures = true;       // picture previews beside the menu (0.13.0: the vehicles' own pictures)
+    bool scooterPreview = true; // 0.14.2 (#257): the card in the ScooterBros phone app, apart from the menu's
     bool pricedown = true;      // page titles in Pricedown (Kerosene\pricedown letter images)
     std::string language = "en-US";  // locale file selected for the next plugin reload
     bool newTags = true;        // NEW tags on what's new in this version (0.11.0)
