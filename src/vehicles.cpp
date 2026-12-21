@@ -954,7 +954,9 @@ void bodyBounds(const Vehicle& v, Vector3& lo, Vector3& hi) {
 }
 
 int buildSpawner() {
-    int id = ui::create("Vehicle Spawner", "vehicle_spawner");
+    static int s_id = -1;  // built once: Garage Edition links it too
+    if (s_id >= 0) return s_id;
+    const int id = s_id = ui::create("Vehicle Spawner", "vehicle_spawner");
     g_catMenu = ui::create("Category", "vehicle_category");
     g_searchMenu = ui::create("Search Vehicles", "vehicle_search");
     for (int pg : {g_catMenu, g_searchMenu}) {  // a 3D preview of the vehicle on hover (stage.cpp)
@@ -1112,6 +1114,8 @@ void reset() {
     performance.clear();
 }
 
+int g_modsMenu = -1;
+int modsMenu() { return g_modsMenu; }
 int buildOptions() {
     static const bool s_unloadHandler = util::onPluginUnload(&unloadNow);  // 0.14.1: see unguard (#275)
     (void)s_unloadHandler;
@@ -1131,7 +1135,8 @@ int buildOptions() {
     const int protM = ui::create("Protection & Repair", "vehicle_protection");
     const int fuelM = ui::create("Fuel & Keys", "vehicle_fuel");
     for (int sub : {perfM, jumpM, protM, fuelM}) ui::get(sub).rememberAs = "vehicle_options";
-    const int mods = vcustom::buildMenu([](ui::Menu& m) {
+    const int garagePage = garage::buildMenu();
+    const int mods = g_modsMenu = vcustom::buildMenu([](ui::Menu& m) {
         m
         .action(i18n::tr("Next Preset"), i18n::tr("Puts the game's next preset on your car: paint and trim, or "
                 "department and livery on police cars. Add Current Vehicle to List keeps the one you like."), [] { cycleVersion(+1); })
@@ -1171,6 +1176,9 @@ int buildOptions() {
             Vector3 r = ENTITY::GET_ENTITY_ROTATION(v, 2);
             ENTITY::SET_ENTITY_ROTATION(v, game::vec(0, 0, r.z), 2, TRUE);
         })
+        .link("Garage Edition", garagePage, "The custom car creator: your car on a spot you choose with a camera around it, every "
+              "car, part, paint, wrap and version with a live view, saved builds, drive it off.")
+        .exp()
         .link("Mod Shop", shop, "Every slot and part the game lists for the vehicle you're in: engine, brakes, body "
               "kit, rims, liveries, lights... Full Upgrade, Random Look and Back to Stock too.")
         .markNew("0.11.1")
@@ -1287,6 +1295,7 @@ int buildOptions() {
 }
 
 void tick(double now) {
+    garage::tick(now);  // Garage Edition: the car held on its spot, the camera around it
     vtrackers::tick(now);
     vnokey::tick(now);
     vfuel::tick(now);

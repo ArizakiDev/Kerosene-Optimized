@@ -320,6 +320,12 @@ bool named(uint32_t item);       // vehicle_parts.txt names it
 int fitByHash(uint32_t item);    // onto the vehicle you're in: 1 fitted (checked 0.4 s later), 0 not a part, -1 not in a vehicle
 std::vector<std::pair<uint32_t, std::string>> findParts(const std::string& text, size_t most);  // by name: every word
 }  // namespace vshop
+// Garage Edition (garage.cpp): a custom car creator on a spot you choose, the car held there, a camera round it
+namespace garage {
+int buildMenu();
+void tick(double now);
+bool active();
+}  // namespace garage
 // Saved Vehicles (vehsaved.cpp, 0.11.1): the vehicle you're in, 1:1 (model, kit, every slot's part, every part fitted),
 // in Kerosene\vehicles_saved.ini; 10 slots, 10 more at a time up to 200.
 namespace vsaved {
@@ -438,6 +444,7 @@ void tick(double now);
 }  // namespace stage
 namespace vehicles {
 int buildSpawner();
+int modsMenu();      // Vehicle Modifications (paint, nitrous, presets), -1 before buildOptions
 int buildOptions();
 void tick(double now);
 void reset();  // Turn Everything Off, Reset Kerosene, Unload Kerosene (0.14.1): Indestructible, Auto Repair, Engine Power and Top Speed Boost off, the car given back

@@ -650,12 +650,37 @@ bool g_bulletproof = false;
 std::string countText(size_t n) { return n ? util::fmt("%zu", n) : std::string(); }
 
 int g_unnamedOnPage = 0;  // the unnamed parts numbered on the page being built
+// Garage Edition: in the garage, resting on a part fits it to show it on the car; leaving the page (or resting on a part
+// of another slot) puts back what the slot had; select keeps it.
+struct Preview { Vehicle v; uint32_t slot = 0; int64_t orig = -1; uint32_t shown = 0; bool on = false; };
+Preview g_prev;
+void prevPutBack() {
+    if (!g_prev.on) return;
+    g_prev.on = false;
+    if (game::exists(g_prev.v) && g_prev.orig >= 0 && g_prev.shown && int64_t(g_prev.shown) != g_prev.orig)
+        fit(g_prev.v, g_prev.slot, uint32_t(g_prev.orig), true);
+}
+void prevHover(uint32_t slot, uint32_t item, bool anyPart) {
+    if (!garage::active()) return;
+    const Vehicle v = game::vehicle();
+    if (!game::exists(v) || !natives()) return;
+    if (!g_prev.on || g_prev.v != v || g_prev.slot != slot) {
+        prevPutBack();
+        g_prev = Preview{v, slot, readSlot(v, slot), 0, true};
+    }
+    if (g_prev.shown == item || (!g_prev.shown && g_prev.orig == int64_t(item))) return;
+    fit(v, slot, item, anyPart);
+    g_prev.shown = item;
+}
 void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char* desc) {
     m.action(label(slot, item, &g_unnamedOnPage), desc, [slot, item, anyPart] {
          const Vehicle v = needCar();
-         if (v.valid()) fit(v, slot, item, anyPart);
+         if (!v.valid()) return;
+         if (g_prev.on && g_prev.v == v && g_prev.slot == slot) g_prev.on = false;  // kept: no putting back
+         if (current(slot) != int64_t(item)) fit(v, slot, item, anyPart);
      })
-        .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); });
+        .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); })
+        .onHover([slot, item, anyPart] { prevHover(slot, item, anyPart); });
 }
 
 void buildSlot(ui::Menu& m) {
@@ -1016,6 +1041,7 @@ int buildMenu() {
     g_everyPart = ui::create("Every Part in the Game", "vehicle_shop");
     g_wheels = ui::create("Wheels & Tires", "vehicle_wheels");
     for (int id : {g_root, g_groupPage, g_slotPage, g_moreParts, g_everyPart}) ui::get(id).remember = false;
+    for (int pg : {g_slotPage, g_moreParts, g_everyPart}) ui::get(pg).leave = [] { prevPutBack(); };  // Garage Edition previews
     ui::get(g_wheels).rememberAs = "vehicle_shop";
     ui::get(g_root).rebuild = buildRoot;
     ui::get(g_groupPage).rebuild = buildGroup;
