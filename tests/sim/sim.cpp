@@ -179,7 +179,7 @@ extern bool simOn; extern std::map<uint64_t, int> simLooks; extern double simLoa
 extern int simDresses, simAsks, simDressCalls;
 extern std::set<uint64_t> simPinned; extern std::function<void(uint64_t)> simPin;  // kit pins (0.12.0)
 }
-namespace wardrobe { int testPins(uint64_t model); }
+namespace wardrobe { int testPins(uint64_t model); bool saveWritePending(int w); }
 namespace items { extern std::function<bool(uint32_t, int, std::string*)> simGive; const int& testAmount(); }  // 0.13.0: the Item Spawner's give, here
 namespace hashspawn { enum { kAuto = 0, kVehicle, kPed, kObject, kClothing, kPart, kWeapon, kPreset, kItem };
                       void testSet(const std::string& text, int kind); int testFoundKind(); std::string testFoundLabel(); std::string testFoundWhy(); size_t testResults(); }  // kit pins: how many are kept (+1000 when `model` is one)
@@ -5768,8 +5768,65 @@ static void fillHarness(WsHarness& h) {
     };
 }
 
+// #194. Use the real Wardrobe row and a simulated live look, including clothes restored by the game.
+static int shoelessRun() {
+    W[PLAYER].model = PLAYER_KEY;
+    g_pedOk.insert(PLAYER_KEY);
+    DllMain((HMODULE)0x5000, DLL_PROCESS_ATTACH, nullptr);
+    frames(60);
+    tap(VK_F7); frames(8);
+    CHECK(open("Player") && open("Wardrobe"), "opened Player > Wardrobe");
+    auto flip = [](const char* row) {
+        if (!selectRow(row, 60)) return false;
+        tap(VK_RETURN); frames(30);
+        return true;
+    };
+    auto on = [] { return ui::testRowToggle(ui::currentMenu(), "Always Shoeless") == 1; };
+    CHECK(flip("Always Shoeless") && !on(), "unavailable clothing code leaves Always Shoeless off");
+    metaped::simOn = true;
+    const std::vector<uint32_t> rest = {joaat("heads"), joaat("basetops"), joaat("basebottoms"), joaat("pants"),
+                                        joaat("shirts"), joaat("gloves"), joaat("hats")};
+    auto& look = metaped::simLook;
+    look = rest;
+    for (const char* cat : {"shoes", "boots", "socks", "altshoes", "altboots", "altsocks", "proxyshoes", "proxyboots", "proxysocks"})
+        look.push_back(joaat(cat));
+    CHECK(flip("Always Shoeless") && on() && look == rest && metaped::simRemoves == 1,
+          "only footwear removed, including alt and proxy categories");
+    frames(120);
+    CHECK(metaped::simRemoves == 1 && !metaped::simRebuilds, "no repeated writes or dressing while barefoot");
+    look.push_back(joaat("boots"));
+    g_simPlayerDead = true;
+    frames(60);
+    CHECK(metaped::simRemoves == 1, "no removal during death");
+    g_simPlayerDead = false;
+    frames(60);
+    CHECK(look == rest && metaped::simRemoves == 2, "footwear removed when the character returns");
+    CHECK(flip("Always Shoeless") && !on(), "can switch off independently");
+    look.push_back(joaat("socks"));
+    frames(60);
+    CHECK(look.back() == joaat("socks") && metaped::simRemoves == 2, "off allows footwear again");
+    // The player's model alone is not a story ped. Switch to the persistent Lucia for the save checks.
+    W[0x8899] = W[PLAYER];
+    g_playerPed = 0x8899;
+    frames(60);
+    const int lead = game::lead();
+    CHECK(lead == 0 && flip("Always Shoeless") && on() && look == rest && !wardrobe::saveWritePending(lead),
+          "the temporary toggle did not schedule a story save");
+    CHECK(flip("Put Clothes Back") && !on(), "Put Clothes Back cancels the toggle");
+    CHECK(wardrobe::saveWritePending(lead), "Put Clothes Back still schedules Keep Changes in Save");
+    look = rest;
+    look.push_back(joaat("boots"));
+    CHECK(flip("Always Shoeless") && on() && wardrobe::saveWritePending(lead) && look.back() == joaat("boots"),
+          "a pending save gets first use of the chosen footwear");
+    wardrobe::testRestoreStoryOutfit();
+    CHECK(!on() && wardrobe::saveWritePending(lead), "Restore Story Outfit cancels the toggle and preserves its save");
+    printf("\n%d passed, %d failed\n", g_pass, g_fail);
+    return g_fail ? 1 : 0;
+}
+
 int main() {
     for (auto& n : kNDB) g_ndb[n.id] = &n;
+    if (getenv("KEROSENE_SIM_SHOELESS")) return shoelessRun();
     if (const char* mode = getenv("KEROSENE_SIM_DOORS")) return doorTest::run(strcmp(mode, "unsupported") == 0);
     if (const char* phase = getenv("KEROSENE_SIM_TRAINING")) {
         Ent player;
