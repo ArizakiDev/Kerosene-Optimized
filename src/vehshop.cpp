@@ -662,6 +662,10 @@ void prevPutBack() {
 }
 void prevHover(uint32_t slot, uint32_t item, bool anyPart) {
     if (!garage::active()) return;
+    // not the wheels (2026-12-20): a rim previewed on a car with its factory wheels was taken off again on leaving, and
+    // the car was left with no wheels at all (a removed rim doesn't bring the factory one back); and rim sizes and
+    // offsets scrolled quickly fought the fit's own re-check. Their parts go on when selected, as before.
+    if (groupOf(slot) == kWheels) return;
     const Vehicle v = game::vehicle();
     if (!game::exists(v) || !natives()) return;
     if (!g_prev.on || g_prev.v != v || g_prev.slot != slot) {
@@ -677,7 +681,7 @@ void partRow(ui::Menu& m, uint32_t slot, uint32_t item, bool anyPart, const char
          const Vehicle v = needCar();
          if (!v.valid()) return;
          if (g_prev.on && g_prev.v == v && g_prev.slot == slot) g_prev.on = false;  // kept: no putting back
-         if (current(slot) != int64_t(item)) fit(v, slot, item, anyPart);
+         fit(v, slot, item, anyPart);
      })
         .val([slot, item] { return current(slot) == int64_t(item) ? i18n::tr("Fitted") : std::string(); })
         .onHover([slot, item, anyPart] { prevHover(slot, item, anyPart); });
