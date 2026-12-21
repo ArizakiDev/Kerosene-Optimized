@@ -6,6 +6,29 @@ Versions follow MAJOR.MINOR.PATCH with a tag while in development (`-alpha`, `-b
 `src/version.h`; bump it and add an entry here for every build you hand out.
 
 
+## 0.14.19-alpha (2026-12-21)
+
+**Up to date with Kerosene 0.14.2-alpha, with the new pull requests.**
+
+Added
+- **Upstream 0.14.2-alpha** (ACDevkit's release, merged whole): Korean ([bscyn](https://github.com/bscyn), [#360](https://github.com/ACDevkit/Kerosene/pull/360)) and every menu text in all languages (French by [fraustiz](https://github.com/fraustiz), [#370](https://github.com/ACDevkit/Kerosene/pull/370); Turkish by [bugycugy](https://github.com/bugycugy) and [akarakalp](https://github.com/akarakalp), [#352](https://github.com/ACDevkit/Kerosene/pull/352), [#199](https://github.com/ACDevkit/Kerosene/pull/199), [#164](https://github.com/ACDevkit/Kerosene/pull/164); Chinese by [codeApe-7](https://github.com/codeApe-7), [#259](https://github.com/ACDevkit/Kerosene/pull/259)), pictures of animals, weapons, items and props ([afkarxyz](https://github.com/afkarxyz), [#151](https://github.com/ACDevkit/Kerosene/pull/151)), ScooterBros shows the vehicle you highlight ([Daniel210191](https://github.com/Daniel210191), [#257](https://github.com/ACDevkit/Kerosene/pull/257)), Fill and Infinite Consumables ([Gamen0ut](https://github.com/Gamen0ut), [#236](https://github.com/ACDevkit/Kerosene/pull/236)), Add All to Wardrobe ([ReSerendipity](https://github.com/ReSerendipity), [#223](https://github.com/ACDevkit/Kerosene/pull/223)), Lucia's chapter 2 hair ([D-E-N-U](https://github.com/D-E-N-U), [#350](https://github.com/ACDevkit/Kerosene/pull/350)), Mod Shop rims ([Eisbrecher17](https://github.com/Eisbrecher17), [#146](https://github.com/ACDevkit/Kerosene/pull/146)), Lock Wanted Level that holds the chase ([PhialsBasement](https://github.com/PhialsBasement), [#348](https://github.com/ACDevkit/Kerosene/pull/348)), Super Punch only on a real hit ([codeApe-7](https://github.com/codeApe-7), [#355](https://github.com/ACDevkit/Kerosene/pull/355)), vehicle pictures ([arnaudaprahamian](https://github.com/arnaudaprahamian), [#371](https://github.com/ACDevkit/Kerosene/pull/371)), Keep Changes in Save ([EgoHeroic](https://github.com/EgoHeroic), [crimzind](https://github.com/crimzind), [#364](https://github.com/ACDevkit/Kerosene/issues/364)), quick presses caught ([xrnrvn](https://github.com/xrnrvn), [SanderH89](https://github.com/SanderH89), [#335](https://github.com/ACDevkit/Kerosene/pull/335)), Random Look keeps the wheels on ([Vektor010](https://github.com/Vektor010), [#363](https://github.com/ACDevkit/Kerosene/issues/363)), and ViceHook 0.28.1. The full list is in the 0.14.2-alpha section below.
+- **Always Shoeless** (Wardrobe), from [mokkamokacaffe](https://github.com/mokkamokacaffe)'s [#374](https://github.com/ACDevkit/Kerosene/pull/374); the idea was in [#194](https://github.com/ACDevkit/Kerosene/issues/194).
+- **Spawner previews** (see a vehicle or ped before you spawn it), from [Dudlydooo](https://github.com/Dudlydooo)'s [#376](https://github.com/ACDevkit/Kerosene/pull/376).
+- **Garage Edition** (a custom car creator on a spot you choose), from [Dudlydooo](https://github.com/Dudlydooo)'s [#377](https://github.com/ACDevkit/Kerosene/pull/377).
+- **Addon API 1.4 (paths), Diagnostic Log Exporter and the Workshop addon.json contract**, from [Yannam-Builds](https://github.com/Yannam-Builds)'s [#381](https://github.com/ACDevkit/Kerosene/pull/381).
+
+Fixed
+- **Controller input follows the layer's input capture** when it is replayed, from [Paladin173](https://github.com/Paladin173)'s [#375](https://github.com/ACDevkit/Kerosene/pull/375).
+
+Changed
+- **ViceHook 0.28.1** in the zips, the official release from [0x000NULL/vicehook](https://github.com/0x000NULL/vicehook).
+
+Not done
+- **Wardrobe previews** ([Dudlydooo](https://github.com/Dudlydooo)'s [#378](https://github.com/ACDevkit/Kerosene/pull/378)): it rebuilds the same part of the wardrobe as [D-E-N-U](https://github.com/D-E-N-U)'s preview ([#159](https://github.com/ACDevkit/Kerosene/pull/159)), already in this edition, and the two don't fit together.
+- **Right-to-left menu** ([danialshirali16](https://github.com/danialshirali16)'s [#380](https://github.com/ACDevkit/Kerosene/pull/380)): this edition already has Persian and its right-to-left layout from [#99](https://github.com/ACDevkit/Kerosene/pull/99); the second version overlaps it.
+- **Rename saved outfits** ([mokkamokacaffe](https://github.com/mokkamokacaffe)'s [#372](https://github.com/ACDevkit/Kerosene/pull/372)) and **Heal injured squad members** ([#373](https://github.com/ACDevkit/Kerosene/pull/373)): Rename an Outfit and Heal Guards are already here (0.14.17, [#319](https://github.com/ACDevkit/Kerosene/issues/319), [#299](https://github.com/ACDevkit/Kerosene/issues/299)).
+- **Money page, lower the balance** ([#382](https://github.com/ACDevkit/Kerosene/issues/382), 2587141881zyh-sketch): Remove Cash and Remove BuckMe are already on the page.
+
 ## 0.14.18-alpha (2026-12-20)
 
 **Kerosene Launcher.**
