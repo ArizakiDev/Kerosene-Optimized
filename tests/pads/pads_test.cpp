@@ -194,6 +194,24 @@ int main(int argc, char** argv) {
     pads::shutdown();
     CHECK(padNow() == 0xFFFF, "shutdown: every button at once, the stub passing through");
 
+    {
+        pads::StubData old{};
+        old.orig = (void*)&fGamepadState;
+        old.now = (void*)&GetTickCount64;
+        old.keep = old.gkeep = ~0u;
+        old.magic = pads::kMagic;
+        void* oldCode = pads::makeCode(pads::kStubV4, sizeof(pads::kStubV4), pads::kStubV4Imm, 3, &old);
+        CHECK(oldCode != nullptr, "a 0.13.1 stub can be installed");
+        g_readingVtbl[22] = oldCode;
+        pads::g_stubs.clear();
+        CHECK(pads::hookReadingTable((void**)g_readingVtbl) && pads::g_stubs.size() == 1 &&
+              pads::g_stubs[0]->orig == (void*)&fGamepadState,
+              "hot reload replaces the 0.13.1 stub without stacking it");
+        InterlockedExchange(&vodka_input_capture_epoch, 1);
+        CHECK(padNow() == 0, "capture is respected after upgrading the 0.13.1 stub");
+        InterlockedExchange(&vodka_input_capture_epoch, 0);
+    }
+
     printf("-- layer input capture\n");
     g_layerButtons = 0;
     CHECK(pads::guardPad(0x0200, 0x0200, 1000), "the combo guard can replay RB");
